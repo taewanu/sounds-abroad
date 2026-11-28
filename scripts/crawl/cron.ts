@@ -16,6 +16,7 @@ import { fetchPublishedCharts } from './published-charts';
 import { triggerRevalidate } from './revalidate-trigger';
 import { crawlAll, summarizeValidity, type SpotifyResolution } from './run';
 import { createSpotifyResolver } from './spotify-resolve';
+import { CRAWL_MONITOR_SLUG, crawlMonitorConfig } from './staleness-monitor';
 import { createPlaylistPageThrottle, createSpotifyThrottle, createThrottle } from './throttle';
 import {
   DATA_CACHE_ENTRY_CAP,
@@ -60,140 +61,128 @@ if (!commentaryUrl) {
   console.warn('[crawl] COMMENTARY_BLOB_URL not set: commentary will not be baked this run.');
 }
 
-// Short-lived process: must flush before exit so the monitor check-in + the
-// charts:published message actually reach Sentry. withMonitor returning is not
-// the same as the events being transmitted.
-try {
-  await Sentry.withMonitor(
-    'charts-crawl',
-    async () => {
-      const itunes = createItunesFetchers({
-        fetchRss: fetchAppleRss,
-        fetchPlaylists,
-        lookupTracks,
-        throttle: createThrottle(),
-        sleep,
-      });
-      // The feed shares the iTunes throttle (same per-IP budget); pages come
-      // from music.apple.com and get their own, so they do not queue behind it.
-      const pageThrottle = createPlaylistPageThrottle();
-      const result = await crawlAll({
-        countries: COUNTRIES,
-        playlistAxis: {
-          fetchPlaylists: itunes.fetchPlaylists,
-          fetchPlaylistPage: (id, url) => pageThrottle(() => fetchPlaylistPage(id, url)),
-          uploadPlaylistFile,
-        },
-        fetchRss: itunes.fetchRss,
-        lookupTracks: itunes.lookupTracks,
-        spotify,
-        // Past the cap nothing fails and every read goes back to the store, so
-        // this warning is the only signal that leaves time to shrink the file.
-        uploadCharts: (chartFile) =>
-          uploadCharts(chartFile, (entrySize) => {
-            console.warn(
-              `[crawl] chart file takes ${entrySize} of the ${DATA_CACHE_ENTRY_CAP} characters a data-cache entry may hold.`,
-            );
-            Sentry.captureMessage('charts:near-cache-cap', {
-              level: 'warning',
-              extra: {
-                run_id: process.env.GITHUB_RUN_ID,
-                entry_size: entrySize,
-                entry_cap: DATA_CACHE_ENTRY_CAP,
-              },
-            });
-          }),
-        uploadSongsTail,
-        // Never rejects: a lost snapshot generation only lags the movement
-        // diff one run, which must not abort a finished crawl. It still pages,
-        // because a silently dead snapshot is how the triggers went inert.
-        uploadPrevious: async (chartFile) => {
-          try {
-            await uploadPreviousCharts(chartFile);
-          } catch (err) {
-            console.warn(
-              `[crawl] prev snapshot write failed: ${err instanceof Error ? err.message : String(err)}`,
-            );
-            Sentry.captureMessage('charts:prev-snapshot-failed', {
-              level: 'warning',
-              extra: { run_id: process.env.GITHUB_RUN_ID },
-            });
-          }
-        },
-        triggerRevalidate,
-        fetchPrevious: previousUrl ? () => fetchPublishedCharts(previousUrl) : undefined,
-        // A configured store that reads back null means the bake silently
-        // skips and freshly-crawled cards ship without commentary, so the
-        // degradation must surface in Sentry, not just the run log.
-        fetchCommentary: commentaryUrl
-          ? withCommentaryDegradationSignal(
-              () => fetchCommentaryStore(commentaryUrl),
-              () => {
-                console.warn('[crawl] commentary store unreadable: bake skipped this run.');
-                Sentry.captureMessage('commentary:unavailable', {
-                  level: 'warning',
-                  extra: { run_id: process.env.GITHUB_RUN_ID },
-                });
-              },
-            )
-          : undefined,
-      });
-
-      const summary = summarizeValidity(result.chartFile);
-      Sentry.captureMessage('charts:published', {
-        level: 'info',
-        extra: {
-          run_id: process.env.GITHUB_RUN_ID,
-          country_count: summary.total,
-          valid_count: summary.validCount,
-          carried_codes: result.carriedCodes,
-          carried_playlist_codes: result.carriedPlaylistCodes,
-          invalid_playlist_codes: result.invalidPlaylistCodes,
-          // Unthresholded on purpose; see LookupTally.
-          lookups_requested: result.lookups.requested,
-          lookups_resolved: result.lookups.resolved,
-          blob_url: result.url,
-        },
-      });
-      // Carried-forward entries republish stale data as valid, so validity
-      // alone under-reports degradation: a run that carried anything is a
-      // degraded run even when every published entry parses as healthy.
-      // The playlist axis carries independently, so it counts here too or a
-      // fully-stale chart list would report as a healthy run.
-      const degraded =
-        summary.invalidCodes.length > 0 ||
-        result.carriedCodes.length > 0 ||
-        result.carriedPlaylistCodes.length > 0 ||
-        result.invalidPlaylistCodes.length > 0;
-      if (degraded) {
-        Sentry.captureMessage('charts:degraded', {
+async function crawlAndPublish(): Promise<void> {
+  const itunes = createItunesFetchers({
+    fetchRss: fetchAppleRss,
+    fetchPlaylists,
+    lookupTracks,
+    throttle: createThrottle(),
+    sleep,
+  });
+  // The feed shares the iTunes throttle (same per-IP budget); pages come
+  // from music.apple.com and get their own, so they do not queue behind it.
+  const pageThrottle = createPlaylistPageThrottle();
+  const result = await crawlAll({
+    countries: COUNTRIES,
+    playlistAxis: {
+      fetchPlaylists: itunes.fetchPlaylists,
+      fetchPlaylistPage: (id, url) => pageThrottle(() => fetchPlaylistPage(id, url)),
+      uploadPlaylistFile,
+    },
+    fetchRss: itunes.fetchRss,
+    lookupTracks: itunes.lookupTracks,
+    spotify,
+    // Past the cap nothing fails and every read goes back to the store, so
+    // this warning is the only signal that leaves time to shrink the file.
+    uploadCharts: (chartFile) =>
+      uploadCharts(chartFile, (entrySize) => {
+        console.warn(
+          `[crawl] chart file takes ${entrySize} of the ${DATA_CACHE_ENTRY_CAP} characters a data-cache entry may hold.`,
+        );
+        Sentry.captureMessage('charts:near-cache-cap', {
           level: 'warning',
           extra: {
             run_id: process.env.GITHUB_RUN_ID,
-            invalid_codes: summary.invalidCodes,
-            carried_codes: result.carriedCodes,
-            carried_playlist_codes: result.carriedPlaylistCodes,
-            invalid_playlist_codes: result.invalidPlaylistCodes,
-            valid_count: summary.validCount,
-            country_count: summary.total,
+            entry_size: entrySize,
+            entry_cap: DATA_CACHE_ENTRY_CAP,
           },
+        });
+      }),
+    uploadSongsTail,
+    // Never rejects: a lost snapshot generation only lags the movement
+    // diff one run, which must not abort a finished crawl. It still pages,
+    // because a silently dead snapshot is how the triggers went inert.
+    uploadPrevious: async (chartFile) => {
+      try {
+        await uploadPreviousCharts(chartFile);
+      } catch (err) {
+        console.warn(
+          `[crawl] prev snapshot write failed: ${err instanceof Error ? err.message : String(err)}`,
+        );
+        Sentry.captureMessage('charts:prev-snapshot-failed', {
+          level: 'warning',
+          extra: { run_id: process.env.GITHUB_RUN_ID },
         });
       }
     },
-    {
-      schedule: { type: 'crontab', value: '17 4,11,16,22 * * *' },
-      timezone: 'UTC',
-      // GHA scheduled-dispatch delay is unbounded; observed p100 ~120min
-      // over ~10 days. 150 = observed max + buffer, kept under the 300min
-      // tightest slot gap so per-slot check-in windows stay disjoint.
-      checkinMargin: 150,
-      // Clocks from the in-progress check-in, not the slot, so dispatch
-      // delay never eats into it. Sized to the throttled crawl runtime
-      // (both axes batched, projected ~35min at current coverage),
-      // kept under the 300min tightest slot gap with checkinMargin.
-      maxRuntime: 120,
+    triggerRevalidate,
+    fetchPrevious: previousUrl ? () => fetchPublishedCharts(previousUrl) : undefined,
+    // A configured store that reads back null means the bake silently
+    // skips and freshly-crawled cards ship without commentary, so the
+    // degradation must surface in Sentry, not just the run log.
+    fetchCommentary: commentaryUrl
+      ? withCommentaryDegradationSignal(
+          () => fetchCommentaryStore(commentaryUrl),
+          () => {
+            console.warn('[crawl] commentary store unreadable: bake skipped this run.');
+            Sentry.captureMessage('commentary:unavailable', {
+              level: 'warning',
+              extra: { run_id: process.env.GITHUB_RUN_ID },
+            });
+          },
+        )
+      : undefined,
+  });
+
+  const summary = summarizeValidity(result.chartFile);
+  Sentry.captureMessage('charts:published', {
+    level: 'info',
+    extra: {
+      run_id: process.env.GITHUB_RUN_ID,
+      country_count: summary.total,
+      valid_count: summary.validCount,
+      carried_codes: result.carriedCodes,
+      carried_playlist_codes: result.carriedPlaylistCodes,
+      invalid_playlist_codes: result.invalidPlaylistCodes,
+      // Unthresholded on purpose; see LookupTally.
+      lookups_requested: result.lookups.requested,
+      lookups_resolved: result.lookups.resolved,
+      blob_url: result.url,
     },
-  );
+  });
+  // Carried-forward entries republish stale data as valid, so validity
+  // alone under-reports degradation: a run that carried anything is a
+  // degraded run even when every published entry parses as healthy.
+  // The playlist axis carries independently, so it counts here too or a
+  // fully-stale chart list would report as a healthy run.
+  const degraded =
+    summary.invalidCodes.length > 0 ||
+    result.carriedCodes.length > 0 ||
+    result.carriedPlaylistCodes.length > 0 ||
+    result.invalidPlaylistCodes.length > 0;
+  if (degraded) {
+    Sentry.captureMessage('charts:degraded', {
+      level: 'warning',
+      extra: {
+        run_id: process.env.GITHUB_RUN_ID,
+        invalid_codes: summary.invalidCodes,
+        carried_codes: result.carriedCodes,
+        carried_playlist_codes: result.carriedPlaylistCodes,
+        invalid_playlist_codes: result.invalidPlaylistCodes,
+        valid_count: summary.validCount,
+        country_count: summary.total,
+      },
+    });
+  }
+}
+
+// Short-lived process: must flush before exit so the check-in + the
+// charts:published message actually reach Sentry. captureCheckIn returning is
+// not the same as the events being transmitted.
+try {
+  await crawlAndPublish();
+  // Only a finished crawl checks in, so a failed one leaves the staleness clock running.
+  Sentry.captureCheckIn({ monitorSlug: CRAWL_MONITOR_SLUG, status: 'ok' }, crawlMonitorConfig);
 } finally {
   await Sentry.flush(5000);
 }

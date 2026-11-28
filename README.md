@@ -23,7 +23,7 @@ First-time visitors get a short gesture tour instead of written instructions.
 
 A solo project, built mostly with Claude Code. A few specifics:
 
-- Charts refresh about four times a day: a scheduled GitHub Actions crawl reads Apple's public charts and publishes the files the site reads. Sentry monitors the runs.
+- Charts refresh about four times a day: a Cloudflare Worker starts a GitHub Actions crawl, which reads Apple's public charts and publishes the files the site reads. Sentry alerts when the charts go stale.
 - The globe is real 3D (react-three-fiber), not a map image; each country is a selectable geographic feature.
 - Decisions are written down as they happen, in `docs/adr/`, rather than reconstructed after.
 

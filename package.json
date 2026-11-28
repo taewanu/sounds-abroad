@@ -19,6 +19,7 @@
     "ship": "tsx scripts/ship/main.ts",
     "crawl": "tsx --env-file=.env.local scripts/crawl/main.ts",
     "crawl:cron": "tsx scripts/crawl/cron.ts",
+    "crawl-trigger": "pnpm dlx wrangler@4.168.0 --config=workers/crawl-trigger/wrangler.jsonc",
     "commentary:todo": "tsx --env-file=.env.local scripts/commentary/todo.ts",
     "commentary:draft": "tsx --env-file=.env.local scripts/commentary/draft-batch.ts",
     "commentary:publish": "tsx --env-file=.env.local scripts/commentary/publish.ts",
