@@ -137,18 +137,22 @@ export function playlistFolder(countryCode: string): string {
 }
 
 /**
- * Reads one country's version of a playlist's track list (ADR-0027).
+ * Reads one country's version of a playlist's track list (ADR-0027), or the
+ * file keyed by id alone when no country is given.
  *
- * Falls back to the file keyed by id alone when the country has none: runs
- * before ADR-0027 wrote only those, and they stay in the store, so a chart the
- * payload advertises before a crawl has written its country's file still opens.
+ * Falls back to the id-only file when the country has none: runs before
+ * ADR-0027 wrote only those, and they stay in the store, so a chart the payload
+ * advertises before a crawl has written its country's file still opens.
  */
 export async function fetchPlaylistFile(
   chartsUrl: string,
-  countryCode: string,
   playlistId: string,
+  countryCode?: string,
 ): Promise<PlaylistFile> {
   const identifies = (file: PlaylistFile) => file.id;
+  if (countryCode === undefined) {
+    return fetchChartPart(chartsUrl, 'playlists', playlistId, PlaylistFileSchema, identifies);
+  }
   try {
     return await fetchChartPart(
       chartsUrl,

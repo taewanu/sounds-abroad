@@ -65,7 +65,7 @@ async function readSongsTail(countryCode: string): Promise<ChartTrack[]> {
 
 async function readPlaylistTracks(countryCode: string, id: string): Promise<ChartTrack[]> {
   const res = await fetch(
-    `/api/playlist/${encodeURIComponent(countryCode)}/${encodeURIComponent(id)}`,
+    `/api/playlist/${encodeURIComponent(id)}/${encodeURIComponent(countryCode)}`,
     { signal: AbortSignal.timeout(READ_TIMEOUT_MS) },
   );
   if (!res.ok) throw new Error(`playlist ${countryCode}/${id}: ${res.status}`);

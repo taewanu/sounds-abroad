@@ -1207,7 +1207,7 @@ describe('ChartScreen playlist playback', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
-        const id = decodeURIComponent(url.split('/').pop() ?? '');
+        const id = decodeURIComponent(url.split('/').at(-2) ?? '');
         return new Response(
           JSON.stringify({
             id,

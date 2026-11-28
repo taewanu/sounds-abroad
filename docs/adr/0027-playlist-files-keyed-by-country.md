@@ -15,9 +15,9 @@ The crawl already fetched and uploaded every playlist once per country carrying 
 **A playlist's track list is stored per country and playlist id, and each country serves its own.**
 
 - The crawl writes `playlists/<country>/<id>.json` for each playlist a country's run fetched. That is one write per country entry, up to 975 a run on the payload of 2026-11-28, the same count as before.
-- The browser reads it through `/api/playlist/<country>/<id>`, which mirrors the store's layout and the songs tail's `/api/songs/<country>`.
+- The browser reads it through `/api/playlist/<id>/<country>`: the playlist, as one country serves it. The id comes first so that `/api/playlist/<id>` can stay beside it, because Next.js refuses two differently named dynamic segments at one level. A page loaded before this change still asks for `/api/playlist/<id>`, which keeps serving the id-only file; it can go once no such page is open.
 - The file's shape is unchanged. The path names the country, so the published chart shape needs no new field.
-- Files keyed by id alone are never deleted. When a country's file is missing, the reader serves the id-only file instead. That covers a deploy that lands before the next crawl, and a playlist carried forward whose page has failed every run since this change. A hit costs one store read and a miss two.
+- Files keyed by id alone are never deleted. When a country's file is missing, the reader serves the id-only file instead. That covers a deploy that lands before the next crawl, and a playlist carried forward whose page has failed every run since this change. A hit costs one store read; a miss costs two, and the missing read is not cached.
 - Per-track lookups stay per country. A probe on 2026-11-28 looked up the tracks of 4 shared playlists in 4 storefronts each: preview URLs matched wherever both storefronts resolved a track, but which tracks resolved did not (one storefront resolved 19 of 85 ids that another resolved in full), and the genre did not (one storefront answered "Inspirational" where three answered "Christian" for 67 tracks). Reusing one country's lookup for another would change both the playable set and the genre histogram.
 
 ### Alternatives rejected
@@ -37,7 +37,7 @@ The crawl already fetched and uploaded every playlist once per country carrying 
 
 - A shared playlist is stored once per carrier: about 975 objects for 614 ids on 2026-11-28.
 - The id-only files stay in the store as orphans that no run rewrites. They are read only through the fallback, which goes once every playlist the chart file advertises has a country file.
-- A browser tab loaded before the deploy still asks for `/api/playlist/<id>`, which no longer exists, so a playlist chart opened from it fails until the tab reloads.
+- A playlist carried forward without a country file serves the id-only file, frozen at the last crawl before this change, for as long as its page keeps failing. Before, another storefront's run rewrote that file each crawl.
 
 **Neutral**
 

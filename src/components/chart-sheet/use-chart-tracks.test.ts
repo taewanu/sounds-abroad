@@ -55,7 +55,11 @@ function playlistPayload(id: string, songName: string) {
 function deferredFetch() {
   const waiting = new Map<string, (payload: unknown) => void>();
   const spy = vi.fn((input: string | URL | Request) => {
-    const id = decodeURIComponent(requestUrl(input).split('/').pop() ?? '');
+    // A playlist read names its id before the country; a songs tail ends on its country.
+    const url = requestUrl(input);
+    const id = decodeURIComponent(
+      /\/api\/playlist\/([^/]+)/.exec(url)?.[1] ?? url.split('/').pop() ?? '',
+    );
     return new Promise<Response>((resolve) => {
       waiting.set(id, (payload) =>
         resolve(
@@ -305,7 +309,7 @@ test("a playlist two countries share opens each country's own list", async () =>
   const second = country('Second carrier', [PL_A]);
   const served: Record<string, string> = { aa: 'First carrier track', bb: 'Second carrier track' };
   const spy = vi.fn(async (input: string | URL | Request) => {
-    const [cc, id] = requestUrl(input).split('/').slice(-2).map(decodeURIComponent);
+    const [id, cc] = requestUrl(input).split('/').slice(-2).map(decodeURIComponent);
     return new Response(JSON.stringify(playlistPayload(id, served[cc])), { status: 200 });
   });
   vi.stubGlobal('fetch', spy);
@@ -322,8 +326,8 @@ test("a playlist two countries share opens each country's own list", async () =>
   expect(result.current.tracks[0].name).toBe(served.bb);
   expect(result.current.peek('aa', PL_A)?.[0].name).toBe(served.aa);
   expect(spy.mock.calls.map(([input]) => requestUrl(input))).toEqual([
-    `/api/playlist/aa/${PL_A}`,
-    `/api/playlist/bb/${PL_A}`,
+    `/api/playlist/${PL_A}/aa`,
+    `/api/playlist/${PL_A}/bb`,
   ]);
 });
 

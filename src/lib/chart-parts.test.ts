@@ -99,7 +99,7 @@ test("reads the id-only file when the country's file is missing", async () => {
   const fallback = chartPartUrl(CHARTS_URL, 'playlists', PLAYLIST_ID);
   const spy = mockStore({ [fallback]: playlistFile() });
 
-  const result = await fetchPlaylistFile(CHARTS_URL, COUNTRY, PLAYLIST_ID);
+  const result = await fetchPlaylistFile(CHARTS_URL, PLAYLIST_ID, COUNTRY);
 
   expect(result.id).toBe(PLAYLIST_ID);
   expect(spy.mock.calls.map(([url]) => url)).toEqual([
@@ -116,16 +116,26 @@ test("prefers the country's file over the id-only one", async () => {
     [chartPartUrl(CHARTS_URL, 'playlists', PLAYLIST_ID)]: playlistFile(),
   });
 
-  const result = await fetchPlaylistFile(CHARTS_URL, COUNTRY, PLAYLIST_ID);
+  const result = await fetchPlaylistFile(CHARTS_URL, PLAYLIST_ID, COUNTRY);
 
   expect(result.tracks[0].name).toBe('own version');
   expect(spy).toHaveBeenCalledTimes(1);
 });
 
+test('reads the id-only file directly when no country is given', async () => {
+  const spy = mockJson(playlistFile());
+
+  await fetchPlaylistFile(CHARTS_URL, PLAYLIST_ID);
+
+  expect(spy.mock.calls.map(([url]) => url)).toEqual([
+    chartPartUrl(CHARTS_URL, 'playlists', PLAYLIST_ID),
+  ]);
+});
+
 test("does not fall back when the country's file fails for a reason other than absence", async () => {
   const spy = mockJson({}, 503);
 
-  await expect(fetchPlaylistFile(CHARTS_URL, COUNTRY, PLAYLIST_ID)).rejects.toMatchObject({
+  await expect(fetchPlaylistFile(CHARTS_URL, PLAYLIST_ID, COUNTRY)).rejects.toMatchObject({
     status: 503,
   });
   expect(spy).toHaveBeenCalledTimes(1);
@@ -134,7 +144,7 @@ test("does not fall back when the country's file fails for a reason other than a
 test('returns the parsed track list when the body matches the schema', async () => {
   const spy = mockJson(playlistFile());
 
-  const result = await fetchPlaylistFile(CHARTS_URL, COUNTRY, PLAYLIST_ID);
+  const result = await fetchPlaylistFile(CHARTS_URL, PLAYLIST_ID, COUNTRY);
 
   expect(result.tracks[0].artist).toBe('연준');
   expect(result.id).toBe(PLAYLIST_ID);
@@ -152,7 +162,7 @@ test('returns the parsed track list when the body matches the schema', async () 
 test('throws with the status when the blob is missing', async () => {
   mockJson({}, 404);
 
-  await expect(fetchPlaylistFile(CHARTS_URL, COUNTRY, PLAYLIST_ID)).rejects.toMatchObject({
+  await expect(fetchPlaylistFile(CHARTS_URL, PLAYLIST_ID, COUNTRY)).rejects.toMatchObject({
     name: 'ChartPartFetchError',
     status: 404,
     part: PLAYLIST_ID,
@@ -162,7 +172,7 @@ test('throws with the status when the blob is missing', async () => {
 test('throws when the body is not JSON', async () => {
   vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('not json', { status: 200 }));
 
-  await expect(fetchPlaylistFile(CHARTS_URL, COUNTRY, PLAYLIST_ID)).rejects.toBeInstanceOf(
+  await expect(fetchPlaylistFile(CHARTS_URL, PLAYLIST_ID, COUNTRY)).rejects.toBeInstanceOf(
     ChartPartFetchError,
   );
 });
@@ -170,7 +180,7 @@ test('throws when the body is not JSON', async () => {
 test('throws when the network call rejects', async () => {
   vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('offline'));
 
-  await expect(fetchPlaylistFile(CHARTS_URL, COUNTRY, PLAYLIST_ID)).rejects.toMatchObject({
+  await expect(fetchPlaylistFile(CHARTS_URL, PLAYLIST_ID, COUNTRY)).rejects.toMatchObject({
     name: 'ChartPartFetchError',
     status: 0,
   });
@@ -179,7 +189,7 @@ test('throws when the network call rejects', async () => {
 test('throws when the payload fails schema validation', async () => {
   mockJson({ id: PLAYLIST_ID, lastUpdated: '2026-07-20', tracks: [] });
 
-  await expect(fetchPlaylistFile(CHARTS_URL, COUNTRY, PLAYLIST_ID)).rejects.toBeInstanceOf(
+  await expect(fetchPlaylistFile(CHARTS_URL, PLAYLIST_ID, COUNTRY)).rejects.toBeInstanceOf(
     ChartPartValidationError,
   );
 });
@@ -187,7 +197,7 @@ test('throws when the payload fails schema validation', async () => {
 test('rejects a payload published for a different playlist', async () => {
   mockJson(playlistFile('pl.somethingelse'));
 
-  await expect(fetchPlaylistFile(CHARTS_URL, COUNTRY, PLAYLIST_ID)).rejects.toMatchObject({
+  await expect(fetchPlaylistFile(CHARTS_URL, PLAYLIST_ID, COUNTRY)).rejects.toMatchObject({
     name: 'ChartPartValidationError',
     part: PLAYLIST_ID,
   });
@@ -260,7 +270,7 @@ test('a part read carries the store credential when one is configured', async ()
     ],
   } satisfies PlaylistFile);
 
-  await fetchPlaylistFile(CHARTS_URL, COUNTRY, PLAYLIST_ID);
+  await fetchPlaylistFile(CHARTS_URL, PLAYLIST_ID, COUNTRY);
 
   const init = spy.mock.calls[0][1] as RequestInit;
   expect(init.headers).toMatchObject({ 'x-charts-key': 'a-secret' });

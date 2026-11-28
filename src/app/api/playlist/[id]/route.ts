@@ -12,8 +12,9 @@ import { PlaylistIdSchema } from '@/lib/url-schema';
 export const runtime = 'nodejs';
 
 /**
- * Serves one country's version of a playlist's track list to the browser,
- * since storefronts sharing a playlist id each serve their own list (ADR-0027).
+ * Serves a playlist's track list to the browser: the asking country's version
+ * at `/api/playlist/<id>/<cc>` (ADR-0027), and the file keyed by id alone at
+ * `/api/playlist/<id>`, which a page loaded before ADR-0027 still asks for.
  *
  * The read goes through here rather than straight from the page because the
  * store answers without a cross-origin header and its location is server-only
@@ -23,10 +24,10 @@ export const runtime = 'nodejs';
  */
 export async function readPlaylist(
   _req: Request,
-  { params }: { params: Promise<{ cc: string; id: string }> },
+  { params }: { params: Promise<{ id: string; cc?: string }> },
 ): Promise<Response> {
-  const { cc, id } = await params;
-  if (!/^[a-z]{2}$/.test(cc)) {
+  const { id, cc } = await params;
+  if (cc !== undefined && !/^[a-z]{2}$/.test(cc)) {
     return json({ error: 'not a country code' }, 400, CHART_LIFETIME);
   }
   if (!PlaylistIdSchema.safeParse(id).success) {
@@ -40,7 +41,7 @@ export async function readPlaylist(
   }
 
   try {
-    const file = await fetchPlaylistFile(chartsUrl, cc, id);
+    const file = await fetchPlaylistFile(chartsUrl, id, cc);
     // Matches the charts payload's own freshness: one crawl writes both, and a
     // revalidation clears them together through the shared tag.
     return json(file, 200, CHART_LIFETIME);

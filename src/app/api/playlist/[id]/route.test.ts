@@ -36,11 +36,15 @@ const playlistFile = {
 };
 
 function makeReq(): Request {
-  return new Request(`http://test/api/playlist/${COUNTRY}/${PLAYLIST_ID}`);
+  return new Request(`http://test/api/playlist/${PLAYLIST_ID}/${COUNTRY}`);
 }
 
-function params(id: string, cc = COUNTRY) {
-  return { params: Promise.resolve({ cc, id }) };
+function params(id: string, cc: string = COUNTRY) {
+  return { params: Promise.resolve({ id, cc }) };
+}
+
+function legacyParams(id: string) {
+  return { params: Promise.resolve({ id }) };
 }
 
 beforeEach(() => {
@@ -59,7 +63,16 @@ test('returns the track list for a playlist that resolves', async () => {
 
   expect(res.status).toBe(200);
   await expect(res.json()).resolves.toEqual(playlistFile);
-  expect(fetchPlaylistFileMock).toHaveBeenCalledWith(CHARTS_URL, COUNTRY, PLAYLIST_ID);
+  expect(fetchPlaylistFileMock).toHaveBeenCalledWith(CHARTS_URL, PLAYLIST_ID, COUNTRY);
+});
+
+test('serves the id-only file to a page that names no country', async () => {
+  fetchPlaylistFileMock.mockResolvedValue(playlistFile);
+
+  const res = await readPlaylist(makeReq(), legacyParams(PLAYLIST_ID));
+
+  expect(res.status).toBe(200);
+  expect(fetchPlaylistFileMock).toHaveBeenCalledWith(CHARTS_URL, PLAYLIST_ID, undefined);
 });
 
 test('passes an upstream not-found through as a not-found', async () => {
