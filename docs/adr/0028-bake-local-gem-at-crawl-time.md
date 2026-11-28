@@ -12,7 +12,7 @@ Selecting at read time over the whole chart would make the hero card wait on the
 
 ## Decision
 
-**The crawl picks each country's gem over its whole songs chart. When the pick lies past the eager rows, it writes a copy of that track into the payload as `Country.gem`.**
+**The crawl picks each country's gem over its whole songs chart. When the pick lies past the eager rows, it writes a copy of that track into the payload as `Country.localGem`.**
 
 - **When:** after spread is baked, which the pick reads, and before the chart is split into eager rows and tail. `bakeGem` in `scripts/crawl/run.ts`.
 - **What the field holds:** the whole track, in the schema the chart's rows use. A rank alone would point into a tail the reader has not fetched.

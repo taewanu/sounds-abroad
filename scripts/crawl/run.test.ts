@@ -869,8 +869,8 @@ test('picks the gem from the whole chart and carries it beside the eager rows', 
 
   const country = result.chartFile.countries[KR.code];
   expect(country.tracks.every((track) => track.spread === 2)).toBe(true);
-  expect(country.gem?.rank).toBe(EAGER_TRACK_COUNT + 1);
-  expect(country.gem?.spread).toBe(1);
+  expect(country.localGem?.rank).toBe(EAGER_TRACK_COUNT + 1);
+  expect(country.localGem?.spread).toBe(1);
   expect(() => ChartFileSchema.parse(result.chartFile)).not.toThrow();
 });
 
@@ -882,7 +882,7 @@ test('writes no gem copy when the eager rows hold the gem', async () => {
 
   const result = await crawlAll(deps);
 
-  expect(result.chartFile.countries[KR.code].gem).toBeUndefined();
+  expect(result.chartFile.countries[KR.code].localGem).toBeUndefined();
 });
 
 test('bakes the blurb onto a gem from past the eager rows', async () => {
@@ -898,7 +898,7 @@ test('bakes the blurb onto a gem from past the eager rows', async () => {
 
   const result = await crawlAll(deps);
 
-  expect(result.chartFile.countries[KR.code].gem?.commentary).toEqual(entry);
+  expect(result.chartFile.countries[KR.code].localGem?.commentary).toEqual(entry);
 });
 
 test('a country carried forward keeps the gem its own run picked', async () => {
@@ -907,12 +907,12 @@ test('a country carried forward keeps the gem its own run picked', async () => {
   const deps = makeCrawlAllDeps({
     countries: [KR, NG],
     fetchRss: failRssFor(NG.code),
-    fetchPrevious: vi.fn(async () => previousChartFile({ ng: { ...prior, gem: priorGem } })),
+    fetchPrevious: vi.fn(async () => previousChartFile({ ng: { ...prior, localGem: priorGem } })),
   });
 
   const result = await crawlAll(deps);
 
-  expect(result.chartFile.countries[NG.code].gem).toEqual(priorGem);
+  expect(result.chartFile.countries[NG.code].localGem).toEqual(priorGem);
 });
 
 test('publishes no charts when a songs tail fails to upload', async () => {

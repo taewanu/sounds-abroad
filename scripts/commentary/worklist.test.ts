@@ -362,7 +362,7 @@ test('queues a gem from past the eager rows as a gem, never as a new entry', () 
   const eager = [track(1, 'Artist A', 'Global A', 40), track(2, 'Artist B', 'Global B', 38)];
   const deepGem = track(EAGER_TRACK_COUNT + 5, 'Artist C', 'Deep Local', 1);
   const previous = chart({ kr: country('South Korea', eager) });
-  const current = chart({ kr: { ...country('South Korea', eager), gem: deepGem } });
+  const current = chart({ kr: { ...country('South Korea', eager), localGem: deepGem } });
 
   const items = computeWorklist({ current, previous, commentary: {} });
 

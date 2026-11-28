@@ -20,7 +20,7 @@ function makeTrack(rank: number, previewUrl: string | null, spread?: number): Tr
 }
 
 function makeCountry(tracks: Track[], gem?: Track): Country {
-  return { name: 'Chart under test', valid: true, tracks, gem };
+  return { name: 'Chart under test', valid: true, tracks, localGem: gem };
 }
 
 describe('shuffleSeat', () => {

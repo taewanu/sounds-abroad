@@ -95,7 +95,7 @@ const CountrySchema = z.object({
   // row, so the hero card renders without reading the tail. Absent when the
   // eager rows hold the gem, which a pick over them then finds, and in a blob
   // written before the field, which still parses.
-  gem: TrackSchema.optional(),
+  localGem: TrackSchema.optional(),
   // Both additive-optional, so a blob predating the playlist axis still parses.
   // Validity is per-axis: a playlist failure must not roll back a fresh songs
   // chart, which a single country-level flag would do (ADR-0015).

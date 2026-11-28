@@ -269,12 +269,12 @@ export function bakeCommentary(
     for (const track of country.tracks) {
       track.commentary = commentaryForTrack(store, lang, track.artist, track.name);
     }
-    if (country.gem) {
-      country.gem.commentary = commentaryForTrack(
+    if (country.localGem) {
+      country.localGem.commentary = commentaryForTrack(
         store,
         lang,
-        country.gem.artist,
-        country.gem.name,
+        country.localGem.artist,
+        country.localGem.name,
       );
     }
   }
@@ -351,7 +351,7 @@ export function bakeGem(countries: ChartFile['countries'], carriedCodes: readonl
   for (const [code, country] of Object.entries(countries)) {
     if (carried.has(code)) continue;
     const gem = selectGem(country.tracks)?.gem;
-    if (gem && gem.rank > EAGER_TRACK_COUNT) country.gem = { ...gem };
+    if (gem && gem.rank > EAGER_TRACK_COUNT) country.localGem = { ...gem };
   }
 }
 

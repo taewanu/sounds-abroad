@@ -76,7 +76,7 @@ describe('selectGem', () => {
 
 describe('countryGem', () => {
   function makeCountry(tracks: Track[], gem?: Track): Country {
-    return { name: 'Chart under test', valid: true, tracks, gem };
+    return { name: 'Chart under test', valid: true, tracks, localGem: gem };
   }
 
   test("the crawl's gem stands over any pick from the rows that travelled", () => {
@@ -119,7 +119,7 @@ describe('countryGem over a payload split the way the crawl splits it', () => {
       name: 'Chart under test',
       valid: true,
       tracks: chart.slice(0, EAGER_TRACK_COUNT),
-      gem: whole && whole.rank > EAGER_TRACK_COUNT ? whole : undefined,
+      localGem: whole && whole.rank > EAGER_TRACK_COUNT ? whole : undefined,
     };
   }
 

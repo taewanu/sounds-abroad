@@ -2196,8 +2196,8 @@ describe('ChartScreen stepping past the eager rows', () => {
     ...DEEP_CHARTS,
     countries: {
       ...DEEP_CHARTS.countries,
-      [DEEP_CODE]: { ...DEEP_CHARTS.countries[DEEP_CODE], gem: TAIL_ROWS[1] },
-      [AWAY_CODE]: { ...DEEP_CHARTS.countries[AWAY_CODE], gem: deepTrack(1, 3) },
+      [DEEP_CODE]: { ...DEEP_CHARTS.countries[DEEP_CODE], localGem: TAIL_ROWS[1] },
+      [AWAY_CODE]: { ...DEEP_CHARTS.countries[AWAY_CODE], localGem: deepTrack(1, 3) },
     },
   };
 

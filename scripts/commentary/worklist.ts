@@ -58,7 +58,7 @@ interface Aggregate {
 
 /** The songs-chart rows a payload holds for a country: its eager rows, and its gem when that lies past them. */
 function payloadRows(country: Country): Country['tracks'] {
-  return country.gem ? [...country.tracks, country.gem] : country.tracks;
+  return country.localGem ? [...country.tracks, country.localGem] : country.tracks;
 }
 
 function aggregateByKey(chart: ChartFile, lang: string): Map<string, Aggregate> {

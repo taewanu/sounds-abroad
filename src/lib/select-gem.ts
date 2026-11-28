@@ -61,7 +61,7 @@ export function gemTier(gem: Track): GemTier {
  * which a gem among them always wins.
  */
 export function countryGem(country: Country): GemSelection | null {
-  const gem = country.gem ?? selectGem(country.tracks)?.gem;
+  const gem = country.localGem ?? selectGem(country.tracks)?.gem;
   return gem ? { gem, tier: gemTier(gem) } : null;
 }
 

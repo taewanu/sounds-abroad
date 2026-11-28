@@ -314,17 +314,17 @@ test('ChartFileSchema parses a blob written before countries carried a gem', () 
     countries: { kr: { name: 'Country', valid: true, tracks: [gemRow(1)] } },
   };
 
-  expect(ChartFileSchema.parse(beforeGem).countries.kr.gem).toBeUndefined();
+  expect(ChartFileSchema.parse(beforeGem).countries.kr.localGem).toBeUndefined();
 });
 
 test('ChartFileSchema keeps a gem ranked past the eager rows', () => {
   const gem = gemRow(EAGER_TRACK_COUNT + 1);
   const withGem = {
     lastUpdated: '2026-05-16T00:00:00.000Z',
-    countries: { kr: { name: 'Country', valid: true, tracks: [gemRow(1)], gem } },
+    countries: { kr: { name: 'Country', valid: true, tracks: [gemRow(1)], localGem: gem } },
   };
 
-  expect(ChartFileSchema.parse(withGem).countries.kr.gem).toEqual(gem);
+  expect(ChartFileSchema.parse(withGem).countries.kr.localGem).toEqual(gem);
 });
 
 test('ChartFileSchema rejects an empty countries record', () => {
