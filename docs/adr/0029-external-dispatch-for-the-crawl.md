@@ -24,7 +24,7 @@ The Sentry cron monitor expected a check-in within 150 minutes of each crontab s
 
 ### The cutover
 
-**The same change removes `schedule:` from the workflow, and the owner deploys the Worker only after it reaches `main`.** At no point do both triggers exist, so no slot can crawl twice during the switch. The cost is any slot that passes between the merge and the deploy, which goes uncrawled; the staleness alert below covers a gap that runs long.
+**The same change removes `schedule:` from the workflow, and the owner deploys the Worker only after it reaches `main`.** At no point do both triggers exist, so no slot can crawl twice during the switch. The cost is any slot that passes between the merge and the deploy, which goes uncrawled. The staleness alert below does not cover that gap: the monitor keeps its old crontab schedule until a run of the new code checks in, so it opens a "Cron failure" issue at each skipped slot. Running `gh workflow run cron-crawl.yml --ref main` crawls by hand in the meantime, and that run's heartbeat switches the monitor to the 15-hour interval.
 
 ### The alert
 
