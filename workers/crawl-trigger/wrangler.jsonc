@@ -7,7 +7,7 @@
   "workers_dev": false,
   "preview_urls": false,
   "triggers": {
-    // UTC: the four crawl slots ADR-0027 keeps.
+    // UTC: the four crawl slots ADR-0029 keeps.
     "crons": ["17 4,11,16,22 * * *"],
   },
 }

@@ -8,7 +8,7 @@ Add a row when you add an ADR. Move a record to Historical only once no running 
 
 | ADR                                                        | Area       | Decides                                                                                                                       |
 | ---------------------------------------------------------- | ---------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| [0002](0002-public-repo-for-actions-budget.md)             | Toolchain  | A public repo, for the free Actions minutes the crawl needs. Amended by 0027                                                  |
+| [0002](0002-public-repo-for-actions-budget.md)             | Toolchain  | A public repo, for the free Actions minutes the crawl needs. Amended by 0029                                                  |
 | [0003](0003-zustand-for-client-state.md)                   | Client     | Zustand for client state                                                                                                      |
 | [0005](0005-semver-milestone-versions.md)                  | Process    | Milestones name semver versions, not phases                                                                                   |
 | [0007](0007-out-of-band-human-curated-commentary.md)       | Commentary | Out-of-band commentary. Its trust model is replaced by 0008 and 0009; generation and the sidecar still hold. Amended by 0026  |
@@ -31,7 +31,7 @@ Add a row when you add an ADR. Move a record to Historical only once no running 
 | [0024](0024-vite-plus-lints-formats-and-runs-hooks.md)     | Toolchain  | Vite+ lints, formats and runs the git hooks; Next.js still builds                                                             |
 | [0025](0025-base-ui-under-own-base-components.md)          | Client     | Base UI under the repo's own base components, which own focus, press and transitions                                          |
 | [0026](0026-why-now-or-nothing-commentary.md)              | Commentary | A card says why a song is moving now, or there is none. Not yet built, so check `main` before assuming any part of it         |
-| [0027](0027-external-dispatch-for-the-crawl.md)            | Crawl      | A Cloudflare Worker starts the crawl at its four slots; Sentry alerts when none has succeeded in 15 hours                     |
+| [0029](0029-external-dispatch-for-the-crawl.md)            | Crawl      | A Cloudflare Worker starts the crawl at its four slots; Sentry alerts when none has succeeded in 15 hours                     |
 
 ## Historical
 

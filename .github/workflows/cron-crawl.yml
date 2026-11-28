@@ -3,7 +3,7 @@ name: Cron Crawl
 # Drop all GITHUB_TOKEN permissions; this workflow only runs pnpm install + crawl.
 permissions: {}
 
-# A Cloudflare Worker dispatches each slot (workers/crawl-trigger, ADR-0027);
+# A Cloudflare Worker dispatches each slot (workers/crawl-trigger, ADR-0029);
 # GitHub's own schedule started only about two of the four a day.
 on:
   workflow_dispatch:

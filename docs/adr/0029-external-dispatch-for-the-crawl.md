@@ -1,4 +1,4 @@
-# ADR-0027: A Cloudflare Worker starts the crawl, and Sentry alerts on staleness
+# ADR-0029: A Cloudflare Worker starts the crawl, and Sentry alerts on staleness
 
 **Status:** Accepted (2026-11-28). Amends [ADR-0002](0002-public-repo-for-actions-budget.md), whose consequences answer GitHub's scheduling delay with a wide check-in margin. The crawl stays on GitHub Actions at the same four UTC slots, as the owner decided on 2026-11-28; only what starts each run and what pages changes.
 
