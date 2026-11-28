@@ -63,5 +63,12 @@
         '# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+version: ["\'](?<currentValue>[^"\']+)["\']',
       ],
     },
+    {
+      // Updates a CLI a package.json script runs through `pnpm dlx`, which the npm manager never reads.
+      customType: 'regex',
+      managerFilePatterns: ['/^package\\.json$/'],
+      matchStrings: ['pnpm dlx (?<depName>[a-z0-9-]+)@(?<currentValue>\\d+\\.\\d+\\.\\d+)'],
+      datasourceTemplate: 'npm',
+    },
   ],
 }
