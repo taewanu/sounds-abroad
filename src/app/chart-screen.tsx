@@ -161,8 +161,9 @@ function ChartScreenInner({
   // because next and prev step against the same rows the screen shows: were the
   // list and the step walk to read different modes, a step could land on a row
   // the mode has filtered off screen. Set from the URL on every arrival so a
-  // shared link or a reload reads in the mode it names, then carried in the URL alongside the
-  // chart so switching it neither navigates nor refetches the eager payload.
+  // shared link or a reload reads in the mode it names, then carried in the URL
+  // alongside the chart so switching it neither navigates nor refetches the
+  // eager payload.
   const [mode, setMode] = useState<ChartMode>(urlMode);
   // Follows the mode on screen while the listener is looking at the playing
   // chart, and holds where they left it once they are not.
@@ -190,15 +191,18 @@ function ChartScreenInner({
   // because a bare country-path write would drop the chart the listener is
   // reading.
   const chartRef = chart.ref;
-  const chartFailed = chart.failed.has(urlChart);
+  // The chart the sheet has selected, which a read in flight already is: the
+  // URL names it from the moment it is asked for, so a mode switched while it
+  // is read lands beside it.
+  const chartShown = chart.pending ?? chartRef;
   const urlNames = chartPath(countryCode, urlChart, urlMode);
   // What the URL already says. A ref, not the search params, because
   // replaceState leaves those stale, so after the first write they would keep
   // reporting the arrival query.
   const urlSays = useRef<string | null>(urlIsCanonical ? urlNames : null);
-  // Whether the screen has caught up with the URL's last arrival: its chart open
-  // or failed, its mode on. Until then a write would relabel the URL to what the
-  // screen is leaving.
+  // Whether the screen has caught up with the URL's last arrival, which it does
+  // one render after arriving. Until then a write would relabel the URL to what
+  // the screen is leaving.
   const arrivalSettled = useRef(false);
   // An arrival is any URL this screen's writer did not write: the first load,
   // a landing, a roll, the mini-player's return, or the browser's back and
@@ -215,14 +219,14 @@ function ChartScreenInner({
   }, [urlNames]);
   useEffect(() => {
     if (!arrivalSettled.current) {
-      if ((chartRef !== urlChart && !chartFailed) || mode !== urlMode) return;
+      if (chartShown !== urlChart || mode !== urlMode) return;
       arrivalSettled.current = true;
     }
-    const want = chartPath(countryCode, chartRef, mode);
+    const want = chartPath(countryCode, chartShown, mode);
     if (urlSays.current === want) return;
     urlSays.current = want;
     window.history.replaceState(null, '', want);
-  }, [urlChart, urlMode, chartFailed, chartRef, countryCode, mode]);
+  }, [urlChart, urlMode, chartShown, countryCode, mode]);
   const { peek: peekChart, read: readChart, open: openChart, peekTail, awaitTail } = chart;
 
   // The rows next and prev walk, assembled the same way the sheet lists them so
@@ -393,8 +397,9 @@ function ChartScreenInner({
     // Return to what is playing, whole: the country, the chart within it, and
     // the mode it is heard in, all carried by the URL and opened as an arrival.
     // Changing any of them here first would let the writer overwrite the URL
-    // the tap just pushed. A tap while looking at the playing chart, where the mode
-    // already matches, adds no history entry.
+    // the tap just pushed. A tap while looking at the playing chart adds no
+    // history entry, since the mode playback carries follows the one on screen
+    // there.
     const { currentCountryCode, currentChartRef, currentMode } = audioStore.getState();
     if (currentCountryCode && currentChartRef) {
       const onPlayingChart = currentCountryCode === countryCode && currentChartRef === chartRef;

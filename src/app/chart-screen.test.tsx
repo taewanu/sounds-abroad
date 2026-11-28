@@ -1604,6 +1604,54 @@ describe('ChartScreen playlist playback', () => {
     expect(urlNow()).toBe(chartPath(PL_CODE, SONGS_CHART, 'only_here'));
   });
 
+  // Holds every playlist read until released, so the listener can act while an
+  // arrival's chart is still in flight.
+  function holdReads() {
+    const served = fetch;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        await held;
+        return served(url);
+      }),
+    );
+    return async () => {
+      await act(async () => {
+        release();
+      });
+    };
+  }
+
+  test('a mode switched while an arrival is read stays in the URL', async () => {
+    followHistoryWrites();
+    const release = holdReads();
+    const { arriveAt } = browsing();
+    await arriveAt(chartPath(PL_CODE, PL_FIRST));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Only here' }));
+    await release();
+    await openChart('Top Songs');
+
+    expect(urlNow()).toBe(chartPath(PL_CODE, SONGS_CHART, 'only_here'));
+  });
+
+  test('a chart opened while an arrival is read replaces it in the URL', async () => {
+    followHistoryWrites();
+    const release = holdReads();
+    const { arriveAt } = browsing();
+    await arriveAt(chartPath(PL_CODE, PL_FIRST));
+
+    await openChart(PL_SECOND_LABEL);
+    await release();
+
+    expect(selectedTab()).toBe(PL_SECOND_LABEL);
+    expect(urlNow()).toBe(chartPath(PL_CODE, PL_SECOND));
+  });
+
   test('a mini-player return keeps the URL it pushed when the mode on screen has moved', async () => {
     followHistoryWrites();
     const { tapMiniPlayer } = browsing();
