@@ -1,6 +1,6 @@
 # ADR-0013: Bake per-track spread at crawl time, derive gem selection at read time
 
-**Status:** Accepted (2026-07-03). Amended 2026-11-28 by [ADR-0027](0027-bake-local-gem-at-crawl-time.md): the crawl now picks the gem, and only its tier is derived at read time.
+**Status:** Accepted (2026-07-03). Amended 2026-11-28 by [ADR-0028](0028-bake-local-gem-at-crawl-time.md): the crawl now picks the gem, and only its tier is derived at read time.
 
 ## Context
 

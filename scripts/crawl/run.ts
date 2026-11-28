@@ -342,7 +342,7 @@ export function bakeSpread(countries: ChartFile['countries']): void {
 
 /**
  * Copies each country's Local Gem into the payload when it lies past the eager
- * rows (ADR-0027). Runs after spread is baked and before the split, so the pick
+ * rows (ADR-0028). Runs after spread is baked and before the split, so the pick
  * reads this run's spread over the whole chart. A country carried forward keeps
  * the gem its earlier run copied, which agrees with the tail that run left.
  */

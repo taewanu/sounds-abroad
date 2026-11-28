@@ -1,4 +1,4 @@
-# ADR-0027: The crawl picks the Local Gem over the whole songs chart
+# ADR-0028: The crawl picks the Local Gem over the whole songs chart
 
 **Status:** Accepted (2026-11-28). Amends [ADR-0013](0013-bake-track-spread-at-crawl-time.md), whose gem selection ran at read time. The owner approved the payload field on 2026-11-28.
 

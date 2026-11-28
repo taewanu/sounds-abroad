@@ -21,7 +21,7 @@ export const GEM_TIER_STRENGTH: Record<GemTier, number> = {
  * best-ranked spread-1 track; failing that, a top track with spread 2-3;
  * otherwise the lowest-spread, best-ranked track, so a homogenized market
  * still returns a gem. Handed the whole chart, since an exclusive track can
- * sit anywhere in it, the eager rows included (ADR-0027).
+ * sit anywhere in it, the eager rows included (ADR-0028).
  *
  * Returns null for an empty track list: a failed crawl with no
  * carried-forward snapshot can leave a country with none (crawlCountry writes
