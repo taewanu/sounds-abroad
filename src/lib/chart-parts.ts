@@ -149,21 +149,14 @@ export async function fetchPlaylistFile(
   playlistId: string,
   countryCode?: string,
 ): Promise<PlaylistFile> {
-  const identifies = (file: PlaylistFile) => file.id;
-  if (countryCode === undefined) {
-    return fetchChartPart(chartsUrl, 'playlists', playlistId, PlaylistFileSchema, identifies);
-  }
+  const readFrom = (folder: string) =>
+    fetchChartPart(chartsUrl, folder, playlistId, PlaylistFileSchema, (file) => file.id);
+  if (countryCode === undefined) return readFrom('playlists');
   try {
-    return await fetchChartPart(
-      chartsUrl,
-      playlistFolder(countryCode),
-      playlistId,
-      PlaylistFileSchema,
-      identifies,
-    );
+    return await readFrom(playlistFolder(countryCode));
   } catch (err) {
     if (!(err instanceof ChartPartFetchError && err.status === 404)) throw err;
-    return fetchChartPart(chartsUrl, 'playlists', playlistId, PlaylistFileSchema, identifies);
+    return readFrom('playlists');
   }
 }
 
