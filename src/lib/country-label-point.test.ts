@@ -64,3 +64,28 @@ test.each(COUNTRIES.map((c) => [c.code, c] as const))(
     );
   },
 );
+
+test('countryLabelPoint stays on the largest ring when a smaller island has more room', () => {
+  const largestRing: [number, number][] = [
+    [0, 0],
+    [10, 0],
+    [10, 10],
+    [9, 10],
+    [9, 1],
+    [1, 1],
+    [1, 10],
+    [0, 10],
+    [0, 0],
+  ];
+  const smallerRoomierRing: [number, number][] = [
+    [3, 3],
+    [7, 3],
+    [7, 7],
+    [3, 7],
+    [3, 3],
+  ];
+
+  const point = countryLabelPoint([smallerRoomierRing, largestRing], { lat: 0, lon: 0 });
+
+  expect(isInside([largestRing], point)).toBe(true);
+});

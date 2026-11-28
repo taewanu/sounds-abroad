@@ -24,11 +24,12 @@ export function countryLabelPoint(rings: CountryRings, near: LatLon): LatLon {
       lat,
     ]),
   );
-  // polylabel searches the first ring's bounding box and tests insideness by
-  // even-odd over every ring, so the largest ring leads and holes still count.
-  plane.sort((a, b) => Math.abs(ringArea(b)) - Math.abs(ringArea(a)));
-  const [x, lat] = polylabel(plane, PRECISION_DEG);
-  const lon = x / xScale;
+  const [outer, ...rest] = plane.sort((a, b) => Math.abs(ringArea(b)) - Math.abs(ringArea(a)));
+  // polylabel counts a point inside any ring it is given as land, so a smaller island
+  // could win the search; only the largest ring and the rings it encloses go in.
+  const landmass = [outer, ...rest.filter((ring) => isInsideRing(outer, ring[0]))];
+  const [planeX, lat] = polylabel(landmass, PRECISION_DEG);
+  const lon = planeX / xScale;
   return { lat, lon: lon - Math.round(lon / 360) * 360 };
 }
 
@@ -40,4 +41,14 @@ function ringArea(ring: [number, number][]): number {
     sum += x1 * y2 - x2 * y1;
   }
   return sum / 2;
+}
+
+function isInsideRing(ring: [number, number][], [x, y]: [number, number]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i];
+    const [xj, yj] = ring[j];
+    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
 }
