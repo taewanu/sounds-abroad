@@ -1,5 +1,14 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from 'vitest';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+  type MockInstance,
+} from 'vitest';
 
 import { readRecord } from '@/components/globe/edge-hint-record';
 import { writeRecord as writeTourRecord } from '@/components/tour/tour-record-store';
@@ -2248,6 +2257,41 @@ describe('ChartScreen stepping past the eager rows', () => {
 
     expect(
       screen.getByRole('button', { name: `Pause preview of ${TAIL_ROWS[0].name}` }),
+    ).toBeTruthy();
+  });
+
+  test('a media-key prev from a gem past the eager rows stays put when those rows fail to load', async () => {
+    stubObserver();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 502 })),
+    );
+    const handlers: Partial<Record<MediaSessionAction, MediaSessionActionHandler | null>> = {};
+    Object.defineProperty(navigator, 'mediaSession', {
+      configurable: true,
+      value: {
+        metadata: null,
+        playbackState: 'none',
+        setActionHandler: (
+          action: MediaSessionAction,
+          handler: MediaSessionActionHandler | null,
+        ) => {
+          handlers[action] = handler;
+        },
+      },
+    });
+    onTestFinished(() => {
+      Reflect.deleteProperty(navigator, 'mediaSession');
+    });
+    renderChartScreen(GEM_CHARTS, DEEP_CODE);
+    playGemCard(TAIL_ROWS[1]);
+
+    await act(async () => {
+      handlers.previoustrack?.({ action: 'previoustrack' });
+    });
+
+    expect(
+      screen.getByRole('button', { name: `Pause preview of ${TAIL_ROWS[1].name}` }),
     ).toBeTruthy();
   });
 

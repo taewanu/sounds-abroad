@@ -611,6 +611,9 @@ function ChartScreenInner({
       ) {
         return;
       }
+      // With the tail unreadable, the row before a track past the eager rows is
+      // unknown, so prev stays put, as its disabled button already says.
+      if (deeper === null && dir === -1) return;
       const rows = withPlaying(
         songsChartRows(heardIn(), charts.countries[fromCode].tracks, deeper),
         fromTrack,
