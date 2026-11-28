@@ -300,6 +300,33 @@ test('a read started in one country cannot land in the next', async () => {
   expect(result.current.pending).toBeNull();
 });
 
+test("a playlist two countries share opens each country's own list", async () => {
+  const first = country('First carrier', [PL_A]);
+  const second = country('Second carrier', [PL_A]);
+  const served: Record<string, string> = { aa: 'First carrier track', bb: 'Second carrier track' };
+  const spy = vi.fn(async (input: string | URL | Request) => {
+    const [cc, id] = requestUrl(input).split('/').slice(-2).map(decodeURIComponent);
+    return new Response(JSON.stringify(playlistPayload(id, served[cc])), { status: 200 });
+  });
+  vi.stubGlobal('fetch', spy);
+  const { result, rerender } = renderHook(({ code, data }) => useChartTracks(code, data), {
+    initialProps: { code: 'aa', data: first },
+  });
+
+  act(() => result.current.open(PL_A));
+  await waitFor(() => expect(result.current.ref).toBe(PL_A));
+  rerender({ code: 'bb', data: second });
+  act(() => result.current.open(PL_A));
+  await waitFor(() => expect(result.current.ref).toBe(PL_A));
+
+  expect(result.current.tracks[0].name).toBe(served.bb);
+  expect(result.current.peek('aa', PL_A)?.[0].name).toBe(served.aa);
+  expect(spy.mock.calls.map(([input]) => requestUrl(input))).toEqual([
+    `/api/playlist/aa/${PL_A}`,
+    `/api/playlist/bb/${PL_A}`,
+  ]);
+});
+
 test('asks for the deeper rows only when told to, and only once', async () => {
   const underTest = country('Country under test', []);
   const rows = [

@@ -1,12 +1,13 @@
 import { afterEach, expect, test, vi } from 'vitest';
 
-import type { ChartFile } from '../../src/lib/chart-schema';
+import type { ChartFile, PlaylistFile } from '../../src/lib/chart-schema';
 import { putJson } from '../lib/object-store';
 import {
   DATA_CACHE_ENTRY_OVERHEAD,
   DATA_CACHE_WARN_SIZE,
   dataCacheEntrySize,
   uploadCharts,
+  uploadPlaylistFile,
 } from './upload-blob';
 
 vi.mock('../lib/object-store', async () => {
@@ -57,4 +58,20 @@ test("a chart file whose entry passes the warning size reports the published bod
   const published = putJsonMock.mock.calls[0][1];
   expect(Buffer.byteLength(published)).toBe(LARGEST_QUIET_BODY_BYTES + 1);
   expect(onNearCacheCap).toHaveBeenCalledExactlyOnceWith(dataCacheEntrySize(published));
+});
+
+test('keys a playlist file under its country, then its id', async () => {
+  const countryCode = 'aa';
+  const file: PlaylistFile = {
+    id: 'pl.shared',
+    lastUpdated: '2026-11-28T00:00:00.000Z',
+    tracks: [],
+  };
+
+  await uploadPlaylistFile(countryCode, file);
+
+  expect(putJsonMock).toHaveBeenCalledWith(
+    `charts/v1/playlists/${countryCode}/${file.id}.json`,
+    JSON.stringify(file),
+  );
 });

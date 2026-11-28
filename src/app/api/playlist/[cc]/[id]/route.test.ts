@@ -17,6 +17,7 @@ vi.mock('@/lib/chart-parts', async () => {
 const fetchPlaylistFileMock = vi.mocked(fetchPlaylistFile);
 
 const CHARTS_URL = 'https://data.test/charts/v1/charts.json';
+const COUNTRY = 'aa';
 const PLAYLIST_ID = `pl.${'0123456789abcdef'.repeat(2)}`;
 
 const playlistFile = {
@@ -35,11 +36,11 @@ const playlistFile = {
 };
 
 function makeReq(): Request {
-  return new Request(`http://test/api/playlist/${PLAYLIST_ID}`);
+  return new Request(`http://test/api/playlist/${COUNTRY}/${PLAYLIST_ID}`);
 }
 
-function params(id: string) {
-  return { params: Promise.resolve({ id }) };
+function params(id: string, cc = COUNTRY) {
+  return { params: Promise.resolve({ cc, id }) };
 }
 
 beforeEach(() => {
@@ -58,7 +59,7 @@ test('returns the track list for a playlist that resolves', async () => {
 
   expect(res.status).toBe(200);
   await expect(res.json()).resolves.toEqual(playlistFile);
-  expect(fetchPlaylistFileMock).toHaveBeenCalledWith(CHARTS_URL, PLAYLIST_ID);
+  expect(fetchPlaylistFileMock).toHaveBeenCalledWith(CHARTS_URL, COUNTRY, PLAYLIST_ID);
 });
 
 test('passes an upstream not-found through as a not-found', async () => {
@@ -99,6 +100,16 @@ test.each(['', 'pl.fixture', '../charts', 'pl.%2e%2e', `${PLAYLIST_ID}x`])(
 
     expect(res.status).toBe(400);
     expect(res.headers.get('cache-control')).toBe('public, max-age=60');
+    expect(fetchPlaylistFileMock).not.toHaveBeenCalled();
+  },
+);
+
+test.each(['', 'a', 'AA', 'aaa', '..', 'a/'])(
+  'rejects the malformed country code %j without reaching the store',
+  async (cc) => {
+    const res = await readPlaylist(makeReq(), params(PLAYLIST_ID, cc));
+
+    expect(res.status).toBe(400);
     expect(fetchPlaylistFileMock).not.toHaveBeenCalled();
   },
 );
