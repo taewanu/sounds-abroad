@@ -248,6 +248,13 @@ function ChartScreenInner({
   useEffect(() => {
     onScreenRef.current = { countryCode, chartRef: chart.ref };
   }, [countryCode, chart.ref]);
+  // The sheet's open as of the last commit, for the same deferred half: an open
+  // captured when the continuation began reads the cache of whichever country
+  // was on screen then, not the one the continuation lands in.
+  const openChartRef = useRef(openChart);
+  useEffect(() => {
+    openChartRef.current = openChart;
+  }, [openChart]);
   const [snap, setSnap] = useState<SnapState>('peek');
   const [scrollSignal, setScrollSignal] = useState(0);
   const [focusIntent, setFocusIntent] = useState<{
@@ -545,10 +552,10 @@ function ChartScreenInner({
       // that, and playback is theirs to hear, not to be moved by.
       const displayed = onScreenRef.current;
       if (displayed.countryCode === fromCode && displayed.chartRef === fromRef) {
-        openChart(landing.ref);
+        openChartRef.current(landing.ref);
       }
     },
-    [audioStore, heardIn, charts.countries, readChart, openChart, flashSkip, rollOutOfCountry],
+    [audioStore, heardIn, charts.countries, readChart, flashSkip, rollOutOfCountry],
   );
 
   const playAdjacent = useCallback(
