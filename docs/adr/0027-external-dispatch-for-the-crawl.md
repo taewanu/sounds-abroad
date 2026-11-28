@@ -28,9 +28,9 @@ The Sentry cron monitor expected a check-in within 150 minutes of each crontab s
 
 ### The alert
 
-- **The crawl sends one `ok` heartbeat check-in after a successful run**, and nothing at the start or on failure. The monitor's schedule is an interval of 15 hours. Sentry computes an interval monitor's next expected check-in from its last check-in (`get_next_schedule` in `src/sentry/monitors/schedule.py` of getsentry/sentry, read 2026-11-28), so the monitor pages once no crawl has succeeded for 15 hours.
+- **The crawl sends one `ok` heartbeat check-in after a run that publishes the charts**, and no check-in at the start or on failure. The monitor's schedule is an interval of 15 hours. Sentry computes an interval monitor's next expected check-in from its last check-in (`get_next_schedule` in `src/sentry/monitors/schedule.py` of getsentry/sentry, read 2026-11-28), so the monitor pages once no crawl has succeeded for 15 hours.
 - **15 hours lets any one missed run pass and pages on two in a row.** The widest span across two consecutive slot gaps is 13 hours, from 22:17 to 11:17. Add a run of up to its 120-minute timeout and the longest gap between two successes with one run missing is 15 hours. Two missed runs in a row span three slot gaps, at least 17 hours; less the 43-minute spread between the fastest and slowest measured runs, that leaves at least 16.3 hours, past the threshold. When the alert fires, the newest published charts are 15 hours old.
-- **A failed run no longer pages by itself.** GitHub still emails the failure and keeps the run log. A failure matters to visitors only once the charts go stale, which is what the alert measures.
+- **A failed run reports its error as an ordinary Sentry event, not as a monitor failure.** The crawl captures the exception before the run exits, so the cause arrives with the first failure rather than 15 hours later. A playlist contract break (`PlaylistContractError`) is thrown only after the charts are published, so that run also sends the heartbeat: its charts are fresh, and the staleness alert must not page for it.
 - **The check-in margin is set to 1 minute explicitly.** Sentry's monitor upsert keeps any field the check-in omits, and the old crontab monitor stored 150 minutes, which would otherwise stretch the threshold to 17.5 hours.
 
 ### Alternatives rejected

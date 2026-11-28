@@ -14,7 +14,7 @@ import { lookupTracks } from './itunes-lookup';
 import { fetchPlaylistPage } from './playlist-page';
 import { fetchPublishedCharts } from './published-charts';
 import { triggerRevalidate } from './revalidate-trigger';
-import { crawlAll, summarizeValidity, type SpotifyResolution } from './run';
+import { crawlAll, PlaylistContractError, summarizeValidity, type SpotifyResolution } from './run';
 import { createSpotifyResolver } from './spotify-resolve';
 import { CRAWL_MONITOR_SLUG, crawlMonitorConfig } from './staleness-monitor';
 import { createPlaylistPageThrottle, createSpotifyThrottle, createThrottle } from './throttle';
@@ -176,13 +176,21 @@ async function crawlAndPublish(): Promise<void> {
   }
 }
 
+const checkIn = () =>
+  Sentry.captureCheckIn({ monitorSlug: CRAWL_MONITOR_SLUG, status: 'ok' }, crawlMonitorConfig);
+
 // Short-lived process: must flush before exit so the check-in + the
 // charts:published message actually reach Sentry. captureCheckIn returning is
 // not the same as the events being transmitted.
 try {
   await crawlAndPublish();
-  // Only a finished crawl checks in, so a failed one leaves the staleness clock running.
-  Sentry.captureCheckIn({ monitorSlug: CRAWL_MONITOR_SLUG, status: 'ok' }, crawlMonitorConfig);
+  checkIn();
+} catch (err) {
+  // The heartbeat only tracks staleness, so a failure must reach Sentry as its own event.
+  // A playlist contract break is thrown after the charts are published, so they are fresh.
+  if (err instanceof PlaylistContractError) checkIn();
+  Sentry.captureException(err);
+  throw err;
 } finally {
   await Sentry.flush(5000);
 }
