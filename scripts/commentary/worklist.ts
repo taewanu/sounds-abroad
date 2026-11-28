@@ -2,7 +2,7 @@ import type { ChartFile } from '../../src/lib/chart-schema';
 import { DEFAULT_LANG, commentaryKey, type CommentaryStore } from '../../src/lib/commentary-store';
 import { COUNTRIES, type Region } from '../../src/lib/countries';
 import { selectGem } from '../../src/lib/select-gem';
-import { DEFAULT_MAX_ATTEMPTS, type DropsStore } from './drops';
+import { DEFAULT_MAX_ATTEMPTS, NO_STATED_CAUSE_WAIT_MS, type DropsStore } from './drops';
 
 /**
  * The worklist for a refinement pass: which charting tracks still need a blurb.
@@ -21,7 +21,7 @@ export interface WorklistItem {
   bestRank: number;
   reason: WorklistReason;
   confidence: ConfidenceLevel;
-  /** Some country's selected gem (ADR-0014) — bypasses the low-confidence penalty below. */
+  /** Some country's selected gem (ADR-0014); bypasses the low-confidence penalty below. */
   isGem: boolean;
   countries: { cc: string; rank: number }[];
 }
@@ -124,7 +124,7 @@ export function chartConfidence(countries: readonly { cc: string }[]): Confidenc
  * The set of commentary keys currently selected as some country's gem with
  * real evidence behind the pick (ADR-0014): "entirely their own" or "a local
  * favorite", meaning an actual low-spread track exists. Excludes the
- * "their most local pick today" fallback tier deliberately — that tier fires
+ * "their most local pick today" fallback tier deliberately: that tier fires
  * precisely when a market has no genuinely local track, so it carries the
  * same thin evidence chartConfidence already distrusts, not a reason to
  * bypass it.
@@ -177,8 +177,13 @@ export function computeWorklist(input: {
   current: ChartFile;
   previous: ChartFile | null;
   commentary: CommentaryStore;
-  /** Per-key record of prior gate drops; tracks at the attempt budget are skipped. */
+  /**
+   * Per-key record of prior drafts; tracks at the attempt budget, or inside a
+   * no-stated-cause wait, are skipped.
+   */
   drops?: DropsStore;
+  /** The clock the no-stated-cause wait is measured against. */
+  now?: Date;
   options?: WorklistOptions;
 }): WorklistItem[] {
   const lang = input.options?.lang ?? DEFAULT_LANG;
@@ -187,6 +192,7 @@ export function computeWorklist(input: {
   const suppressLowConfidence = input.options?.suppressLowConfidence ?? false;
   const maxAttempts = input.options?.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
   const drops = input.drops ?? {};
+  const now = (input.now ?? new Date()).getTime();
 
   const current = aggregateByKey(input.current, lang);
   const previousBest = bestRankByKey(input.previous, lang);
@@ -197,6 +203,9 @@ export function computeWorklist(input: {
   for (const [key, agg] of current) {
     if (key in input.commentary) continue; // cache hit: never regenerate
     if ((drops[key]?.attempts ?? 0) >= maxAttempts) continue; // tombstoned: retries spent
+    // An absent or unparseable time is NaN, which never compares as inside the wait.
+    const noStatedCauseAt = Date.parse(drops[key]?.noStatedCauseAt ?? '');
+    if (now - noStatedCauseAt < NO_STATED_CAUSE_WAIT_MS) continue; // no stated cause yet: wait
     const isGem = gems.has(key);
     const movementReason = classify(
       agg.bestRank,

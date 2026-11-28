@@ -8,8 +8,8 @@ import type { DropRecord } from './route';
  * beside the commentary store but deliberately separate from it. The crawl
  * bakes every commentary entry into the served charts (ADR-0007), so a record
  * of a try can never live in commentary.json; it lives here. The drafting
- * worklist reads it to stop re-drafting a track that keeps dropping (ADR-0009,
- * #139); the no-stated-cause time is for its wait (ADR-0026), not yet read.
+ * worklist reads it to stop re-drafting a track that keeps dropping (ADR-0009),
+ * and to hold a no-stated-cause track until its wait has passed (ADR-0026).
  */
 
 /**
@@ -18,6 +18,12 @@ import type { DropRecord } from './route';
  * chance, while a track that fails the gate deterministically tombstones fast.
  */
 export const DEFAULT_MAX_ATTEMPTS = 2;
+
+/**
+ * How long the worklist holds a key after a no-stated-cause result: ADR-0026's
+ * 14-day expiry length, so a track is searched again once press may have caught up.
+ */
+export const NO_STATED_CAUSE_WAIT_MS = 14 * 24 * 60 * 60 * 1000;
 
 export const DROPS_PATHNAME = 'commentary/v1/drops.json';
 

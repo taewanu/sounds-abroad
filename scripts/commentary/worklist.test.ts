@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 
 import type { ChartFile, Country, Track } from '../../src/lib/chart-schema';
 import { commentaryKey, type CommentaryStore } from '../../src/lib/commentary-store';
-import type { DropsStore } from './drops';
+import { NO_STATED_CAUSE_WAIT_MS, type DropsStore } from './drops';
 import { chartConfidence, computeWorklist } from './worklist';
 
 function track(rank: number, artist: string, name: string, spread?: number): Track {
@@ -351,6 +351,46 @@ test("queues a country's stable gem for commentary even with no rank movement", 
   expect(items.map((i) => i.name)).toEqual(['Local Hit']);
   expect(items[0].reason).toBe('local-gem');
   expect(items[0].isGem).toBe(true);
+});
+
+function stableChartsWithGem(gem: Track): { current: ChartFile; previous: ChartFile } {
+  const tracks = () => [gem, track(2, 'Artist B', 'Global Hit', 40)];
+  return {
+    current: chart({ kr: country('South Korea', tracks()) }),
+    previous: chart({ kr: country('South Korea', tracks()) }),
+  };
+}
+
+function noStatedCauseDrops(gem: Track, noStatedCauseAt: Date): DropsStore {
+  return {
+    [commentaryKey('en', gem.artist, gem.name)]: {
+      attempts: 0,
+      reasons: [],
+      noStatedCauseAt: noStatedCauseAt.toISOString(),
+    },
+  };
+}
+
+test('computeWorklist skips a stable gem whose no-stated-cause result is within the wait', () => {
+  const gem = track(1, 'Artist A', 'Local Hit', 1);
+  const { current, previous } = stableChartsWithGem(gem);
+  const now = new Date('2026-11-28T00:00:00.000Z');
+  const drops = noStatedCauseDrops(gem, new Date(now.getTime() - NO_STATED_CAUSE_WAIT_MS + 1));
+
+  const items = computeWorklist({ current, previous, commentary: {}, drops, now });
+
+  expect(items).toEqual([]);
+});
+
+test('computeWorklist re-queues a stable gem once the no-stated-cause wait has passed', () => {
+  const gem = track(1, 'Artist A', 'Local Hit', 1);
+  const { current, previous } = stableChartsWithGem(gem);
+  const now = new Date('2026-11-28T00:00:00.000Z');
+  const drops = noStatedCauseDrops(gem, new Date(now.getTime() - NO_STATED_CAUSE_WAIT_MS));
+
+  const items = computeWorklist({ current, previous, commentary: {}, drops, now });
+
+  expect(items.map((i) => i.name)).toEqual([gem.name]);
 });
 
 test('does not queue a fallback-tier gem picked from a market with no real local track', () => {

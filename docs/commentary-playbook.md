@@ -17,7 +17,7 @@ It is never the song's lyrics. Commentary describes a song; it does not reproduc
 
 ## Draft batch
 
-`pnpm commentary:draft` drafts blurbs for the worklist, routes each through the gate, and merges the survivors into the live store, keeping every existing card. It takes `--limit <n>` (default 5) and an optional `--grep <text>` to target tracks. Both the drafter and the gate spend the Claude subscription, so it runs on the laptop. The drafter writes only `why-charting` cards. When no source states why a track is moving now, it returns no card, and the run reports the track as "no stated cause", apart from a gate drop (ADR-0026). Drops and no-stated-cause results go to a ledger: a key that runs out of gate attempts leaves the worklist, and a no-stated-cause result records its time without spending an attempt.
+`pnpm commentary:draft` drafts blurbs for the worklist, routes each through the gate, and merges the survivors into the live store, keeping every existing card. It takes `--limit <n>` (default 5) and an optional `--grep <text>` to target tracks. Both the drafter and the gate spend the Claude subscription, so it runs on the laptop. The drafter writes only `why-charting` cards. When no source states why a track is moving now, it returns no card, and the run reports the track as "no stated cause", apart from a gate drop (ADR-0026). Drops and no-stated-cause results go to a ledger: a key that runs out of gate attempts leaves the worklist, and a no-stated-cause result records its time without spending an attempt, so the worklist holds the key for 14 days and then tries it again.
 
 ## Writing by hand
 
