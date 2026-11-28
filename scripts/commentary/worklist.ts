@@ -56,17 +56,16 @@ interface Aggregate {
   countries: { cc: string; rank: number }[];
 }
 
-/** The rows a payload carries for a country: its eager rows, and its gem where that sits past them. */
-function carriedRows(country: Country): Country['tracks'] {
-  const { gem, tracks } = country;
-  return gem && gem.rank > EAGER_TRACK_COUNT ? [...tracks, gem] : tracks;
+/** The songs-chart rows a payload holds for a country: its eager rows, and its gem when that lies past them. */
+function payloadRows(country: Country): Country['tracks'] {
+  return country.gem ? [...country.tracks, country.gem] : country.tracks;
 }
 
 function aggregateByKey(chart: ChartFile, lang: string): Map<string, Aggregate> {
   const byKey = new Map<string, Aggregate>();
   for (const [cc, country] of Object.entries(chart.countries)) {
     if (!country.valid) continue;
-    for (const track of carriedRows(country)) {
+    for (const track of payloadRows(country)) {
       const key = commentaryKey(lang, track.artist, track.name);
       const existing = byKey.get(key);
       if (existing) {

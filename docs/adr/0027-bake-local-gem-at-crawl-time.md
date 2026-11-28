@@ -12,13 +12,14 @@ Selecting at read time over the whole chart would make the hero card wait on the
 
 ## Decision
 
-**The crawl picks each country's gem over its whole songs chart and writes a copy of that track into the payload as `Country.gem`.**
+**The crawl picks each country's gem over its whole songs chart. When the pick lies past the eager rows, it writes a copy of that track into the payload as `Country.gem`.**
 
 - **When:** after spread is baked, which the pick reads, and before the chart is split into eager rows and tail. `bakeGem` in `scripts/crawl/run.ts`.
 - **What the field holds:** the whole track, in the schema the chart's rows use. A rank alone would point into a tail the reader has not fetched.
+- **Why only past the eager rows:** when the whole-chart pick is an eager row, the same rule run over the eager rows alone picks the same track, because every eager row outranks every tail row. A copy there adds bytes and no information, and the bytes matter: the chart file's Next.js data-cache entry stood at 2,068,600 of its 2,097,152-character cap on the payload measured above, and a copy for every country would have pushed it to about 2,118,800, past the cap.
 - **The tier stays read-time.** `gemTier` derives it from the gem's own spread and rank, so the copy each tier shows can still change without a crawl. Only the pick moves to crawl time.
-- **One read path.** `countryGem` serves the hero card, the shuffle seat and the commentary worklist. It falls back to selecting over the eager rows only for a payload written before the field existed.
-- **A country carried forward keeps its earlier gem,** for the reason its earlier tail stays published: both belong to the chart that run crawled.
+- **One read path.** `countryGem` serves the hero card, the shuffle seat and the commentary worklist: the field when present, otherwise the pick over the eager rows. A payload written before the field reads the second way, which is the old behaviour, until its next crawl.
+- **A country carried forward keeps its earlier gem,** for the reason its earlier tail stays published: both belong to the chart that run crawled, and both keep that run's spread.
 
 ## Consequences
 
@@ -30,5 +31,6 @@ Selecting at read time over the whole chart would make the hero card wait on the
 **Negative**
 
 - Changing the selection rule needs a crawl to show its effect. Changing the tier copy still does not.
-- The gem travels twice when it is also one of the eager rows. Measured on the same payload, the field adds 37.6 KB raw and 3.4 KB gzipped to a 332 KB gzipped file.
+- Measured on the same payload, the field adds 8.3 KB raw and 2.4 KB gzipped, which takes the data-cache entry from 98.6% to 99.2% of its cap. The chart file already sits past the crawl's 98% warning, so this narrows a margin that was already thin.
+- Leaving the copy out of most countries ties the payload to the pick rule. A test checks over generated charts that the payload's gem always equals the whole-chart pick, so a change to the rule that breaks the tie fails there.
 - A gem from past the eager rows has no neighbours in the payload, so playback that starts on one reads the tail before next and prev can step from it.

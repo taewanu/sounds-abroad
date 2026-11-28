@@ -56,9 +56,9 @@ export function gemTier(gem: Track): GemTier {
 }
 
 /**
- * The gem a country shows and a shuffle plays, the one way every reader asks.
- * The crawl's pick where the payload carries one; otherwise, for a blob written
- * before the crawl picked, the pick from the rows that travelled.
+ * The gem a country shows, a shuffle plays and commentary queues. The crawl's
+ * pick when it lies past the eager rows; otherwise the pick over those rows,
+ * which a gem among them always wins.
  */
 export function countryGem(country: Country): GemSelection | null {
   const gem = country.gem ?? selectGem(country.tracks)?.gem;

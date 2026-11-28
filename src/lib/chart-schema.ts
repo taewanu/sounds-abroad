@@ -91,10 +91,10 @@ const CountrySchema = z.object({
   name: z.string().min(1),
   valid: z.boolean(),
   tracks: z.array(TrackSchema).max(EAGER_TRACK_COUNT),
-  // The Local Gem, chosen by the crawl over the whole songs chart because only
-  // the crawl holds all of it, and copied whole so the hero card renders without
-  // reading the tail. Optional, so a blob written before the crawl chose it
-  // still parses.
+  // The Local Gem, when the crawl found it past the eager rows: a copy of its
+  // row, so the hero card renders without reading the tail. Absent when the
+  // eager rows hold the gem, which a pick over them then finds, and in a blob
+  // written before the field, which still parses.
   gem: TrackSchema.optional(),
   // Both additive-optional, so a blob predating the playlist axis still parses.
   // Validity is per-axis: a playlist failure must not roll back a fresh songs

@@ -874,6 +874,17 @@ test('picks the gem from the whole chart and carries it beside the eager rows', 
   expect(() => ChartFileSchema.parse(result.chartFile)).not.toThrow();
 });
 
+test('writes no gem copy when the eager rows hold the gem', async () => {
+  const deps = makeCrawlAllDeps({
+    countries: [KR, NG],
+    fetchRss: vi.fn(async (cc: string) => deepRssFor(cc, EAGER_TRACK_COUNT + 5)),
+  });
+
+  const result = await crawlAll(deps);
+
+  expect(result.chartFile.countries[KR.code].gem).toBeUndefined();
+});
+
 test('bakes the blurb onto a gem from past the eager rows', async () => {
   const entry = commentaryEntry('Gem blurb.');
   const gemRank = EAGER_TRACK_COUNT + 1;

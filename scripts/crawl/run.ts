@@ -341,17 +341,17 @@ export function bakeSpread(countries: ChartFile['countries']): void {
 }
 
 /**
- * Writes each country's Local Gem, picked from its whole songs chart (ADR-0027).
- * Runs after spread is baked, which the pick reads, and before the split, after
- * which a country holds its eager rows alone. A country carried forward keeps
- * the gem its own run picked, from the chart its published tail belongs to.
+ * Copies each country's Local Gem into the payload when it lies past the eager
+ * rows (ADR-0027). Runs after spread is baked and before the split, so the pick
+ * reads this run's spread over the whole chart. A country carried forward keeps
+ * the gem its earlier run copied, which agrees with the tail that run left.
  */
 export function bakeGem(countries: ChartFile['countries'], carriedCodes: readonly string[]): void {
   const carried = new Set(carriedCodes);
   for (const [code, country] of Object.entries(countries)) {
     if (carried.has(code)) continue;
     const gem = selectGem(country.tracks)?.gem;
-    if (gem) country.gem = { ...gem };
+    if (gem && gem.rank > EAGER_TRACK_COUNT) country.gem = { ...gem };
   }
 }
 
