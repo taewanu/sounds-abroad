@@ -9,11 +9,11 @@ A ranked track list belonging to one country. A country carries a songs chart an
 _Avoid_: using "chart" for the whole published payload (that is the charts file); treating the songs chart as the country's chart and the rest as something else.
 
 **Songs chart**:
-The hundred-track chart of what a country is playing, drawn from the storefront's own ranking. Every country has exactly one, ranks mean the same thing across countries, and it is the chart a country opens on. Its tracks carry spread and may carry commentary. Only its first twenty five travel in the payload; see eager rows.
+The hundred-track chart of what a country is playing, drawn from the storefront's own ranking. Every country has exactly one, ranks mean the same thing across countries, and it is the chart a country opens on. Its tracks carry spread and may carry commentary. Only its first twenty five travel in the payload, plus a copy of its Local Gem when that ranks deeper; see eager rows.
 _Avoid_: "top chart" or "main chart", both of which imply the playlist charts are subordinate; calling it a 25-track chart, which describes what travels rather than what it is.
 
 **Eager rows** / **chart tail**:
-The split a songs chart travels in. The eager rows are the first twenty five, carried in the payload so a globe spin paints with no round trip; the tail is the rest, published per country and read when a listener reaches the end of the list or switches to Only here. Both halves carry spread counted over the whole chart. See ADR-0016.
+The split a songs chart travels in. The eager rows are the first twenty five, carried in the payload so a globe spin paints with no round trip; the tail is the rest, published per country and read when a listener reaches the end of the list, switches to Only here, or plays a Local Gem from past the eager rows. Both halves carry spread counted over the whole chart. See ADR-0016.
 _Avoid_: treating the eager rows as the chart, which is what makes a stepping or filtering rule answer for a hundred rows from twenty five.
 
 **Chart mode**:
@@ -26,6 +26,10 @@ The mode listing a songs chart in the storefront's own order, and the mode a cha
 **Only here**:
 The mode listing only the tracks whose spread is exactly one, meaning no other country's chart carries them. A country where nothing qualifies is an answer, not an empty state.
 _Avoid_: reading it as "local music". It names where a track charts, not where it comes from, so a global artist's track that only one country charts belongs to it.
+
+**Local Gem**:
+The one track a country's card surfaces as distinctly its own: its best-ranked track with spread one, or failing that the fallbacks `selectGem` documents, so a chart with any rows always has one. The crawl picks it over the whole songs chart, and the payload carries a copy when it ranks past the eager rows. See ADR-0013, ADR-0014 and ADR-0028.
+_Avoid_: bare "gem" for it, which is the umbrella over the Local Gem and the planned Hidden Gem.
 
 **Playlist chart**:
 A chart whose tracks come from one Apple storefront playlist that survived the crawl's locality filter. Local by construction: a playlist found in more than a quarter of storefronts is excluded as global, so one playlist can still chart in a few countries. Its tracks carry neither spread nor commentary, and it may run to a hundred tracks or more.

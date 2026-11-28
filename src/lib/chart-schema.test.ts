@@ -295,7 +295,7 @@ test('ChartFileSchema accepts a track with a baked spread', () => {
   expect(() => ChartFileSchema.parse(withSpread)).not.toThrow();
 });
 
-function gemRow(rank: number) {
+function row(rank: number) {
   return {
     rank,
     name: `Row ${rank}`,
@@ -311,17 +311,17 @@ function gemRow(rank: number) {
 test('ChartFileSchema parses a blob written before countries carried a gem', () => {
   const beforeGem = {
     lastUpdated: '2026-05-16T00:00:00.000Z',
-    countries: { kr: { name: 'Country', valid: true, tracks: [gemRow(1)] } },
+    countries: { kr: { name: 'Country', valid: true, tracks: [row(1)] } },
   };
 
   expect(ChartFileSchema.parse(beforeGem).countries.kr.localGem).toBeUndefined();
 });
 
 test('ChartFileSchema keeps a gem ranked past the eager rows', () => {
-  const gem = gemRow(EAGER_TRACK_COUNT + 1);
+  const gem = row(EAGER_TRACK_COUNT + 1);
   const withGem = {
     lastUpdated: '2026-05-16T00:00:00.000Z',
-    countries: { kr: { name: 'Country', valid: true, tracks: [gemRow(1)], localGem: gem } },
+    countries: { kr: { name: 'Country', valid: true, tracks: [row(1)], localGem: gem } },
   };
 
   expect(ChartFileSchema.parse(withGem).countries.kr.localGem).toEqual(gem);

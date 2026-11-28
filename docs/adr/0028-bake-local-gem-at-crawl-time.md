@@ -31,6 +31,6 @@ Selecting at read time over the whole chart would make the hero card wait on the
 **Negative**
 
 - Changing the selection rule needs a crawl to show its effect. Changing the tier copy still does not.
-- Measured on the same payload, the field adds 8.3 KB raw and 2.4 KB gzipped, which takes the data-cache entry from 98.6% to 99.2% of its cap. The chart file already sits past the crawl's 98% warning, so this narrows a margin that was already thin.
+- Measured on the same payload, the field adds 8.4 KB raw and 2.5 KB gzipped, which takes the data-cache entry from 98.6% to 99.2% of its cap. The chart file already sits past the crawl's 98% warning, so this narrows a margin that was already thin.
 - Leaving the copy out of most countries ties the payload to the pick rule. A test checks over generated charts that the payload's gem always equals the whole-chart pick, so a change to the rule that breaks the tie fails there.
 - A gem from past the eager rows has no neighbours in the payload, so playback that starts on one reads the tail before next and prev can step from it.
