@@ -14,6 +14,7 @@ import {
   type CommentaryStore,
 } from '../../src/lib/commentary-store';
 import type { CountryEntry } from '../../src/lib/countries';
+import { selectGem } from '../../src/lib/select-gem';
 import { spotifySearchUrl } from '../../src/lib/spotify-search-url';
 import { trackKey } from '../../src/lib/track-identity';
 import { ApplePlaylistsError, type ApplePlaylist } from './apple-playlists';
@@ -268,6 +269,14 @@ export function bakeCommentary(
     for (const track of country.tracks) {
       track.commentary = commentaryForTrack(store, lang, track.artist, track.name);
     }
+    if (country.gem) {
+      country.gem.commentary = commentaryForTrack(
+        store,
+        lang,
+        country.gem.artist,
+        country.gem.name,
+      );
+    }
   }
 }
 
@@ -328,6 +337,21 @@ export function bakeSpread(countries: ChartFile['countries']): void {
     for (const track of country.tracks) {
       track.spread = countryCountByKey.get(trackKey(track));
     }
+  }
+}
+
+/**
+ * Writes each country's Local Gem, picked from its whole songs chart (ADR-0027).
+ * Runs after spread is baked, which the pick reads, and before the split, after
+ * which a country holds its eager rows alone. A country carried forward keeps
+ * the gem its own run picked, from the chart its published tail belongs to.
+ */
+export function bakeGem(countries: ChartFile['countries'], carriedCodes: readonly string[]): void {
+  const carried = new Set(carriedCodes);
+  for (const [code, country] of Object.entries(countries)) {
+    if (carried.has(code)) continue;
+    const gem = selectGem(country.tracks)?.gem;
+    if (gem) country.gem = { ...gem };
   }
 }
 
@@ -468,6 +492,7 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
   // Before the split, so a track appearing deep in two countries is counted.
   // Spread describes the whole chart, not the part that travels eagerly.
   bakeSpread(countriesMap);
+  bakeGem(countriesMap, carriedCodes);
 
   const playlistAxisRun = deps.playlistAxis
     ? await crawlPlaylistAxis({

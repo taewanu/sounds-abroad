@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 
 import type { Country, Track } from './chart-schema';
 import { selectGem } from './select-gem';
-import { shuffleSeat } from './shuffle-seat';
+import { shuffleSeat, shuffleSeatMode } from './shuffle-seat';
 
 const PREVIEW = 'https://audio-ssl.itunes.apple.com/preview.m4a';
 
@@ -19,8 +19,8 @@ function makeTrack(rank: number, previewUrl: string | null, spread?: number): Tr
   };
 }
 
-function makeCountry(tracks: Track[]): Country {
-  return { name: 'Chart under test', valid: true, tracks };
+function makeCountry(tracks: Track[], gem?: Track): Country {
+  return { name: 'Chart under test', valid: true, tracks, gem };
 }
 
 describe('shuffleSeat', () => {
@@ -32,6 +32,13 @@ describe('shuffleSeat', () => {
     ]);
 
     expect(shuffleSeat(country)).toEqual(selectGem(country.tracks)?.gem);
+  });
+
+  test("a landing takes the crawl's gem even from past the rows that travelled", () => {
+    const gem = makeTrack(40, PREVIEW, 1);
+    const country = makeCountry([makeTrack(1, PREVIEW, 9), makeTrack(2, PREVIEW, 1)], gem);
+
+    expect(shuffleSeat(country)).toBe(gem);
   });
 
   test('a gem that carries no preview leaves the landing silent', () => {
@@ -46,5 +53,19 @@ describe('shuffleSeat', () => {
 
   test('a country the payload does not carry offers no seat', () => {
     expect(shuffleSeat(undefined)).toBeNull();
+  });
+});
+
+describe('shuffleSeatMode', () => {
+  test('a seat the mode on screen lists keeps that mode', () => {
+    expect(shuffleSeatMode(makeTrack(40, PREVIEW, 1), 'only_here')).toBe('only_here');
+  });
+
+  test('a seat the mode on screen leaves out plays in the mode that lists every track', () => {
+    expect(shuffleSeatMode(makeTrack(1, PREVIEW, 3), 'only_here')).toBe('most_played');
+  });
+
+  test('a seat under most played stays there', () => {
+    expect(shuffleSeatMode(makeTrack(1, PREVIEW, 1), 'most_played')).toBe('most_played');
   });
 });

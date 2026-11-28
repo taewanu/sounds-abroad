@@ -1,7 +1,7 @@
-import type { ChartFile } from '../../src/lib/chart-schema';
+import { EAGER_TRACK_COUNT, type ChartFile, type Country } from '../../src/lib/chart-schema';
 import { DEFAULT_LANG, commentaryKey, type CommentaryStore } from '../../src/lib/commentary-store';
 import { COUNTRIES, type Region } from '../../src/lib/countries';
-import { selectGem } from '../../src/lib/select-gem';
+import { countryGem } from '../../src/lib/select-gem';
 import { DEFAULT_MAX_ATTEMPTS, type DropsStore } from './drops';
 
 /**
@@ -21,7 +21,7 @@ export interface WorklistItem {
   bestRank: number;
   reason: WorklistReason;
   confidence: ConfidenceLevel;
-  /** Some country's selected gem (ADR-0014) — bypasses the low-confidence penalty below. */
+  /** Some country's selected gem (ADR-0014): bypasses the low-confidence penalty below. */
   isGem: boolean;
   countries: { cc: string; rank: number }[];
 }
@@ -56,11 +56,17 @@ interface Aggregate {
   countries: { cc: string; rank: number }[];
 }
 
+/** The rows a payload carries for a country: its eager rows, and its gem where that sits past them. */
+function carriedRows(country: Country): Country['tracks'] {
+  const { gem, tracks } = country;
+  return gem && gem.rank > EAGER_TRACK_COUNT ? [...tracks, gem] : tracks;
+}
+
 function aggregateByKey(chart: ChartFile, lang: string): Map<string, Aggregate> {
   const byKey = new Map<string, Aggregate>();
   for (const [cc, country] of Object.entries(chart.countries)) {
     if (!country.valid) continue;
-    for (const track of country.tracks) {
+    for (const track of carriedRows(country)) {
       const key = commentaryKey(lang, track.artist, track.name);
       const existing = byKey.get(key);
       if (existing) {
@@ -124,7 +130,7 @@ export function chartConfidence(countries: readonly { cc: string }[]): Confidenc
  * The set of commentary keys currently selected as some country's gem with
  * real evidence behind the pick (ADR-0014): "entirely their own" or "a local
  * favorite", meaning an actual low-spread track exists. Excludes the
- * "their most local pick today" fallback tier deliberately — that tier fires
+ * "their most local pick today" fallback tier deliberately: that tier fires
  * precisely when a market has no genuinely local track, so it carries the
  * same thin evidence chartConfidence already distrusts, not a reason to
  * bypass it.
@@ -133,7 +139,7 @@ function gemKeys(chart: ChartFile, lang: string): Set<string> {
   const keys = new Set<string>();
   for (const country of Object.values(chart.countries)) {
     if (!country.valid) continue;
-    const selection = selectGem(country.tracks);
+    const selection = countryGem(country);
     if (!selection || selection.tier === 'their most local pick today') continue;
     keys.add(commentaryKey(lang, selection.gem.artist, selection.gem.name));
   }
@@ -198,13 +204,12 @@ export function computeWorklist(input: {
     if (key in input.commentary) continue; // cache hit: never regenerate
     if ((drops[key]?.attempts ?? 0) >= maxAttempts) continue; // tombstoned: retries spent
     const isGem = gems.has(key);
-    const movementReason = classify(
-      agg.bestRank,
-      previousBest.get(key),
-      hasHistory,
-      jumpBy,
-      topDebutMax,
-    );
+    // Snapshots rank only the eager rows, so a track charting nowhere above
+    // them has no earlier rank to have moved from.
+    const movementReason =
+      agg.bestRank <= EAGER_TRACK_COUNT
+        ? classify(agg.bestRank, previousBest.get(key), hasHistory, jumpBy, topDebutMax)
+        : null;
     // A gem queues even with no rank movement (e.g. a stable local #1 that
     // would otherwise never re-trigger); a real movement reason still wins
     // when both apply, since it's the more specific story.

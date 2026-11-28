@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 
-import type { Track } from './chart-schema';
-import { selectGem } from './select-gem';
+import type { Country, Track } from './chart-schema';
+import { countryGem, selectGem } from './select-gem';
 
 function makeTrack(rank: number, spread?: number): Track {
   return {
@@ -71,5 +71,34 @@ describe('selectGem', () => {
 
   test('returns null for an empty track list', () => {
     expect(selectGem([])).toBeNull();
+  });
+});
+
+describe('countryGem', () => {
+  function makeCountry(tracks: Track[], gem?: Track): Country {
+    return { name: 'Chart under test', valid: true, tracks, gem };
+  }
+
+  test("the crawl's gem stands over any pick from the rows that travelled", () => {
+    const tracks = [makeTrack(1, 9), makeTrack(2, 4)];
+    const gem = makeTrack(40, 1);
+
+    expect(countryGem(makeCountry(tracks, gem))).toEqual({ gem, tier: 'a local favorite' });
+  });
+
+  test('a gem the crawl carries reads the tier its own spread and rank earn', () => {
+    const gem = makeTrack(1, 1);
+
+    expect(countryGem(makeCountry([gem], gem))?.tier).toBe('entirely their own');
+  });
+
+  test('a payload written before the crawl chose a gem falls back to the rows that travelled', () => {
+    const tracks = [makeTrack(1, 9), makeTrack(2, 1)];
+
+    expect(countryGem(makeCountry(tracks))).toEqual(selectGem(tracks));
+  });
+
+  test('a country with no rows and no gem has none', () => {
+    expect(countryGem(makeCountry([]))).toBeNull();
   });
 });

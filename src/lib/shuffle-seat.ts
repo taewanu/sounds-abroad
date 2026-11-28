@@ -1,5 +1,6 @@
-import type { Country, Track } from './chart-schema';
-import { selectGem } from './select-gem';
+import { DEFAULT_CHART_MODE, songsChartRows, type ChartMode } from './chart-mode';
+import type { ChartTrack, Country, Track } from './chart-schema';
+import { countryGem } from './select-gem';
 
 /**
  * The track a shuffle landing starts in the country it drew: that country's
@@ -16,6 +17,16 @@ import { selectGem } from './select-gem';
  */
 export function shuffleSeat(country: Country | undefined): Track | null {
   if (!country) return null;
-  const gem = selectGem(country.tracks)?.gem ?? null;
+  const gem = countryGem(country)?.gem ?? null;
   return gem?.previewUrl ? gem : null;
+}
+
+/**
+ * The mode a shuffle's seat plays in: the one on screen when that mode lists
+ * the seat, otherwise the default, which lists every track. Playback carries a
+ * mode its own track is missing from only as a defect, since next and prev
+ * would then walk a list the track is not in.
+ */
+export function shuffleSeatMode(seat: ChartTrack, onScreen: ChartMode): ChartMode {
+  return songsChartRows(onScreen, [seat], null).length > 0 ? onScreen : DEFAULT_CHART_MODE;
 }

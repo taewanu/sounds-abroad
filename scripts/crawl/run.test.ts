@@ -850,6 +850,60 @@ test('counts spread across the whole chart, not only the eager rows', async () =
   expect(tail.at(-1)?.spread).toBe(2);
 });
 
+/** Two storefronts sharing every eager row, each with an exclusive song below them. */
+function rssSharingTheEagerRows(cc: string): AppleRssTrack[] {
+  return deepRssFor(cc, EAGER_TRACK_COUNT + 5).map((track) =>
+    track.rank <= EAGER_TRACK_COUNT
+      ? { ...track, name: `shared song ${track.rank}`, artist: 'shared artist' }
+      : track,
+  );
+}
+
+test('picks the gem from the whole chart and carries it beside the eager rows', async () => {
+  const deps = makeCrawlAllDeps({
+    countries: [KR, NG],
+    fetchRss: vi.fn(async (cc: string) => rssSharingTheEagerRows(cc)),
+  });
+
+  const result = await crawlAll(deps);
+
+  const country = result.chartFile.countries[KR.code];
+  expect(country.tracks.every((track) => track.spread === 2)).toBe(true);
+  expect(country.gem?.rank).toBe(EAGER_TRACK_COUNT + 1);
+  expect(country.gem?.spread).toBe(1);
+  expect(() => ChartFileSchema.parse(result.chartFile)).not.toThrow();
+});
+
+test('bakes the blurb onto a gem from past the eager rows', async () => {
+  const entry = commentaryEntry('Gem blurb.');
+  const gemRank = EAGER_TRACK_COUNT + 1;
+  const deps = makeCrawlAllDeps({
+    countries: [KR, NG],
+    fetchRss: vi.fn(async (cc: string) => rssSharingTheEagerRows(cc)),
+    fetchCommentary: vi.fn(async () => ({
+      [commentaryKey('en', 'kr artist', `kr song ${gemRank}`)]: entry,
+    })),
+  });
+
+  const result = await crawlAll(deps);
+
+  expect(result.chartFile.countries[KR.code].gem?.commentary).toEqual(entry);
+});
+
+test('a country carried forward keeps the gem its own run picked', async () => {
+  const prior = priorCountry(NG.name, 3);
+  const priorGem = { ...prior.tracks[0], rank: EAGER_TRACK_COUNT + 10, spread: 1 };
+  const deps = makeCrawlAllDeps({
+    countries: [KR, NG],
+    fetchRss: failRssFor(NG.code),
+    fetchPrevious: vi.fn(async () => previousChartFile({ ng: { ...prior, gem: priorGem } })),
+  });
+
+  const result = await crawlAll(deps);
+
+  expect(result.chartFile.countries[NG.code].gem).toEqual(priorGem);
+});
+
 test('publishes no charts when a songs tail fails to upload', async () => {
   const deps = makeCrawlAllDeps({
     countries: [KR],

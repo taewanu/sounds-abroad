@@ -1,7 +1,12 @@
 import { expect, test } from 'vitest';
 
 import fixture from './__fixtures__/charts.json';
-import { ChartFileSchema, PlaylistFileSchema, SongsTailFileSchema } from './chart-schema';
+import {
+  ChartFileSchema,
+  EAGER_TRACK_COUNT,
+  PlaylistFileSchema,
+  SongsTailFileSchema,
+} from './chart-schema';
 
 test('ChartFileSchema parses the hand-crafted fixture', () => {
   expect(() => ChartFileSchema.parse(fixture)).not.toThrow();
@@ -288,6 +293,38 @@ test('ChartFileSchema accepts a track with a baked spread', () => {
   };
 
   expect(() => ChartFileSchema.parse(withSpread)).not.toThrow();
+});
+
+function gemRow(rank: number) {
+  return {
+    rank,
+    name: `Row ${rank}`,
+    artist: 'Row artist',
+    previewUrl: null,
+    artworkUrl: 'https://is1-ssl.mzstatic.com/600x600bb.jpg',
+    appleUrl: `https://music.apple.com/kr/${rank}`,
+    spotifyUrl: 'https://open.spotify.com/search/Row',
+    spread: 1,
+  };
+}
+
+test('ChartFileSchema parses a blob written before countries carried a gem', () => {
+  const beforeGem = {
+    lastUpdated: '2026-05-16T00:00:00.000Z',
+    countries: { kr: { name: 'Country', valid: true, tracks: [gemRow(1)] } },
+  };
+
+  expect(ChartFileSchema.parse(beforeGem).countries.kr.gem).toBeUndefined();
+});
+
+test('ChartFileSchema keeps a gem ranked past the eager rows', () => {
+  const gem = gemRow(EAGER_TRACK_COUNT + 1);
+  const withGem = {
+    lastUpdated: '2026-05-16T00:00:00.000Z',
+    countries: { kr: { name: 'Country', valid: true, tracks: [gemRow(1)], gem } },
+  };
+
+  expect(ChartFileSchema.parse(withGem).countries.kr.gem).toEqual(gem);
 });
 
 test('ChartFileSchema rejects an empty countries record', () => {
