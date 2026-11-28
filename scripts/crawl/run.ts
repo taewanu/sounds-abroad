@@ -343,15 +343,22 @@ export function bakeSpread(countries: ChartFile['countries']): void {
 /**
  * Copies each country's Local Gem into the payload when it lies past the eager
  * rows (ADR-0028). Runs after spread is baked and before the split, so the pick
- * reads this run's spread over the whole chart. A country carried forward keeps
- * the gem its earlier run copied, which agrees with the tail that run left.
+ * reads this run's spread over the whole chart.
+ *
+ * A country carried forward holds only its eager rows, so its earlier copy
+ * stands in for the tail that run left, and it stays only while it still beats
+ * those rows at this run's spread. Each country is replaced, not edited, since a
+ * carried one is still the previous payload's object.
  */
 export function bakeGem(countries: ChartFile['countries'], carriedCodes: readonly string[]): void {
   const carried = new Set(carriedCodes);
   for (const [code, country] of Object.entries(countries)) {
-    if (carried.has(code)) continue;
-    const gem = selectGem(country.tracks)?.gem;
-    if (gem && gem.rank > EAGER_TRACK_COUNT) country.localGem = { ...gem };
+    const earlier = carried.has(code) ? country.localGem : undefined;
+    const gem = selectGem(earlier ? [...country.tracks, earlier] : country.tracks)?.gem;
+    const baked = { ...country };
+    delete baked.localGem;
+    if (gem && gem.rank > EAGER_TRACK_COUNT) baked.localGem = { ...gem };
+    countries[code] = baked;
   }
 }
 

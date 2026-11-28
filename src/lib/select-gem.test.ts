@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 
-import { EAGER_TRACK_COUNT, type Country, type Track } from './chart-schema';
+import type { Country, Track } from './chart-schema';
 import { countryGem, selectGem } from './select-gem';
 
 function makeTrack(rank: number, spread?: number): Track {
@@ -100,42 +100,5 @@ describe('countryGem', () => {
 
   test('a country with no rows and no gem has none', () => {
     expect(countryGem(makeCountry([]))).toBeNull();
-  });
-});
-
-describe('countryGem over a payload split the way the crawl splits it', () => {
-  // A fixed-seed generator, so a failing chart can be replayed.
-  function generator(seed: number) {
-    let state = seed;
-    return (below: number) => {
-      state = (state * 1103515245 + 12345) % 2 ** 31;
-      return state % below;
-    };
-  }
-
-  function splitPayload(chart: Track[]): Country {
-    const whole = selectGem(chart)?.gem;
-    return {
-      name: 'Chart under test',
-      valid: true,
-      tracks: chart.slice(0, EAGER_TRACK_COUNT),
-      localGem: whole && whole.rank > EAGER_TRACK_COUNT ? whole : undefined,
-    };
-  }
-
-  test('always reads the gem a pick over the whole chart makes', () => {
-    const next = generator(373);
-    for (let run = 0; run < 2000; run++) {
-      const length = 1 + next(100);
-      // Spreads run wider in the eager rows, as widely charted hits sit there, so
-      // charts whose only spread-1 tracks lie deeper come up often; the ranges
-      // stay small enough for ties and every tier.
-      const chart = Array.from({ length }, (_, i) => {
-        const widest = i < EAGER_TRACK_COUNT ? 40 : 6;
-        return makeTrack(i + 1, next(10) === 0 ? undefined : 1 + next(widest));
-      });
-
-      expect(countryGem(splitPayload(chart))).toEqual(selectGem(chart));
-    }
   });
 });

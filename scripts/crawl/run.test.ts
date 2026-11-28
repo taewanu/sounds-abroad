@@ -1,4 +1,4 @@
-import { expect, test, vi } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 
 import {
   ChartFileSchema,
@@ -6,13 +6,16 @@ import {
   type ChartFile,
   type Country,
   type SongsTailFile,
+  type Track,
 } from '../../src/lib/chart-schema';
 import { commentaryKey, type CommentaryStore } from '../../src/lib/commentary-store';
 import type { CountryEntry } from '../../src/lib/countries';
+import { countryGem, selectGem } from '../../src/lib/select-gem';
 import { AppleRssError, type AppleRssTrack } from './apple-rss';
 import { ItunesLookupError, type LookupResult } from './itunes-lookup';
 import type { BatchLookup } from './lookup-retry';
 import {
+  bakeGem,
   crawlAll,
   crawlCountry,
   summarizeValidity,
@@ -901,8 +904,17 @@ test('bakes the blurb onto a gem from past the eager rows', async () => {
   expect(result.chartFile.countries[KR.code].localGem?.commentary).toEqual(entry);
 });
 
+/** A carried-forward prior whose one eager row KR's fake chart also carries. */
+function priorSharingKrRow(): Country {
+  const prior = priorCountry(NG.name, 1);
+  return {
+    ...prior,
+    tracks: [{ ...prior.tracks[0], name: `${KR.code} song`, artist: `${KR.code} artist` }],
+  };
+}
+
 test('a country carried forward keeps the gem its own run picked', async () => {
-  const prior = priorCountry(NG.name, 3);
+  const prior = priorSharingKrRow();
   const priorGem = { ...prior.tracks[0], rank: EAGER_TRACK_COUNT + 10, spread: 1 };
   const deps = makeCrawlAllDeps({
     countries: [KR, NG],
@@ -913,6 +925,70 @@ test('a country carried forward keeps the gem its own run picked', async () => {
   const result = await crawlAll(deps);
 
   expect(result.chartFile.countries[NG.code].localGem).toEqual(priorGem);
+});
+
+test("a carried-forward gem gives way to an eager row this run's charts leave to it alone", async () => {
+  const prior = priorCountry(NG.name, 1);
+  const priorGem = { ...prior.tracks[0], rank: EAGER_TRACK_COUNT + 10, spread: 1 };
+  const previous = previousChartFile({ ng: { ...prior, localGem: priorGem } });
+  const deps = makeCrawlAllDeps({
+    countries: [KR, NG],
+    fetchRss: failRssFor(NG.code),
+    fetchPrevious: vi.fn(async () => previous),
+  });
+
+  const result = await crawlAll(deps);
+
+  const country = result.chartFile.countries[NG.code];
+  expect(country.localGem).toBeUndefined();
+  expect(countryGem(country)?.gem.rank).toBe(1);
+  expect(previous.countries[NG.code].localGem).toEqual(priorGem);
+});
+
+describe('countryGem over a payload the crawl baked and split', () => {
+  // A fixed-seed generator, so a failing chart can be replayed.
+  function generator(seed: number) {
+    let state = seed;
+    return (below: number) => {
+      state = (state * 1103515245 + 12345) % 2 ** 31;
+      return state % below;
+    };
+  }
+
+  function chartRow(rank: number, spread: number | undefined): Track {
+    return {
+      rank,
+      name: `Track ${rank}`,
+      artist: `Artist ${rank}`,
+      previewUrl: null,
+      artworkUrl: 'https://example.com/art.jpg',
+      appleUrl: `https://music.apple.com/x/${rank}`,
+      spotifyUrl: 'https://open.spotify.com/search/x',
+      spread,
+    };
+  }
+
+  function bakeAndSplit(chart: Track[]): Country {
+    const countries = { cc: { name: 'Chart under test', valid: true, tracks: chart } };
+    bakeGem(countries, []);
+    return { ...countries.cc, tracks: chart.slice(0, EAGER_TRACK_COUNT) };
+  }
+
+  test('always reads the gem a pick over the whole chart makes', () => {
+    const next = generator(373);
+    for (let run = 0; run < 2000; run++) {
+      const length = 1 + next(100);
+      // Spreads run wider in the eager rows, as widely charted hits sit there, so
+      // charts whose only spread-1 tracks lie deeper come up often; the ranges
+      // stay small enough for ties and every tier.
+      const chart = Array.from({ length }, (_, i) => {
+        const widest = i < EAGER_TRACK_COUNT ? 40 : 6;
+        return chartRow(i + 1, next(10) === 0 ? undefined : 1 + next(widest));
+      });
+
+      expect(countryGem(bakeAndSplit(chart))).toEqual(selectGem(chart));
+    }
+  });
 });
 
 test('publishes no charts when a songs tail fails to upload', async () => {

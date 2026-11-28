@@ -19,7 +19,7 @@ Selecting at read time over the whole chart would make the hero card wait on the
 - **Why only past the eager rows:** when the whole-chart pick is an eager row, the same rule run over the eager rows alone picks the same track, because every eager row outranks every tail row. A copy there adds bytes and no information, and the bytes matter: the chart file's Next.js data-cache entry stood at 2,068,600 of its 2,097,152-character cap on the payload measured above, and a copy for every country would have pushed it to about 2,118,800, past the cap.
 - **The tier stays read-time.** `gemTier` derives it from the gem's own spread and rank, so the copy each tier shows can still change without a crawl. Only the pick moves to crawl time.
 - **One read path.** `countryGem` serves the hero card, the shuffle seat and the commentary worklist: the field when present, otherwise the pick over the eager rows. A payload written before the field reads the second way, which is the old behaviour, until its next crawl.
-- **A country carried forward keeps its earlier gem,** for the reason its earlier tail stays published: both belong to the chart that run crawled, and both keep that run's spread.
+- **A country carried forward keeps its earlier gem while it still wins.** Only its eager rows are in memory, so the earlier copy stands in for the tail that run left, and it keeps that run's spread as the tail does. The eager rows are re-counted this run, so the copy gives way when one of them now beats it.
 
 ## Consequences
 
