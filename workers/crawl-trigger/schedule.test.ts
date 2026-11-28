@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { expect, test } from 'vitest';
 
 import { crawlMonitorConfig } from '../../scripts/crawl/staleness-monitor';
-import { DUPLICATE_WINDOW_HOURS } from './index';
+import { DUPLICATE_WINDOW_HOURS } from './dispatch';
 
 const repoRoot = join(import.meta.dirname, '../..');
 const read = (relPath: string) => readFileSync(join(repoRoot, relPath), 'utf8');
