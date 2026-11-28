@@ -16,8 +16,8 @@ export function prefersReducedMotion(): boolean {
   return window.matchMedia(QUERY).matches;
 }
 
-// How a programmatic scroll should move: a jump under reduced motion, a glide
-// otherwise.
+// 'instant' rather than 'auto', because 'auto' defers to CSS scroll-behavior and
+// a smooth value there would bring the glide back under reduced motion.
 export function preferredScrollBehavior(): ScrollBehavior {
   return prefersReducedMotion() ? 'instant' : 'smooth';
 }
