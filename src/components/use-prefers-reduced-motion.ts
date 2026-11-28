@@ -16,6 +16,12 @@ export function prefersReducedMotion(): boolean {
   return window.matchMedia(QUERY).matches;
 }
 
+// 'instant' rather than 'auto', because 'auto' defers to CSS scroll-behavior and
+// a smooth value there would bring the glide back under reduced motion.
+export function preferredScrollBehavior(): ScrollBehavior {
+  return prefersReducedMotion() ? 'instant' : 'smooth';
+}
+
 // Tracks the OS "reduce motion" setting as a live boolean. Server has no
 // matchMedia, so the SSR snapshot assumes motion is allowed; the store corrects
 // it on hydration if the user prefers reduced motion.
