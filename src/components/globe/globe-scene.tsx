@@ -21,7 +21,12 @@ import { CountryNameLabel } from './country-name-label';
 import { CountryOutlinesLayer } from './country-outlines';
 import { triggerLandingHaptic } from './landing-haptic';
 import type { SettleOrigin } from './spin-gesture';
-import { isHoverMove, pickHoverCountry } from './spin-select';
+import {
+  type HoverPointer,
+  type HoverPointerEvent,
+  nextHoverPointer,
+  pickHoverCountry,
+} from './spin-select';
 import { SpinSnapControls } from './spin-snap-controls';
 import { StarBackdrop } from './star-backdrop';
 
@@ -63,7 +68,7 @@ function LoadedCountryLayers({
   selectedIsoNum: number | null;
 }) {
   const index = useMemo(() => indexCountryRings(outlines.byIsoRings), [outlines.byIsoRings]);
-  const [hoveredCode, setHoveredCode] = useState<string | null>(null);
+  const [{ hoveredCode, selectedHoldsName }, setHover] = useState<Hover>(NO_HOVER);
   const hoveredIsoNum =
     hoveredCode !== null && hoveredCode !== selectedCode
       ? (ISO_BY_CODE.get(hoveredCode) ?? null)
@@ -76,9 +81,10 @@ function LoadedCountryLayers({
       <CountryNameLabel
         hoveredCode={hoveredCode}
         selectedCode={selectedCode}
+        selectedHoldsName={selectedHoldsName}
         byIsoRings={outlines.byIsoRings}
       />
-      <PointerHover index={index} onHoverChange={setHoveredCode} />
+      <PointerHover index={index} onHoverChange={setHover} />
     </>
   );
 }
@@ -183,6 +189,13 @@ function SceneContent() {
   );
 }
 
+interface Hover {
+  hoveredCode: string | null;
+  selectedHoldsName: boolean;
+}
+
+const NO_HOVER: Hover = { hoveredCode: null, selectedHoldsName: false };
+
 // Tracks the country under a mouse or pen cursor. The pick runs once a frame, not
 // per pointer event, so it also follows the land as the globe turns under a still cursor.
 function PointerHover({
@@ -190,47 +203,45 @@ function PointerHover({
   onHoverChange,
 }: {
   index: readonly IndexedCountry[];
-  onHoverChange: (code: string | null) => void;
+  onHoverChange: (hover: Hover) => void;
 }) {
   const gl = useThree((s) => s.gl);
-  const cursor = useRef<{ x: number; y: number } | null>(null);
-  const hovered = useRef<string | null>(null);
-
-  const report = useCallback(
-    (code: string | null) => {
-      if (code === hovered.current) return;
-      hovered.current = code;
-      onHoverChange(code);
-    },
-    [onHoverChange],
-  );
+  const pointer = useRef<HoverPointer>({ cursor: null, pressedAt: null });
+  const reported = useRef(NO_HOVER);
 
   useEffect(() => {
     const el = gl.domElement;
-    const onMove = (e: PointerEvent) => {
-      if (!isHoverMove(e)) return;
+    const canvasPoint = (e: PointerEvent) => {
       const rect = el.getBoundingClientRect();
-      cursor.current = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
     };
-    // A press starts a step or a spin, which turns the globe under a still cursor.
-    const clear = () => {
-      cursor.current = null;
-      report(null);
+    const step = (event: HoverPointerEvent) => {
+      pointer.current = nextHoverPointer(pointer.current, event);
     };
+    const onMove = (e: PointerEvent) =>
+      step({ type: 'move', at: canvasPoint(e), pointerType: e.pointerType, buttons: e.buttons });
+    const onDown = (e: PointerEvent) => step({ type: 'down', at: canvasPoint(e) });
+    const onLeave = () => step({ type: 'leave' });
     el.addEventListener('pointermove', onMove);
-    el.addEventListener('pointerdown', clear);
-    el.addEventListener('pointerleave', clear);
+    el.addEventListener('pointerdown', onDown);
+    el.addEventListener('pointerleave', onLeave);
     return () => {
       el.removeEventListener('pointermove', onMove);
-      el.removeEventListener('pointerdown', clear);
-      el.removeEventListener('pointerleave', clear);
+      el.removeEventListener('pointerdown', onDown);
+      el.removeEventListener('pointerleave', onLeave);
     };
-  }, [gl, report]);
+  }, [gl]);
 
   useFrame(({ camera, size }) => {
-    const at = cursor.current;
-    if (!at) return;
-    report(pickHoverCountry(camera, size.width, size.height, at.x, at.y, index));
+    const { cursor, pressedAt } = pointer.current;
+    const hoveredCode = cursor
+      ? pickHoverCountry(camera, size.width, size.height, cursor.x, cursor.y, index)
+      : null;
+    const selectedHoldsName = pressedAt !== null;
+    const last = reported.current;
+    if (hoveredCode === last.hoveredCode && selectedHoldsName === last.selectedHoldsName) return;
+    reported.current = { hoveredCode, selectedHoldsName };
+    onHoverChange(reported.current);
   });
 
   return null;

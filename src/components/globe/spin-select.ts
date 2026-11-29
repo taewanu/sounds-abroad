@@ -5,6 +5,8 @@ import { COUNTRIES } from '@/lib/countries';
 import { countryAt, type IndexedCountry } from '@/lib/country-at-point';
 import { weightedDraw } from '@/lib/fairness-draw';
 
+import type { Point } from './tap-detect';
+
 const DEG = Math.PI / 180;
 const GLOBE = new Sphere(new Vector3(), 1);
 
@@ -12,6 +14,42 @@ const GLOBE = new Sphere(new Vector3(), 1);
 // without pressing, and a held button is a drag.
 export function isHoverMove(e: Pick<PointerEvent, 'pointerType' | 'buttons'>): boolean {
   return e.pointerType !== 'touch' && e.buttons === 0;
+}
+
+// A click-step leaves the cursor resting on other land, so after a press the selected
+// country keeps the name until the pointer moves this many screen pixels from the press.
+export const STEP_NAME_HOLD_PX = 24;
+
+export interface HoverPointer {
+  // Canvas point of a hovering mouse or pen; null while nothing hovers.
+  cursor: Point | null;
+  // Canvas point of the last press, kept only while the selected country holds the name.
+  pressedAt: Point | null;
+}
+
+export type HoverPointerEvent =
+  | { type: 'down'; at: Point }
+  | ({ type: 'move'; at: Point } & Pick<PointerEvent, 'pointerType' | 'buttons'>)
+  | { type: 'leave' };
+
+export function nextHoverPointer(state: HoverPointer, event: HoverPointerEvent): HoverPointer {
+  switch (event.type) {
+    // A press starts a step or a spin, which turns the globe under a still cursor.
+    case 'down':
+      return { cursor: null, pressedAt: event.at };
+    case 'leave':
+      return { cursor: null, pressedAt: null };
+    case 'move': {
+      const { pressedAt } = state;
+      const held =
+        pressedAt !== null &&
+        Math.hypot(event.at.x - pressedAt.x, event.at.y - pressedAt.y) <= STEP_NAME_HOLD_PX;
+      return {
+        cursor: isHoverMove(event) ? event.at : state.cursor,
+        pressedAt: held ? pressedAt : null,
+      };
+    }
+  }
 }
 
 // The charted country whose outline lies under a cursor at canvas point (x, y),

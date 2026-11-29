@@ -307,3 +307,11 @@ over from the selected country, which keeps its fill, while the hovered
 country's label point faces the camera; otherwise, and once the cursor leaves
 land or the globe, the selected country keeps the name. Two labels at once would
 collide wherever the selected country's neighbours are small.
+
+A desktop click-step leaves the cursor resting on other land, so after a press
+the selected country keeps the name until the pointer moves 24 screen pixels from
+the press point or leaves the globe (`STEP_NAME_HOLD_PX` in
+`src/components/globe/spin-select.ts`); without the hold, the next small mouse
+move would hand the name to that land and the country just stepped to would go
+unnamed. Hover stays on the outline with no pixel tolerance for tiny countries,
+because the magnify lens (#365) is the answer for those.

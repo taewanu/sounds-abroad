@@ -12,11 +12,15 @@ import { buildCountryOutlines } from '@/lib/country-outlines';
 import { latLonToVec3 } from '@/lib/lat-lon-to-vec3';
 
 import {
+  type HoverPointer,
+  type HoverPointerEvent,
   isHoverMove,
+  nextHoverPointer,
   pickHoverCountry,
   pickSnapCountry,
   pickStep,
   rankNearest,
+  STEP_NAME_HOLD_PX,
 } from './spin-select';
 
 const GLOBE_RADIUS = 3.5;
@@ -72,6 +76,71 @@ test('isHoverMove never counts touch input', () => {
 
 test('isHoverMove does not count a mouse dragging with a button held', () => {
   expect(isHoverMove({ pointerType: 'mouse', buttons: 1 })).toBe(false);
+});
+
+const PRESS = { x: 300, y: 200 };
+const IDLE: HoverPointer = { cursor: null, pressedAt: null };
+
+function hover(at: { x: number; y: number }, pointerType = 'mouse'): HoverPointerEvent {
+  return { type: 'move', at, pointerType, buttons: 0 };
+}
+
+function replay(events: HoverPointerEvent[]): HoverPointer {
+  return events.reduce(nextHoverPointer, IDLE);
+}
+
+test('nextHoverPointer keeps the press hold while the mouse stays within the hold distance', () => {
+  const nearby = { x: PRESS.x + STEP_NAME_HOLD_PX, y: PRESS.y };
+
+  const state = replay([
+    { type: 'down', at: PRESS },
+    hover({ x: PRESS.x + 3, y: PRESS.y }),
+    hover(nearby),
+  ]);
+
+  expect(state).toEqual({ cursor: nearby, pressedAt: PRESS });
+});
+
+test('nextHoverPointer drops the press hold once the mouse moves past the hold distance', () => {
+  const away = { x: PRESS.x, y: PRESS.y + STEP_NAME_HOLD_PX + 1 };
+
+  const state = replay([{ type: 'down', at: PRESS }, hover(away), hover(PRESS)]);
+
+  expect(state).toEqual({ cursor: PRESS, pressedAt: null });
+});
+
+test('nextHoverPointer drops the press hold and the cursor when the pointer leaves the globe', () => {
+  const state = replay([
+    { type: 'down', at: PRESS },
+    hover(PRESS),
+    { type: 'leave' },
+    hover(PRESS),
+  ]);
+
+  expect(state).toEqual({ cursor: PRESS, pressedAt: null });
+});
+
+test('nextHoverPointer measures the hold from the latest press', () => {
+  const secondPress = { x: PRESS.x + STEP_NAME_HOLD_PX, y: PRESS.y };
+  const pastFirst = { x: secondPress.x + STEP_NAME_HOLD_PX, y: PRESS.y };
+
+  const state = replay([
+    { type: 'down', at: PRESS },
+    { type: 'down', at: secondPress },
+    hover(pastFirst),
+  ]);
+
+  expect(state.pressedAt).toEqual(secondPress);
+});
+
+test('nextHoverPointer never tracks a touch as a hover cursor', () => {
+  const state = replay([
+    { type: 'down', at: PRESS },
+    hover({ x: PRESS.x + 1, y: PRESS.y }, 'touch'),
+    hover({ x: PRESS.x + STEP_NAME_HOLD_PX + 1, y: PRESS.y }, 'touch'),
+  ]);
+
+  expect(state.cursor).toBeNull();
 });
 
 test.each(COUNTRIES.map((c) => [c.code, c] as const))(

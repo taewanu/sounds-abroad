@@ -45,24 +45,34 @@ function facesCamera(point: Vector3, cameraPosition: Vector3): boolean {
 }
 
 // The globe names one country at a time: a hovered country takes the name over only
-// while its label point faces the camera, so a hidden hover never blanks the selected name.
+// while its label point faces the camera, so a hidden hover never blanks the selected name,
+// and never while a click-step holds the name on the country it stepped to.
 export function namedCountry(
   hovered: NamedCountry | null,
   selected: NamedCountry | null,
   cameraPosition: Vector3,
+  selectedHoldsName: boolean,
 ): NamedCountry | null {
-  return hovered && facesCamera(hovered.anchor, cameraPosition) ? hovered : selected;
+  return hovered && !selectedHoldsName && facesCamera(hovered.anchor, cameraPosition)
+    ? hovered
+    : selected;
 }
 
 interface CountryNameLabelProps {
   hoveredCode: string | null;
   selectedCode: string | null;
+  selectedHoldsName: boolean;
   byIsoRings: Map<number, CountryRings>;
 }
 
 // Names a country on its land, away from its borders, rather than at the capital
 // the globe centres on.
-export function CountryNameLabel({ hoveredCode, selectedCode, byIsoRings }: CountryNameLabelProps) {
+export function CountryNameLabel({
+  hoveredCode,
+  selectedCode,
+  selectedHoldsName,
+  byIsoRings,
+}: CountryNameLabelProps) {
   const hovered = namedEntry(hoveredCode, byIsoRings);
   const selected = namedEntry(selectedCode, byIsoRings);
   // Which name shows depends on the camera, so each frame decides it for the next render.
@@ -71,7 +81,8 @@ export function CountryNameLabel({ hoveredCode, selectedCode, byIsoRings }: Coun
   const labelRef = useRef<HTMLDivElement>(null);
 
   useFrame(({ camera }) => {
-    const nextCode = namedCountry(hovered, selected, camera.position)?.country.code ?? null;
+    const nextCode =
+      namedCountry(hovered, selected, camera.position, selectedHoldsName)?.country.code ?? null;
     if (nextCode !== shownCode) setShownCode(nextCode);
     const el = labelRef.current;
     if (!el || !shown) return;
