@@ -60,19 +60,15 @@ export async function uploadPreviousCharts(chartFile: ChartFile): Promise<string
 }
 
 /**
- * Publishes one playlist's track list as its own object (ADR-0016). Keyed by
- * playlist id, not by country, so a playlist surviving in several storefronts is
- * stored and cached once.
+ * Publishes one playlist's track list as its own object (ADR-0016), keyed by
+ * country and playlist id: one id serves a different list in each storefront,
+ * so each carrying country stores its own (ADR-0027).
  */
-export async function uploadPlaylistFile(file: PlaylistFile): Promise<string> {
-  return putJson(`${PLAYLIST_BLOB_PREFIX}/${file.id}.json`, JSON.stringify(file));
+export async function uploadPlaylistFile(countryCode: string, file: PlaylistFile): Promise<string> {
+  return putJson(`${PLAYLIST_BLOB_PREFIX}/${countryCode}/${file.id}.json`, JSON.stringify(file));
 }
 
-/**
- * Publishes one country's chart beyond the eager rows as its own object. Keyed
- * by country, unlike the playlist files, because a songs chart belongs to
- * exactly one storefront and is never shared.
- */
+/** Publishes one country's chart beyond the eager rows as its own object. */
 export async function uploadSongsTail(file: SongsTailFile): Promise<string> {
   return putJson(`${SONGS_TAIL_PREFIX}/${file.code}.json`, JSON.stringify(file));
 }

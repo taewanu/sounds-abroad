@@ -28,10 +28,10 @@ export interface ChartTracksState {
   /** Charts whose track list would not load, so they stop offering themselves. */
   failed: ReadonlySet<ChartRef>;
   open: (next: ChartRef) => void;
-  /** A playlist chart's tracks once they have been read, else null. */
-  peek: (id: string) => ChartTrack[] | null;
-  /** Reads a playlist chart's tracks, from the session cache where it can. */
-  read: (id: string) => Promise<ChartTrack[]>;
+  /** A country's playlist chart's tracks once they have been read, else null. */
+  peek: (countryCode: string, id: string) => ChartTrack[] | null;
+  /** Reads a country's playlist chart's tracks, from the session cache where it can. */
+  read: (countryCode: string, id: string) => Promise<ChartTrack[]>;
 }
 
 /**
@@ -63,12 +63,17 @@ async function readSongsTail(countryCode: string): Promise<ChartTrack[]> {
   return SongsTailFileSchema.parse(await res.json()).tracks;
 }
 
-async function readPlaylistTracks(id: string): Promise<ChartTrack[]> {
-  const res = await fetch(`/api/playlist/${encodeURIComponent(id)}`, {
-    signal: AbortSignal.timeout(READ_TIMEOUT_MS),
-  });
-  if (!res.ok) throw new Error(`playlist ${id}: ${res.status}`);
+async function readPlaylistTracks(countryCode: string, id: string): Promise<ChartTrack[]> {
+  const res = await fetch(
+    `/api/playlist/${encodeURIComponent(id)}/${encodeURIComponent(countryCode)}`,
+    { signal: AbortSignal.timeout(READ_TIMEOUT_MS) },
+  );
+  if (!res.ok) throw new Error(`playlist ${countryCode}/${id}: ${res.status}`);
   return PlaylistFileSchema.parse(await res.json()).tracks;
+}
+
+function playlistKey(countryCode: string, id: string): string {
+  return `${countryCode}/${id}`;
 }
 
 /**
@@ -126,7 +131,8 @@ export function useChartTracks(
     setFailed(new Set());
   }
 
-  // Session cache, keyed by playlist id. A ref rather than state: reading it
+  // Session cache, keyed by country and playlist id, since storefronts sharing an
+  // id each serve their own list (ADR-0027). A ref rather than state: reading it
   // never needs to paint, and a Map in state would re-render every consumer on
   // each insert.
   const cache = useRef(new Map<string, ChartTrack[]>());
@@ -160,15 +166,19 @@ export function useChartTracks(
     [],
   );
 
-  const peek = useCallback((id: string) => cache.current.get(id) ?? null, []);
+  const peek = useCallback(
+    (code: string, id: string) => cache.current.get(playlistKey(code, id)) ?? null,
+    [],
+  );
 
   // The one read path, so a chart opened for display and one reached by
   // playback share both the fetch and the session cache.
-  const read = useCallback(async (id: string) => {
-    const cached = cache.current.get(id);
+  const read = useCallback(async (code: string, id: string) => {
+    const key = playlistKey(code, id);
+    const cached = cache.current.get(key);
     if (cached) return cached;
-    const fetched = await readPlaylistTracks(id);
-    cache.current.set(id, fetched);
+    const fetched = await readPlaylistTracks(code, id);
+    cache.current.set(key, fetched);
     return fetched;
   }, []);
 
@@ -191,7 +201,7 @@ export function useChartTracks(
   // asked for another.
   const commit = useCallback(
     (next: ChartRef, token: number, askedIn: string) => {
-      read(next)
+      read(askedIn, next)
         .then((fetched) => {
           report(next, true, false);
           if (isStale(token, askedIn)) return;
@@ -225,7 +235,7 @@ export function useChartTracks(
         return;
       }
 
-      const cached = cache.current.get(next);
+      const cached = cache.current.get(playlistKey(countryCode, next));
       if (cached) {
         report(next, true, true);
         setPending(null);
