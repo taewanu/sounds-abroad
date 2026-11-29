@@ -308,8 +308,13 @@ country's label point faces the camera; otherwise, and once the cursor leaves
 land or the globe, the selected country keeps the name. Two labels at once would
 collide wherever the selected country's neighbours are small.
 
-After a desktop click-step, the selected country keeps the name until the pointer
-moves `STEP_NAME_HOLD_PX` (24 screen pixels as of 2026-11-29) from the click or
+After a desktop release that lands where it aimed, a click-step or a drag that kept
+its promise (#364), the landed country keeps the name until the pointer moves
+`LANDING_NAME_HOLD_PX` (24 screen pixels as of 2026-11-29) from the release or
 leaves the globe, because the cursor rests on other land and the next small move
-would otherwise name that land instead of the country just stepped to. Hover keeps
+would otherwise name that land instead of the country just landed on. A flick
+holds nothing: it aimed at no country, and its landing is drawn. While a flick
+spins, nothing is named and hover names nothing either, and the "selected
+country" of this rule is the emphasised one: the country a drag promises, or
+otherwise the selected one. Hover keeps
 no pixel tolerance for tiny countries; the magnify lens for them (#365) covers that.

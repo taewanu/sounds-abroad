@@ -80,7 +80,7 @@ function LoadedCountryLayers({
         selectedHoldsName={hover.selectedHoldsName}
         byIsoRings={outlines.byIsoRings}
       />
-      <PointerHover index={index} onHoverChange={setHover} />
+      <PointerHover index={index} flinging={!hoverable} onHoverChange={setHover} />
     </>
   );
 }
@@ -205,9 +205,12 @@ const NO_HOVER: Hover = { hoveredCode: null, selectedHoldsName: false };
 // per pointer event, so it also follows the land as the globe turns under a still cursor.
 function PointerHover({
   index,
+  flinging,
   onHoverChange,
 }: {
   index: readonly IndexedCountry[];
+  // True while a flick spins, which means the last release aimed at nothing.
+  flinging: boolean;
   onHoverChange: (hover: Hover) => void;
 }) {
   const gl = useThree((s) => s.gl);
@@ -241,11 +244,14 @@ function PointerHover({
   }, [gl]);
 
   useFrame(({ camera, size }) => {
-    const { cursor, stepClickAt } = pointer.current;
+    if (flinging && pointer.current.aimedAt !== null) {
+      pointer.current = nextHoverPointer(pointer.current, { type: 'flung' });
+    }
+    const { cursor, aimedAt } = pointer.current;
     const hoveredCode = cursor
       ? pickHoverCountry(camera, size.width, size.height, cursor.x, cursor.y, index)
       : null;
-    const selectedHoldsName = stepClickAt !== null;
+    const selectedHoldsName = aimedAt !== null;
     const last = reported.current;
     if (hoveredCode === last.hoveredCode && selectedHoldsName === last.selectedHoldsName) return;
     reported.current = { hoveredCode, selectedHoldsName };

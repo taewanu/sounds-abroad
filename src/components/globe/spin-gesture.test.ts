@@ -329,6 +329,23 @@ test('a release after the finger stopped keeps the promise, however fast it move
   expect(landings(commands)).toEqual([dragged.centredCode]);
 });
 
+test('a press that stops a fling emphasises nothing until it promises a country', () => {
+  const flung = run(initGestureState(DENSE), [...drag(3, 40, 10), release(3, 40, 10)], FAIR).state;
+  expect(flung.mode).toBe('fling');
+
+  const caught = run(flung, [down(1, 100, 100, 100)], FAIR).state;
+  const promising = run(caught, [move(1, 140, 100, 150)], FAIR).state;
+
+  expect(emphasisOf(caught)).toEqual({ kind: 'off' });
+  expect(emphasisOf(promising)).toEqual({ kind: 'promise', code: promising.centredCode });
+});
+
+test('a press at rest keeps the resting emphasis until it promises a country', () => {
+  const pressed = run(initGestureState(DENSE), [down(1, 100, 100)], FAIR).state;
+
+  expect(emphasisOf(pressed)).toEqual({ kind: 'rest' });
+});
+
 test('a pointer cancel mid-drag lands on the promised country without a history entry', () => {
   const dragged = run(initGestureState(DENSE), drag(12), FAIR).state;
 

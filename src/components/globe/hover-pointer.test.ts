@@ -6,9 +6,8 @@ import {
   isHoverMove,
   NO_HOVER_POINTER,
   nextHoverPointer,
-  STEP_NAME_HOLD_PX,
+  LANDING_NAME_HOLD_PX,
 } from './hover-pointer';
-import { TAP_MAX_PX } from './spin-gesture';
 import type { Point } from './tap-detect';
 
 const CLICK = { x: 300, y: 200 };
@@ -40,7 +39,7 @@ test('isHoverMove does not count a mouse dragging with a button held', () => {
 });
 
 test('nextHoverPointer holds the name while the mouse stays within the hold distance of a click-step', () => {
-  const edge = { x: CLICK.x + STEP_NAME_HOLD_PX, y: CLICK.y };
+  const edge = { x: CLICK.x + LANDING_NAME_HOLD_PX, y: CLICK.y };
 
   const state = replay([
     ...clickStep(CLICK),
@@ -49,27 +48,27 @@ test('nextHoverPointer holds the name while the mouse stays within the hold dist
   ]);
 
   expect(state.cursor).toEqual(edge);
-  expect(state.stepClickAt).toEqual(CLICK);
+  expect(state.aimedAt).toEqual(CLICK);
 });
 
 test('nextHoverPointer ends the hold once the mouse moves past the hold distance', () => {
-  const away = { x: CLICK.x, y: CLICK.y + STEP_NAME_HOLD_PX + 1 };
+  const away = { x: CLICK.x, y: CLICK.y + LANDING_NAME_HOLD_PX + 1 };
 
   const state = replay([...clickStep(CLICK), pointer('move', away), pointer('move', CLICK)]);
 
   expect(state.cursor).toEqual(CLICK);
-  expect(state.stepClickAt).toBeNull();
+  expect(state.aimedAt).toBeNull();
 });
 
 test('nextHoverPointer ends the hold when the pointer leaves the globe, even if it returns near the click', () => {
   const state = replay([...clickStep(CLICK), { type: 'leave' }, pointer('move', CLICK)]);
 
-  expect(state.stepClickAt).toBeNull();
+  expect(state.aimedAt).toBeNull();
 });
 
 test('nextHoverPointer measures the hold from the latest click-step', () => {
-  const secondClick = { x: CLICK.x + STEP_NAME_HOLD_PX, y: CLICK.y };
-  const pastFirst = { x: secondClick.x + STEP_NAME_HOLD_PX, y: CLICK.y };
+  const secondClick = { x: CLICK.x + LANDING_NAME_HOLD_PX, y: CLICK.y };
+  const pastFirst = { x: secondClick.x + LANDING_NAME_HOLD_PX, y: CLICK.y };
 
   const state = replay([
     ...clickStep(CLICK),
@@ -77,15 +76,33 @@ test('nextHoverPointer measures the hold from the latest click-step', () => {
     pointer('move', pastFirst),
   ]);
 
-  expect(state.stepClickAt).toEqual(secondClick);
+  expect(state.aimedAt).toEqual(secondClick);
 });
 
-test('nextHoverPointer holds nothing after a press that drifts past the tap distance and flings', () => {
-  const release = { x: CLICK.x + TAP_MAX_PX + 1, y: CLICK.y };
+test('nextHoverPointer holds the name from where a drag release kept its promise', () => {
+  const release = { x: CLICK.x + 120, y: CLICK.y };
+  const nearRelease = { x: release.x + 3, y: release.y };
 
-  const state = replay([pointer('down', CLICK), pointer('up', release), pointer('move', release)]);
+  const state = replay([
+    pointer('down', CLICK),
+    pointer('up', release),
+    pointer('move', nearRelease),
+  ]);
 
-  expect(state.stepClickAt).toBeNull();
+  expect(state.aimedAt).toEqual(release);
+});
+
+test('nextHoverPointer holds nothing once the release turns out to fling', () => {
+  const release = { x: CLICK.x + 120, y: CLICK.y };
+
+  const state = replay([
+    pointer('down', CLICK),
+    pointer('up', release),
+    { type: 'flung' },
+    pointer('move', release),
+  ]);
+
+  expect(state.aimedAt).toBeNull();
 });
 
 test('nextHoverPointer holds nothing after a secondary-button click', () => {
@@ -95,7 +112,7 @@ test('nextHoverPointer holds nothing after a secondary-button click', () => {
     pointer('move', CLICK),
   ]);
 
-  expect(state.stepClickAt).toBeNull();
+  expect(state.aimedAt).toBeNull();
 });
 
 test('nextHoverPointer never hovers or holds a name for touch', () => {

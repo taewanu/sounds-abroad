@@ -64,6 +64,9 @@ export interface GestureState {
   // The country a drag promises: the one nearest the centre while the press is
   // outside the tap distance, and null otherwise, including outside a drag.
   centredCode: string | null;
+  // Whether the press in progress stopped a fling, which leaves the globe on no landing
+  // until the press promises one.
+  caughtFling: boolean;
   // The step cursor, a rest direction on the row that taps walk: a step moves
   // it along the row, and any other landing restarts the row on that landing.
   stepAz: number;
@@ -151,6 +154,7 @@ export function initGestureState(code: string): GestureState {
     settleEl: startEl,
     settledCode: code,
     centredCode: null,
+    caughtFling: false,
     stepAz: startAz,
     stepEl: startEl,
     activePointerId: null,
@@ -177,7 +181,7 @@ const OFF: Emphasis = { kind: 'off' };
 
 export function emphasisOf(s: GestureState): Emphasis {
   if (s.centredCode !== null) return { kind: 'promise', code: s.centredCode };
-  return s.mode === 'fling' ? OFF : REST;
+  return s.mode === 'fling' || (s.mode === 'drag' && s.caughtFling) ? OFF : REST;
 }
 
 export function sameEmphasis(a: Emphasis, b: Emphasis): boolean {
@@ -274,7 +278,8 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       // A gesture already owns a pointer: ignore a second finger rather than let
       // it reset the drag anchor and hurl the globe on the next move.
       if (s.activePointerId !== null) break;
-      if (s.mode === 'fling') anchorAtCamera(s);
+      s.caughtFling = s.mode === 'fling';
+      if (s.caughtFling) anchorAtCamera(s);
       s.mode = 'drag';
       s.vAz = 0;
       s.vEl = 0;
