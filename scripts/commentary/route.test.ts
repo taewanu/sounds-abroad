@@ -91,4 +91,20 @@ describe('routeStore', () => {
     expect(result.published).toEqual({ [KEY]: store[KEY] });
     expect(result.dropped).toEqual([{ key: OTHER, reasons: ['source-authority'] }]);
   });
+
+  test('names the model that judged each key, published or dropped, and none for an unjudged key', async () => {
+    const model = 'claude-opus-5-5';
+    const unjudged = commentaryKey('en', 'Artist C', 'Song C');
+    const store = {
+      [KEY]: entry(),
+      [OTHER]: entry({ lead: 'A second clean blurb.' }),
+      [unjudged]: entry({ sources: ['https://www.billboard.com/only-one'] }),
+    };
+    const ground = (e: Commentary): Promise<GroundingVerdict> =>
+      Promise.resolve({ grounded: e === store[KEY], reason: 'r', model });
+
+    const result = await routeStore(store, { ground });
+
+    expect(result.judgedBy).toEqual({ [KEY]: model, [OTHER]: model });
+  });
 });

@@ -27,6 +27,18 @@ export const NO_STATED_CAUSE_WAIT_MS = 14 * 24 * 60 * 60 * 1000;
 
 export const DROPS_PATHNAME = 'commentary/v1/drops.json';
 
+/**
+ * Which model drafted and which judged one attempt, as each `claude -p` stream
+ * named the model that gave its answer. Recorded so a change in the model
+ * behind the `opus` alias shows in the ledgers (ADR-0026).
+ */
+export const AnsweredBySchema = z.object({
+  drafter: z.string().optional(),
+  judge: z.string().optional(),
+});
+
+export type AnsweredBy = z.infer<typeof AnsweredBySchema>;
+
 export const DropAttemptSchema = z.object({
   /** Gate drops so far; 0 for a key whose only record is a no-stated-cause result. */
   attempts: z.number().int().nonnegative(),
@@ -34,12 +46,16 @@ export const DropAttemptSchema = z.object({
   reasons: z.array(z.string()),
   /** When the latest gate drop happened; absent until the key's first one. */
   lastTriedAt: z.string().optional(),
+  /** Which models drafted and judged the latest gate drop; absent before they were recorded. */
+  lastTriedBy: AnsweredBySchema.optional(),
   /**
    * When the drafter last found no source stating why the track is moving now,
    * as an ISO timestamp. It never counts toward `attempts`, because press can
    * state a cause after a song starts moving (ADR-0026).
    */
   noStatedCauseAt: z.string().optional(),
+  /** Which model drafted the latest no-stated-cause result; absent before it was recorded. */
+  noStatedCauseBy: z.string().optional(),
 });
 
 export const DropsStoreSchema = z.record(z.string(), DropAttemptSchema);
@@ -52,6 +68,8 @@ export interface BatchOutcomes {
   dropped: DropRecord[];
   publishedKeys: readonly string[];
   noStatedCauseKeys: readonly string[];
+  /** Which models drafted and judged each key this batch, where the calls named them. */
+  answeredBy?: Readonly<Record<string, AnsweredBy>>;
 }
 
 /**
@@ -59,12 +77,13 @@ export interface BatchOutcomes {
  * rises (and tombstones once it reaches the budget); a no-stated-cause key gets
  * the batch's time and keeps its count; a published key clears from the ledger
  * because a draft finally passed. Each update keeps the key's other fields, so a
- * gate drop keeps a stored no-stated-cause time and the reverse. Pure, so the
- * retry policy is tested without touching the store.
+ * gate drop keeps a stored no-stated-cause time and the reverse, and replaces
+ * only its own event's models, so a stored model names who gave that event.
+ * Pure, so the retry policy is tested without touching the store.
  */
 export function recordOutcomes(
   prior: DropsStore,
-  { dropped, publishedKeys, noStatedCauseKeys }: BatchOutcomes,
+  { dropped, publishedKeys, noStatedCauseKeys, answeredBy = {} }: BatchOutcomes,
   triedAt: string,
 ): DropsStore {
   const next: DropsStore = { ...prior };
@@ -77,10 +96,15 @@ export function recordOutcomes(
       attempts: (prior[key]?.attempts ?? 0) + 1,
       reasons,
       lastTriedAt: triedAt,
+      lastTriedBy: answeredBy[key],
     };
   }
   for (const key of noStatedCauseKeys) {
-    next[key] = { ...(prior[key] ?? { attempts: 0, reasons: [] }), noStatedCauseAt: triedAt };
+    next[key] = {
+      ...(prior[key] ?? { attempts: 0, reasons: [] }),
+      noStatedCauseAt: triedAt,
+      noStatedCauseBy: answeredBy[key]?.drafter,
+    };
   }
   return next;
 }

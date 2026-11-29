@@ -5,6 +5,7 @@ import { assertObjectStoreEnv } from '../lib/object-store';
 import { createClaudeJudge, fetchSourceText, groundEntry } from './ground';
 import { parseCandidateStore } from './parse-store';
 import { publishStore } from './publish-store';
+import { readPublishes, recordPublishes, uploadPublishes } from './publishes';
 import { routeStore } from './route';
 import { backupCommentary, readLiveCommentary, uploadCommentary } from './upload-commentary';
 
@@ -29,14 +30,15 @@ if (!parsed.ok) {
   process.exit(1);
 }
 
-// Read the live store before the gate spends a judge call per blurb, so a
-// failed read costs nothing.
+// Read the live store and the publish ledger before the gate spends a judge
+// call per blurb, so a failed read costs nothing.
 const live = await readLiveCommentary();
+const priorPublishes = await readPublishes();
 
 const judge = createClaudeJudge();
 const ground = (entry: Commentary) => groundEntry(entry, { fetchSourceText, judge });
 
-const { published, dropped } = await routeStore(parsed.store, { ground });
+const { published, dropped, judgedBy } = await routeStore(parsed.store, { ground });
 for (const { key, reasons } of dropped) {
   console.warn(`Dropped "${key}": ${reasons.join('; ')}`);
 }
@@ -62,6 +64,16 @@ const { url, backupUrl, total } = await publishStore(
   },
 );
 if (backupUrl) console.log(`Backed up current store -> ${backupUrl}`);
+// A replace drops every card it did not publish, so their records go with them.
+const publishesUrl = await uploadPublishes(
+  recordPublishes(
+    replace ? {} : priorPublishes,
+    Object.keys(published),
+    Object.fromEntries(Object.entries(judgedBy).map(([key, judge]) => [key, { judge }])),
+    new Date().toISOString(),
+  ),
+);
+console.log(`Publish ledger updated -> ${publishesUrl}`);
 console.log(
   `Published ${publishedCount} entr(ies), dropped ${dropped.length}; store now ${total} -> ${url}`,
 );

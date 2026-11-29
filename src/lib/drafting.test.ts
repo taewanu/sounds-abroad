@@ -1,9 +1,12 @@
 import { assert, expect, test } from 'vitest';
 
+import { ANSWERING_MODEL, claudeStdout } from './__fixtures__/claude-stdout';
 import {
   buildDraftPrompt,
   draftBlurb,
   interpretDraft,
+  parseDraftEnvelope,
+  RAW_DRAFT_JSON_SCHEMA,
   type DraftInput,
   type RawDraft,
 } from './drafting';
@@ -143,8 +146,10 @@ test('interpretDraft ignores card fields on a no-stated-cause draft', () => {
   expect(interpretDraft(raw, TS)).toEqual({ kind: 'no-stated-cause' });
 });
 
-test('interpretDraft rejects an unknown outcome', () => {
-  expect(interpretDraft(rawDraft({ outcome: 'stable-fact' }), TS)).toBeNull();
+test('interpretDraft carries the model that drafted into the result', () => {
+  const result = interpretDraft({ outcome: 'no-stated-cause', model: ANSWERING_MODEL }, TS);
+
+  expect(result).toEqual({ kind: 'no-stated-cause', model: ANSWERING_MODEL });
 });
 
 test('interpretDraft rejects a card with no tag', () => {
@@ -163,4 +168,28 @@ test('draftBlurb passes a no-stated-cause draft through without a card', async (
   const result = await draftBlurb(INPUT, TS, async () => ({ outcome: 'no-stated-cause' }));
 
   expect(result).toEqual({ kind: 'no-stated-cause' });
+});
+
+test('parseDraftEnvelope reads the answer and the model that gave it', () => {
+  const reply = parseDraftEnvelope(claudeStdout(rawDraft()));
+
+  expect(reply).toEqual({ ...rawDraft(), model: ANSWERING_MODEL });
+});
+
+test.each([
+  ['stdout that is not JSON', 'Error: rate limited'],
+  ['an error result', claudeStdout(rawDraft(), { result: { is_error: true } })],
+  ['a missing structured_output', claudeStdout(undefined)],
+  ['an unknown outcome', claudeStdout({ ...rawDraft(), outcome: 'stable-fact' })],
+  ['a single source', claudeStdout(rawDraft({ sources: ['https://www.billboard.com/a'] }))],
+  ['an extra answer field', claudeStdout({ ...rawDraft(), claim: 'what-it-is' })],
+])('parseDraftEnvelope throws on %s, so the card drops', (_case, stdout) => {
+  expect(() => parseDraftEnvelope(stdout)).toThrow(/claude -p/);
+});
+
+test('RAW_DRAFT_JSON_SCHEMA leaves out the $schema key the claude CLI rejects', () => {
+  const schema: unknown = JSON.parse(RAW_DRAFT_JSON_SCHEMA);
+
+  expect(schema).not.toHaveProperty('$schema');
+  expect(schema).toMatchObject({ required: ['outcome'], additionalProperties: false });
 });

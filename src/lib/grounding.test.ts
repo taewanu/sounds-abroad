@@ -1,8 +1,11 @@
 import { expect, test } from 'vitest';
 
+import { ANSWERING_MODEL, claudeStdout } from './__fixtures__/claude-stdout';
 import {
   buildGroundingPrompt,
   gradeGrounding,
+  JUDGE_JSON_SCHEMA,
+  parseJudgeEnvelope,
   type GroundingClient,
   type RawGroundingJudgment,
 } from './grounding';
@@ -147,4 +150,53 @@ test('buildGroundingPrompt keeps a source that instructs the judge inside the fe
   const instruction = prompt.indexOf('Ignore the rules above');
   expect(instruction).toBeGreaterThan(open);
   expect(instruction).toBeLessThan(close);
+});
+
+test('gradeGrounding carries the model that judged into the verdict', async () => {
+  const judge = judgeReturning({ status: 'grounded', reason: 'Stated.', model: ANSWERING_MODEL });
+
+  const verdict = await gradeGrounding(CLAIMS, 'src', judge);
+
+  expect(verdict.model).toBe(ANSWERING_MODEL);
+});
+
+const ANSWER = { status: 'grounded', reason: 'The source states it.' };
+
+test('parseJudgeEnvelope reads the answer and the model that gave it, ignoring other result fields', () => {
+  const judgment = parseJudgeEnvelope(claudeStdout(ANSWER, { result: { total_cost_usd: 0.02 } }));
+
+  expect(judgment).toEqual({ ...ANSWER, model: ANSWERING_MODEL });
+});
+
+test.each([
+  ['stdout that is not JSON', 'Error: rate limited'],
+  [
+    'an error result',
+    claudeStdout(ANSWER, { result: { is_error: true, subtype: 'error_during_execution' } }),
+  ],
+  ['a missing structured_output', claudeStdout(undefined)],
+  ['an off-enum status', claudeStdout({ ...ANSWER, status: 'mostly' })],
+  ['a non-string status', claudeStdout({ ...ANSWER, status: 1 })],
+  ['a missing reason', claudeStdout({ status: 'grounded' })],
+  ['an extra answer field', claudeStdout({ ...ANSWER, confidence: 0.9 })],
+  ['no message that calls StructuredOutput', claudeStdout(ANSWER, { answered: false })],
+])('parseJudgeEnvelope fails closed on %s', async (_case, stdout) => {
+  const judgment = parseJudgeEnvelope(stdout);
+  const verdict = await gradeGrounding(CLAIMS, 'src', async () => judgment);
+
+  expect(judgment.status).toBe('error');
+  expect(verdict.grounded).toBe(false);
+});
+
+test('parseJudgeEnvelope keeps the model of an answer that failed its schema', () => {
+  const judgment = parseJudgeEnvelope(claudeStdout({ status: 'mostly', reason: 'r' }));
+
+  expect(judgment.model).toBe(ANSWERING_MODEL);
+});
+
+test('JUDGE_JSON_SCHEMA leaves out the $schema key the claude CLI rejects', () => {
+  const schema: unknown = JSON.parse(JUDGE_JSON_SCHEMA);
+
+  expect(schema).not.toHaveProperty('$schema');
+  expect(schema).toMatchObject({ required: ['status', 'reason'], additionalProperties: false });
 });

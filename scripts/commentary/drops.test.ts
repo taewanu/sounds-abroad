@@ -137,3 +137,60 @@ test('DropAttemptSchema still accepts an entry written before no-stated-cause ex
 
   expect(DropAttemptSchema.safeParse(entry).success).toBe(true);
 });
+
+test('recordOutcomes stores which models drafted and judged a gate drop', () => {
+  const by = { drafter: 'claude-opus-5-5', judge: 'claude-opus-5-5' };
+
+  const next = recordOutcomes(
+    {},
+    outcomes({
+      dropped: [{ key: 'en:a|x', reasons: ['grounding: thin'] }],
+      answeredBy: { 'en:a|x': by },
+    }),
+    TRIED,
+  );
+
+  expect(next['en:a|x']?.lastTriedBy).toEqual(by);
+});
+
+test('recordOutcomes stores the drafter model of a no-stated-cause result apart from a gate drop', () => {
+  const prior: DropsStore = {
+    'en:a|x': {
+      attempts: 1,
+      reasons: ['grounding: thin'],
+      lastTriedAt: 'old',
+      lastTriedBy: { drafter: 'old-model', judge: 'old-model' },
+    },
+  };
+  const by = { drafter: 'claude-opus-5-5' };
+
+  const next = recordOutcomes(
+    prior,
+    outcomes({ noStatedCauseKeys: ['en:a|x'], answeredBy: { 'en:a|x': by } }),
+    TRIED,
+  );
+
+  expect(next['en:a|x']).toMatchObject({
+    lastTriedBy: prior['en:a|x']?.lastTriedBy,
+    noStatedCauseBy: by.drafter,
+  });
+});
+
+test('recordOutcomes clears a stored gate-drop model when the new attempt names none', () => {
+  const prior: DropsStore = {
+    'en:a|x': {
+      attempts: 1,
+      reasons: ['grounding: thin'],
+      lastTriedAt: 'old',
+      lastTriedBy: { judge: 'old-model' },
+    },
+  };
+
+  const next = recordOutcomes(
+    prior,
+    outcomes({ dropped: [{ key: 'en:a|x', reasons: ['source-authority'] }] }),
+    TRIED,
+  );
+
+  expect(next['en:a|x']?.lastTriedBy).toBeUndefined();
+});

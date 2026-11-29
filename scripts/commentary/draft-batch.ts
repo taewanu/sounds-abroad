@@ -3,12 +3,13 @@ import type { CommentaryStore } from '../../src/lib/commentary-store';
 import { fetchPublishedCharts } from '../crawl/published-charts';
 import { assertObjectStoreEnv } from '../lib/object-store';
 import { createClaudeDrafter, draftEntry } from './draft';
-import { recordOutcomes } from './drops';
+import { recordOutcomes, type AnsweredBy } from './drops';
 import { salvageCommentaryStore } from './fetch-commentary';
 import { readDrops } from './fetch-drops';
 import { createClaudeJudge, fetchSourceText, groundEntry } from './ground';
 import { loadPreviousCharts } from './previous-charts';
 import { publishStore } from './publish-store';
+import { readPublishes, recordPublishes, uploadPublishes } from './publishes';
 import { routeStore } from './route';
 import { backupCommentary, readLiveCommentary, uploadCommentary } from './upload-commentary';
 import { uploadDrops } from './upload-drops';
@@ -55,6 +56,8 @@ const existing = await readLiveCommentary();
 // Read the drop ledger so the worklist skips tracks that have already spent
 // their retries on the gate (#139).
 const priorDrops = await readDrops();
+// Read the publish ledger before any draft too, so a failed read costs no quota.
+const priorPublishes = await readPublishes();
 
 // The worklist diffs against the validated view, not the raw base: an entry
 // the tightened schema rejects bakes as no card, so its key must re-queue for
@@ -101,6 +104,8 @@ const candidates: CommentaryStore = {};
 // Keys whose sources state no reason the track is moving now (ADR-0026). Not a
 // failure and not a gate drop: the ledger records them apart from attempts.
 const noStatedCauseKeys: string[] = [];
+// Which models drafted and judged each key, for both ledgers (ADR-0026).
+const answeredBy: Record<string, AnsweredBy> = {};
 for (const item of selected) {
   console.log(`  drafting "${item.name}" by ${item.artist}...`);
   const result = await draftEntry(item, generatedAt, drafter);
@@ -108,6 +113,7 @@ for (const item of selected) {
     console.warn(`    could not draft (malformed or research failed); skipping.`);
     continue;
   }
+  if (result.model) answeredBy[item.key] = { drafter: result.model };
   if (result.kind === 'no-stated-cause') {
     noStatedCauseKeys.push(item.key);
     console.log(`    no stated cause: no source says why it is moving now, so no card.`);
@@ -138,7 +144,10 @@ if (draftedCount === 0 && noStatedCauseKeys.length === 0) {
 const judge = createClaudeJudge();
 const ground = (entry: Commentary) => groundEntry(entry, { fetchSourceText, judge });
 
-const { published, dropped } = await routeStore(candidates, { ground });
+const { published, dropped, judgedBy } = await routeStore(candidates, { ground });
+for (const [key, judge] of Object.entries(judgedBy)) {
+  answeredBy[key] = { ...answeredBy[key], judge };
+}
 for (const { key, reasons } of dropped) {
   console.warn(`Dropped "${key}": ${reasons.join('; ')}`);
 }
@@ -149,7 +158,7 @@ for (const { key, reasons } of dropped) {
 // no-stated-cause key until its wait has passed (ADR-0026).
 const nextDrops = recordOutcomes(
   priorDrops,
-  { dropped, publishedKeys: Object.keys(published), noStatedCauseKeys },
+  { dropped, publishedKeys: Object.keys(published), noStatedCauseKeys, answeredBy },
   generatedAt,
 );
 const dropsLedgerUrl = await uploadDrops(nextDrops);
@@ -176,6 +185,10 @@ const { url, backupUrl, total } = await publishStore(
   },
 );
 if (backupUrl) console.log(`Backed up current store -> ${backupUrl}`);
+const publishesUrl = await uploadPublishes(
+  recordPublishes(priorPublishes, Object.keys(published), answeredBy, generatedAt),
+);
+console.log(`Publish ledger updated -> ${publishesUrl}`);
 console.log(
   `Published ${survivors} new blurb(s), dropped ${dropped.length}, ${noCause} with no stated cause; store now ${total} -> ${url}`,
 );
