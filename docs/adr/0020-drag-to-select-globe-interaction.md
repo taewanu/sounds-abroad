@@ -2,7 +2,7 @@
 
 **Status:** Accepted (2026-07-30). Supersedes ADR-0011 (globe-as-output gesture
 model). ADR-0011's fairness draw is narrowed, not retired; see "What carries
-over" below. Progress as of 2026-11-27: the list pick pushes (#371), the shuffle landing plays (#374), a tap on either half steps one country west or east (#530), and the pins are removed (#366), with hover resolved from the nearest visible country centre (`spin-select.ts`). The shuffle autoplay was checked on the live site from Brave on iOS on 2026-10-29 and played.
+over" below. Progress as of 2026-11-27: the list pick pushes (#371), the shuffle landing plays (#374), a tap on either half steps one country west or east (#530), the pins are removed (#366), and hover names the charted country whose outline lies under the cursor (#367). The shuffle autoplay was checked on the live site from Brave on iOS on 2026-10-29 and played.
 
 ## Context
 
@@ -292,3 +292,17 @@ never rotates the globe (`src/components/globe/skip-flash.tsx`), so a song skip
 and a country step never share a cue. It fires when playback rolls past the end
 of a chart into another chart or country, forward or back, and when a next has
 to wait for the rest of the chart's rows to load before it can play.
+
+## Amendment (2026-11-28): hover picks the outline under the cursor
+
+The Decision above moves the hover hit test onto "the same nearest-country
+geometry the selection math already provides". As built, hover instead tests the
+cursor against the charted countries' outlines (`src/lib/country-at-point.ts`).
+Nearest centre answered a different question: over a large country far from its
+centre it named nothing or a neighbour, so pointing at land could name the wrong
+place. Over ocean or uncharted land hover now names nothing.
+
+The globe names one country at a time. A hovered country takes the name label
+over from the selected country, which keeps its fill, and the selected country
+gets the name back when the cursor leaves land or the globe. Two labels at once
+would collide wherever the selected country's neighbours are small.
