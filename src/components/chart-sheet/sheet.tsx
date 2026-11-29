@@ -22,7 +22,7 @@ import { track as trackEvent } from '@/lib/analytics';
 import { songsChartRows, type ChartMode } from '@/lib/chart-mode';
 import { SONGS_CHART, type ChartRef } from '@/lib/chart-ref';
 import type { Country } from '@/lib/chart-schema';
-import { selectGem } from '@/lib/select-gem';
+import { countryGem } from '@/lib/select-gem';
 
 import { ChartRail } from './chart-rail';
 import { CHART_PANEL_ID, chartTabId } from './chart-tabs';
@@ -314,7 +314,7 @@ export function ChartSheet({
     [onSongsChart, country.tracks],
   );
 
-  // selectGem returns null for an empty track list (a failed crawl with no
+  // countryGem returns null for an empty track list (a failed crawl with no
   // carried-forward snapshot can leave a country with none, and that country
   // is reachable via both a random landing and a direct country link); otherwise it
   // always returns a gem, so the card renders on every landing with real
@@ -325,8 +325,8 @@ export function ChartSheet({
   // mode says. Computed all the same and hidden by collapse rather than nulled,
   // so it folds away with the rows on a switch instead of vanishing.
   const gemSelection = useMemo(
-    () => (onSongsChart ? selectGem(country.tracks) : null),
-    [onSongsChart, country.tracks],
+    () => (onSongsChart ? countryGem(country) : null),
+    [onSongsChart, country],
   );
 
   // Lifts the peek max-height clamp so the list fills the sheet while it's

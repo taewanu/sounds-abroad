@@ -14,6 +14,7 @@ import {
   type CommentaryStore,
 } from '../../src/lib/commentary-store';
 import type { CountryEntry } from '../../src/lib/countries';
+import { selectGem } from '../../src/lib/select-gem';
 import { spotifySearchUrl } from '../../src/lib/spotify-search-url';
 import { trackKey } from '../../src/lib/track-identity';
 import { ApplePlaylistsError, type ApplePlaylist } from './apple-playlists';
@@ -270,6 +271,14 @@ export function bakeCommentary(
     for (const track of country.tracks) {
       track.commentary = commentaryForTrack(store, lang, track.artist, track.name);
     }
+    if (country.localGem) {
+      country.localGem.commentary = commentaryForTrack(
+        store,
+        lang,
+        country.localGem.artist,
+        country.localGem.name,
+      );
+    }
   }
 }
 
@@ -330,6 +339,28 @@ export function bakeSpread(countries: ChartFile['countries']): void {
     for (const track of country.tracks) {
       track.spread = countryCountByKey.get(trackKey(track));
     }
+  }
+}
+
+/**
+ * Copies each country's Local Gem into the payload when it lies past the eager
+ * rows (ADR-0028). Runs after spread is baked and before the split, so the pick
+ * reads this run's spread over the whole chart.
+ *
+ * A country carried forward holds only its eager rows, so its earlier copy
+ * stands in for the tail that run left, and it stays only while it still beats
+ * those rows at this run's spread. Each country is replaced, not edited, since a
+ * carried one is still the previous payload's object.
+ */
+export function bakeGem(countries: ChartFile['countries'], carriedCodes: readonly string[]): void {
+  const carried = new Set(carriedCodes);
+  for (const [code, country] of Object.entries(countries)) {
+    const earlier = carried.has(code) ? country.localGem : undefined;
+    const gem = selectGem(earlier ? [...country.tracks, earlier] : country.tracks)?.gem;
+    const baked = { ...country };
+    delete baked.localGem;
+    if (gem && gem.rank > EAGER_TRACK_COUNT) baked.localGem = { ...gem };
+    countries[code] = baked;
   }
 }
 
@@ -470,6 +501,7 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
   // Before the split, so a track appearing deep in two countries is counted.
   // Spread describes the whole chart, not the part that travels eagerly.
   bakeSpread(countriesMap);
+  bakeGem(countriesMap, carriedCodes);
 
   const playlistAxisRun = deps.playlistAxis
     ? await crawlPlaylistAxis({

@@ -1,5 +1,14 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from 'vitest';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  test,
+  vi,
+  type MockInstance,
+} from 'vitest';
 
 import { readRecord } from '@/components/globe/edge-hint-record';
 import { writeRecord as writeTourRecord } from '@/components/tour/tour-record-store';
@@ -2406,5 +2415,129 @@ describe('ChartScreen stepping past the eager rows', () => {
     next();
 
     expect(playingRank(container)).toBe('3');
+  });
+
+  // The crawl's gems: one from past the eager rows that only here lists, and one
+  // from the eager rows that only here does not.
+  const GEM_CHARTS: ChartFile = {
+    ...DEEP_CHARTS,
+    countries: {
+      ...DEEP_CHARTS.countries,
+      [DEEP_CODE]: { ...DEEP_CHARTS.countries[DEEP_CODE], localGem: TAIL_ROWS[1] },
+      [AWAY_CODE]: { ...DEEP_CHARTS.countries[AWAY_CODE], localGem: deepTrack(1, 3) },
+    },
+  };
+
+  function playGemCard(track: Track) {
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: `Play the Local Gem, ${track.name} by ${track.artist}`,
+      }),
+    );
+  }
+
+  test('the hero card shows a gem from past the eager rows without reading them', async () => {
+    stubObserver();
+    renderChartScreen(GEM_CHARTS, DEEP_CODE);
+
+    await act(async () => {});
+
+    expect(
+      screen.getByRole('button', {
+        name: `Play the Local Gem, ${TAIL_ROWS[1].name} by ${TAIL_ROWS[1].artist}`,
+      }),
+    ).toBeTruthy();
+    expect(tailsRead()).toEqual([]);
+  });
+
+  test('playing a gem from past the eager rows reads the rows around it', async () => {
+    stubObserver();
+    renderChartScreen(GEM_CHARTS, DEEP_CODE);
+
+    playGemCard(TAIL_ROWS[1]);
+    await act(async () => {});
+
+    expect(tailsRead()).toEqual([DEEP_CODE]);
+  });
+
+  test('prev waits for the rows around a gem from past the eager rows', async () => {
+    stubObserver();
+    const release = holdTailFetch();
+    renderChartScreen(GEM_CHARTS, DEEP_CODE);
+    playGemCard(TAIL_ROWS[1]);
+
+    // Stepping from the eager rows alone would land on the last of them.
+    const prevButton = screen.getByRole('button', { name: 'Previous track' });
+    expect(prevButton.hasAttribute('disabled')).toBe(true);
+    await release();
+    await waitFor(() => expect(prevButton.hasAttribute('disabled')).toBe(false));
+    prev();
+
+    expect(
+      screen.getByRole('button', { name: `Pause preview of ${TAIL_ROWS[0].name}` }),
+    ).toBeTruthy();
+  });
+
+  test('a media-key prev from a gem past the eager rows stays put when those rows fail to load', async () => {
+    stubObserver();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('', { status: 502 })),
+    );
+    const handlers: Partial<Record<MediaSessionAction, MediaSessionActionHandler | null>> = {};
+    Object.defineProperty(navigator, 'mediaSession', {
+      configurable: true,
+      value: {
+        metadata: null,
+        playbackState: 'none',
+        setActionHandler: (
+          action: MediaSessionAction,
+          handler: MediaSessionActionHandler | null,
+        ) => {
+          handlers[action] = handler;
+        },
+      },
+    });
+    onTestFinished(() => {
+      Reflect.deleteProperty(navigator, 'mediaSession');
+    });
+    renderChartScreen(GEM_CHARTS, DEEP_CODE);
+    playGemCard(TAIL_ROWS[1]);
+
+    await act(async () => {
+      handlers.previoustrack?.({ action: 'previoustrack' });
+    });
+
+    expect(
+      screen.getByRole('button', { name: `Pause preview of ${TAIL_ROWS[1].name}` }),
+    ).toBeTruthy();
+  });
+
+  test('a shuffle landing on a gem the mode on screen lists keeps that mode', () => {
+    stubObserver();
+    renderChartScreen(GEM_CHARTS, AWAY_CODE);
+    fireEvent.click(screen.getByRole('button', { name: 'Only here' }));
+
+    act(() => {
+      globeChartStore.getState().shuffleTo(DEEP_CODE);
+    });
+
+    expect(screen.getByRole('button', { name: 'Only here' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+  });
+
+  test('a shuffle landing on a gem the mode on screen leaves out switches to most played', () => {
+    stubObserver();
+    renderChartScreen(GEM_CHARTS, DEEP_CODE);
+    fireEvent.click(screen.getByRole('button', { name: 'Only here' }));
+
+    act(() => {
+      globeChartStore.getState().shuffleTo(AWAY_CODE);
+    });
+
+    expect(screen.getByRole('button', { name: 'Most played' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
   });
 });

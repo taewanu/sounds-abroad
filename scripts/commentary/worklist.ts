@@ -1,7 +1,7 @@
-import type { ChartFile } from '../../src/lib/chart-schema';
+import { EAGER_TRACK_COUNT, type ChartFile, type Country } from '../../src/lib/chart-schema';
 import { DEFAULT_LANG, commentaryKey, type CommentaryStore } from '../../src/lib/commentary-store';
 import { COUNTRIES, type Region } from '../../src/lib/countries';
-import { selectGem } from '../../src/lib/select-gem';
+import { countryGem } from '../../src/lib/select-gem';
 import { DEFAULT_MAX_ATTEMPTS, NO_STATED_CAUSE_WAIT_MS, type DropsStore } from './drops';
 
 /**
@@ -26,7 +26,7 @@ export interface WorklistItem {
   bestRank: number;
   reason: WorklistReason;
   confidence: ConfidenceLevel;
-  /** Some country's selected gem (ADR-0014); bypasses the low-confidence penalty below. */
+  /** Some country's selected gem (ADR-0014): bypasses the low-confidence penalty below. */
   isGem: boolean;
   countries: { cc: string; rank: number }[];
 }
@@ -61,11 +61,16 @@ interface Aggregate {
   countries: { cc: string; rank: number }[];
 }
 
+/** The songs-chart rows a payload holds for a country: its eager rows, and its gem when that lies past them. */
+function payloadRows(country: Country): Country['tracks'] {
+  return country.localGem ? [...country.tracks, country.localGem] : country.tracks;
+}
+
 function aggregateByKey(chart: ChartFile, lang: string): Map<string, Aggregate> {
   const byKey = new Map<string, Aggregate>();
   for (const [cc, country] of Object.entries(chart.countries)) {
     if (!country.valid) continue;
-    for (const track of country.tracks) {
+    for (const track of payloadRows(country)) {
       const key = commentaryKey(lang, track.artist, track.name);
       const existing = byKey.get(key);
       if (existing) {
@@ -138,7 +143,7 @@ function gemKeys(chart: ChartFile, lang: string): Set<string> {
   const keys = new Set<string>();
   for (const country of Object.values(chart.countries)) {
     if (!country.valid) continue;
-    const selection = selectGem(country.tracks);
+    const selection = countryGem(country);
     if (!selection || selection.tier === 'their most local pick today') continue;
     keys.add(commentaryKey(lang, selection.gem.artist, selection.gem.name));
   }
@@ -212,13 +217,12 @@ export function computeWorklist(input: {
     const noStatedCauseAt = Date.parse(drops[key]?.noStatedCauseAt ?? '');
     if (now - noStatedCauseAt < NO_STATED_CAUSE_WAIT_MS) continue; // no stated cause yet: wait
     const isGem = gems.has(key);
-    const movementReason = classify(
-      agg.bestRank,
-      previousBest.get(key),
-      hasHistory,
-      jumpBy,
-      topDebutMax,
-    );
+    // Snapshots rank only the eager rows, so a track charting nowhere above
+    // them has no earlier rank to have moved from.
+    const movementReason =
+      agg.bestRank <= EAGER_TRACK_COUNT
+        ? classify(agg.bestRank, previousBest.get(key), hasHistory, jumpBy, topDebutMax)
+        : null;
     // A gem queues even with no rank movement (e.g. a stable local #1 that
     // would otherwise never re-trigger), and so does an upper-chart track whose
     // no-stated-cause wait has ended, since press may now state a cause

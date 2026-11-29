@@ -17,7 +17,7 @@ Add a row when you add an ADR. Move a record to Historical only once no running 
 | [0010](0010-defer-quoted-span-lyric-judge.md)              | Commentary | Defer an LLM judge for the no-lyric lint; `quoted-span` still hard-drops                                                                                   |
 | [0011](0011-globe-as-output-gesture-model.md)              | Globe      | Globe-as-output gestures. Superseded by 0020, but stays here while 0020 is unfinished because it still describes running code                              |
 | [0012](0012-spotify-track-deeplink-resolution.md)          | Crawl      | Resolve Spotify track deeplinks at crawl time                                                                                                              |
-| [0013](0013-bake-track-spread-at-crawl-time.md)            | Crawl      | Bake per-track spread at crawl time, derive gem selection at read time                                                                                     |
+| [0013](0013-bake-track-spread-at-crawl-time.md)            | Crawl      | Bake per-track spread at crawl time. Amended by 0028: the crawl now picks the gem too                                                                      |
 | [0014](0014-gem-selection-triggers-commentary.md)          | Commentary | A country's gem triggers commentary regardless of rank movement                                                                                            |
 | [0015](0015-apple-storefront-playlists-as-chart-axis.md)   | Crawl      | Apple storefront playlists as a second chart axis                                                                                                          |
 | [0016](0016-eager-songs-lazy-playlist-tracks.md)           | Delivery   | Songs and playlist metadata stay eager; playlist tracks and the deeper songs tail load on demand. Its id-only keying is superseded by 0027                 |
@@ -32,6 +32,7 @@ Add a row when you add an ADR. Move a record to Historical only once no running 
 | [0025](0025-base-ui-under-own-base-components.md)          | Client     | Base UI under the repo's own base components, which own focus, press and transitions                                                                       |
 | [0026](0026-why-now-or-nothing-commentary.md)              | Commentary | A card says why a song is moving now, or there is none. Drafting, grounding and the no-cause wait are built; the top-10 queue, expiry and schedule are not |
 | [0027](0027-playlist-files-keyed-by-country.md)            | Delivery   | Each country stores and serves its own version of a playlist's track list                                                                                  |
+| [0028](0028-bake-local-gem-at-crawl-time.md)               | Crawl      | The crawl picks the Local Gem over the whole songs chart, and copies it into the payload when it lies past the eager rows                                  |
 
 ## Historical
 

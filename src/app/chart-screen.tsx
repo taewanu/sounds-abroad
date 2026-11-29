@@ -48,7 +48,7 @@ import { codesWithTracks, pickShuffleCountry } from '@/lib/fairness-draw';
 import { type GlobeChartState, globeChartStore, useGlobeChart } from '@/lib/globe-chart-store';
 import { pickLandingCountry } from '@/lib/landing-code';
 import { setSkipHandlers } from '@/lib/media-session';
-import { shuffleSeat } from '@/lib/shuffle-seat';
+import { shuffleSeat, shuffleSeatMode } from '@/lib/shuffle-seat';
 import { sameTrack } from '@/lib/track-identity';
 import {
   AudioStoreProvider,
@@ -64,6 +64,13 @@ function validateUrlCode(raw: string | null, countries: ChartFile['countries']):
 
 export interface ChartScreenProps {
   charts: ChartFile;
+}
+
+// Whether a songs-chart track ranks below every row the payload carries for its
+// country, which makes it a row of the tail.
+function pastEagerRows(country: Country | undefined, rank: number): boolean {
+  const last = country?.tracks.at(-1);
+  return last !== undefined && rank > last.rank;
 }
 
 const emptySubscribe = () => () => {};
@@ -238,11 +245,21 @@ function ChartScreenInner({
       if (isPlaylistRef(ref)) return peekChart(code, ref);
       const eager = charts.countries[code]?.tracks ?? null;
       if (eager === null) return null;
+      const tail = peekTail(code);
+      // A track from past the eager rows has no neighbours until the tail is
+      // read: the eager rows alone would step from it to the last of them.
+      if (
+        current !== null &&
+        pastEagerRows(charts.countries[code], current.rank) &&
+        tail === null
+      ) {
+        return null;
+      }
       // The reading playback was started in, not the one on screen: the two part
       // company the moment the listener browses elsewhere, and what they are
       // hearing should not be re-ordered by what they are looking at. Falls back
       // to the mode on screen before anything has played.
-      return withPlaying(songsChartRows(currentMode ?? mode, eager, peekTail(code)), current);
+      return withPlaying(songsChartRows(currentMode ?? mode, eager, tail), current);
     },
     [charts.countries, peekChart, peekTail, currentMode, mode],
   );
@@ -308,6 +325,16 @@ function ChartScreenInner({
   const lastStep = useAudioStore((s) => s.lastStep);
   const hasCurrentTrack = currentTrack !== null;
   const currentTrackRank = currentTrack?.rank ?? null;
+  // Playback reaches past the eager rows without the listener reading that far
+  // whenever it starts on a gem from there, so the tail is read for it then,
+  // giving next and prev the rows around it.
+  useEffect(() => {
+    if (currentChartRef !== SONGS_CHART || currentCountryCode === null) return;
+    if (currentTrackRank === null) return;
+    if (pastEagerRows(charts.countries[currentCountryCode], currentTrackRank)) {
+      void awaitTail(currentCountryCode);
+    }
+  }, [charts.countries, currentChartRef, currentCountryCode, currentTrackRank, awaitTail]);
   const audioStore = useAudioStoreApi();
 
   // The mode a step stamps onto where it lands. From a ref because a step fires
@@ -552,10 +579,10 @@ function ChartScreenInner({
     [audioStore, heardIn],
   );
 
-  // A step off the end of the eager rows waits for the rows past them, so a
-  // quick tap reaches the same track a slow one would.
-  const stepIntoTail = useCallback(
-    async (fromCode: string, fromTrack: ChartTrack) => {
+  // A step off the end of the eager rows, or from a track past them, waits for
+  // the rows past them, so a quick tap reaches the same track a slow one would.
+  const stepThroughTail = useCallback(
+    async (fromCode: string, fromTrack: ChartTrack, dir: 1 | -1) => {
       const wasPlaying = audioStore.getState().isPlaying;
       const deeper = await awaitTail(fromCode);
       const { currentTrack, currentCountryCode, currentChartRef, isPlaying } =
@@ -570,15 +597,18 @@ function ChartScreenInner({
       ) {
         return;
       }
+      // With the tail unreadable, the row before a track past the eager rows is
+      // unknown, so prev stays put, as its disabled button already says.
+      if (deeper === null && dir === -1) return;
       const rows = withPlaying(
         songsChartRows(heardIn(), charts.countries[fromCode].tracks, deeper),
         fromTrack,
       );
-      const adj = findAdjacentPlayable(rows, fromTrack, 1);
+      const adj = findAdjacentPlayable(rows, fromTrack, dir);
       if (adj) {
-        playAdjacent(adj, fromCode, SONGS_CHART, fromTrack, 1);
-        flashSkip(1);
-      } else {
+        playAdjacent(adj, fromCode, SONGS_CHART, fromTrack, dir);
+        flashSkip(dir);
+      } else if (dir === 1) {
         rollOutOfCountry(fromCode, SONGS_CHART, fromTrack);
       }
     },
@@ -599,6 +629,14 @@ function ChartScreenInner({
       if (currentTrack === null || currentCountryCode === null || currentChartRef === null) {
         return null;
       }
+      if (
+        currentChartRef === SONGS_CHART &&
+        pastEagerRows(charts.countries[currentCountryCode], currentTrack.rank) &&
+        peekTail(currentCountryCode) === null
+      ) {
+        void stepThroughTail(currentCountryCode, currentTrack, dir);
+        return 'continued';
+      }
       const playing = tracksOf(currentCountryCode, currentChartRef, currentTrack);
       if (!playing) return null;
       const adj = findAdjacentPlayable(playing, currentTrack, dir);
@@ -611,7 +649,7 @@ function ChartScreenInner({
       }
       if (dir === 1) {
         if (currentChartRef === SONGS_CHART && peekTail(currentCountryCode) === null) {
-          void stepIntoTail(currentCountryCode, currentTrack);
+          void stepThroughTail(currentCountryCode, currentTrack, 1);
           return 'continued';
         }
         if (playlistsAfter(charts.countries[currentCountryCode], currentChartRef).length > 0) {
@@ -661,7 +699,7 @@ function ChartScreenInner({
       seatIn,
       peekTail,
       playAdjacent,
-      stepIntoTail,
+      stepThroughTail,
       continueWithinCountry,
       rollOutOfCountry,
     ],
@@ -764,13 +802,13 @@ function ChartScreenInner({
       state.currentCountryCode === code &&
       state.currentChartRef === SONGS_CHART;
     if (alreadySounding) return;
+    // The screen follows too: while the listener looks at the playing chart,
+    // playback takes the mode on screen, which would undo a stamp left alone.
+    const seatMode = shuffleSeatMode(seat, modeRef.current);
+    if (seatMode !== modeRef.current) setMode(seatMode);
     audioStore
       .getState()
-      .toggle(
-        seat,
-        { countryCode: code, chartRef: SONGS_CHART, mode: DEFAULT_CHART_MODE },
-        'shuffle',
-      );
+      .toggle(seat, { countryCode: code, chartRef: SONGS_CHART, mode: seatMode }, 'shuffle');
   };
 
   // Globe signals, handled inside the store's change callback (the pattern for
