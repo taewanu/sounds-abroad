@@ -31,7 +31,7 @@ export const TAP_MAX_PX = 8; // press-to-release drift under which a gesture is 
 // Provisional until tuned on a device: the release spin speed (rad/s) above which
 // the centred country can no longer be read, so the landing is drawn rather than
 // promised.
-export const RELEASE_SPEED = 3;
+export const RELEASE_SPEED = 7;
 // Provisional until tuned on a device: a release this long (ms) after the last
 // move reads as a finger that stopped, since moves arrive every frame while it travels.
 export const RELEASE_STILL_MS = 50;

@@ -268,22 +268,26 @@ test('a slow release lands on exactly the country the drag promised, never a dra
   expect(emphasisOf(state)).toEqual({ kind: 'rest' });
 });
 
+// A move of this many px over AT_SPEED_MS spins at exactly RELEASE_SPEED under
+// sensitivity 1, since a flick spins 6 rad/s per px/ms.
+const AT_SPEED_PX = RELEASE_SPEED * 20;
+const AT_SPEED_MS = 120;
+
 test('a release at exactly the release speed still keeps the promise', () => {
-  // 50 px in 100 ms is 0.5 px/ms, which spins at RELEASE_SPEED under sensitivity 1.
-  const events = drag(1, 50, 100);
-  const dragged = run(initGestureState(DENSE), events, FAIR).state;
+  const dragged = run(initGestureState(DENSE), drag(1, AT_SPEED_PX, AT_SPEED_MS), FAIR).state;
   expect(flickToSpin(dragged.vx)).toBeCloseTo(RELEASE_SPEED);
 
-  const { state, commands } = run(dragged, [release(1, 50, 100)], FAIR);
+  const { state, commands } = run(dragged, [release(1, AT_SPEED_PX, AT_SPEED_MS)], FAIR);
 
   expect(state.mode).toBe('settle');
   expect(landings(commands)).toEqual([dragged.centredCode]);
 });
 
 test('a release just past the release speed flings with the emphasis off and no landing yet', () => {
-  const dragged = run(initGestureState(DENSE), drag(1, 51, 100), FAIR).state;
+  const px = AT_SPEED_PX + 1;
+  const dragged = run(initGestureState(DENSE), drag(1, px, AT_SPEED_MS), FAIR).state;
 
-  const { state, commands } = run(dragged, [release(1, 51, 100)], FAIR);
+  const { state, commands } = run(dragged, [release(1, px, AT_SPEED_MS)], FAIR);
 
   expect(state.mode).toBe('fling');
   expect(landings(commands)).toEqual([]);
@@ -484,11 +488,11 @@ test('a release at exactly the tap distance threshold still steps', () => {
   expect(landings(commands)).toHaveLength(1);
 });
 
-test('a release past the tap distance threshold flings instead of stepping', () => {
+test('a fast release past the tap distance threshold flings instead of stepping', () => {
   const { state, commands } = run(initGestureState(START), [
     down(1, 100, 100),
-    move(1, 100 + TAP_MAX_PX + 1, 100, 10),
-    up(1, 100 + TAP_MAX_PX + 1, 100, 10, 'left'),
+    move(1, 100 + TAP_MAX_PX + 1, 100, 1),
+    up(1, 100 + TAP_MAX_PX + 1, 100, 1, 'left'),
   ]);
 
   expect(state.mode).toBe('fling');
