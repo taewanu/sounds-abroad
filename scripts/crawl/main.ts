@@ -6,7 +6,7 @@ import { createItunesFetchers } from './itunes-fetchers';
 import { lookupTracks } from './itunes-lookup';
 import { fetchPlaylistPage } from './playlist-page';
 import { fetchPublishedCharts } from './published-charts';
-import { crawlAll, crawlCountry, type SpotifyResolution } from './run';
+import { crawlAll, crawlCountry, throwPostPublishFaults, type SpotifyResolution } from './run';
 import { createSpotifyResolver } from './spotify-resolve';
 import { createPlaylistPageThrottle, createSpotifyThrottle, createThrottle } from './throttle';
 import {
@@ -82,7 +82,7 @@ async function runAllCountries(): Promise<void> {
     throttle: createThrottle(),
   });
   const pageThrottle = createPlaylistPageThrottle();
-  await crawlAll({
+  const result = await crawlAll({
     countries: COUNTRIES,
     playlistAxis: {
       fetchPlaylists: itunes.fetchPlaylists,
@@ -110,6 +110,7 @@ async function runAllCountries(): Promise<void> {
       console.log('[crawl] revalidate skipped (local debug)');
     },
   });
+  throwPostPublishFaults(result.postPublishFaults);
 }
 
 await main();

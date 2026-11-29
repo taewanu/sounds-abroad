@@ -1,4 +1,3 @@
-import type { PlaylistGenre } from '../../src/lib/chart-schema';
 import type { ApplePlaylist } from './apple-playlists';
 
 /**
@@ -64,22 +63,4 @@ export function selectLocalPlaylists(
   return playlists
     .filter((playlist) => (spread.get(playlist.id) ?? 1) <= maxSpread)
     .slice(0, limit);
-}
-
-/**
- * Tallies a playlist's genres from its member tracks, most common first, with
- * ties broken by name so the order is stable across crawls. Tracks whose genre
- * did not resolve are left out rather than counted as an unknown bucket.
- */
-export function genreHistogram(genres: readonly (string | null)[]): PlaylistGenre[] {
-  const counts = new Map<string, number>();
-
-  for (const genre of genres) {
-    if (genre === null) continue;
-    counts.set(genre, (counts.get(genre) ?? 0) + 1);
-  }
-
-  return [...counts]
-    .map(([name, count]) => ({ name, count }))
-    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name));
 }

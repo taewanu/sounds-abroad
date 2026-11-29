@@ -8,9 +8,7 @@ function lookupError(kind: ItunesLookupErrorKind): ItunesLookupError {
 }
 
 function resolved(ids: readonly string[]): Map<string, LookupResult> {
-  return new Map(
-    ids.map((id) => [id, { id, previewUrl: `https://preview/${id}.m4a`, genre: null }]),
-  );
+  return new Map(ids.map((id) => [id, { id, previewUrl: `https://preview/${id}.m4a` }]));
 }
 
 test('withLookupRetry resolves the first success without sleeping', async () => {

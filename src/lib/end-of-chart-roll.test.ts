@@ -183,10 +183,6 @@ function makePlaylist(id: string): Playlist {
   return {
     id,
     name: `Chart ${id}`,
-    appleUrl: `https://music.apple.com/x/playlist/${id}`,
-    artworkUrl: 'https://example.com/art.jpg',
-    genres: [],
-    trackCount: 1,
   };
 }
 

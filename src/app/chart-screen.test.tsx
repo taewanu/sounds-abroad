@@ -1045,10 +1045,6 @@ function chartsWithPlaylist(): ChartFile {
           {
             id: PL_ID,
             name: 'A playlist chart',
-            appleUrl: `https://music.apple.com/br/playlist/${PL_ID}`,
-            artworkUrl: 'https://is1-ssl.mzstatic.com/p.jpg',
-            genres: [],
-            trackCount: 1,
           },
         ],
         playlistsValid: true,
@@ -1179,10 +1175,6 @@ describe('ChartScreen playlist playback', () => {
     return {
       id,
       name,
-      appleUrl: `https://music.apple.com/x/playlist/${id}`,
-      artworkUrl: 'https://is1-ssl.mzstatic.com/pl-art.jpg',
-      genres: [],
-      trackCount: TRACKS_BY_CHART[id].length,
     };
   }
 

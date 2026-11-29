@@ -13,7 +13,7 @@ const FIXTURE_PATH = resolve(
 );
 
 interface RawLookup {
-  results: { trackId: number; previewUrl: string; primaryGenreName?: string }[];
+  results: { trackId: number; previewUrl: string }[];
 }
 
 async function loadFixture(): Promise<string> {
@@ -50,7 +50,6 @@ test('resolves previewUrl from the captured kr fixture', async () => {
   expect(resolved.get(id)).toEqual({
     id,
     previewUrl: raw.previewUrl,
-    genre: raw.primaryGenreName ?? null,
   });
 });
 

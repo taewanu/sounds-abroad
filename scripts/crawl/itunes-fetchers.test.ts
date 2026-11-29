@@ -11,8 +11,8 @@ const GAP_MS = 3000;
 function previewMap(
   ids: readonly string[],
   previewUrl: string,
-): Map<string, { id: string; previewUrl: string; genre: string | null }> {
-  return new Map(ids.map((id) => [id, { id, previewUrl, genre: null }]));
+): Map<string, { id: string; previewUrl: string }> {
+  return new Map(ids.map((id) => [id, { id, previewUrl }]));
 }
 
 beforeEach(() => {

@@ -1,13 +1,7 @@
 import { expect, test, vi } from 'vitest';
 
-import type { Playlist } from '../../src/lib/chart-schema';
 import type { ApplePlaylist } from './apple-playlists';
-import {
-  bakePlaylistSpread,
-  crawlCountryPlaylists,
-  isContractBroken,
-  type PlaylistAxisDeps,
-} from './crawl-playlists';
+import { crawlCountryPlaylists, isContractBroken, type PlaylistAxisDeps } from './crawl-playlists';
 import type { LookupResult } from './itunes-lookup';
 import type { BatchLookup } from './lookup-retry';
 import { PlaylistPageError, type PlaylistTrack } from './playlist-page';
@@ -35,15 +29,11 @@ function scrapedTrack(id: string, rank: number): PlaylistTrack {
   };
 }
 
-function lookupReturning(genreById: Record<string, string | null>): BatchLookup {
+function lookupResolvingAll(): BatchLookup {
   return vi.fn<BatchLookup>(async (ids) => {
     const resolved = new Map<string, LookupResult>();
     for (const id of ids) {
-      resolved.set(id, {
-        id,
-        previewUrl: `https://preview/${id}.m4a`,
-        genre: genreById[id] ?? null,
-      });
+      resolved.set(id, { id, previewUrl: `https://preview/${id}.m4a` });
     }
     return resolved;
   });
@@ -52,7 +42,7 @@ function lookupReturning(genreById: Record<string, string | null>): BatchLookup 
 function makeDeps(overrides: Partial<PlaylistAxisDeps> = {}): PlaylistAxisDeps {
   return {
     fetchPlaylistPage: vi.fn(async () => [scrapedTrack('t1', 1), scrapedTrack('t2', 2)]),
-    lookupTracks: lookupReturning({ t1: 'K-Pop', t2: 'K-Pop' }),
+    lookupTracks: lookupResolvingAll(),
     ...overrides,
   };
 }
@@ -67,31 +57,12 @@ test('returns metadata and a track file for each scraped playlist', async () => 
   expect(result.byId.size).toBeGreaterThan(0);
 });
 
-test("carries the feed's name and artwork onto the metadata", async () => {
+test("carries only the feed's id and name onto the metadata", async () => {
   const playlist = applePlaylist('pl.a');
 
   const result = await crawlCountryPlaylists('kr', [playlist], makeDeps(), now);
 
-  expect(result.byId.get('pl.a')).toMatchObject({
-    id: playlist.id,
-    name: playlist.name,
-    appleUrl: playlist.appleUrl,
-    artworkUrl: playlist.artworkUrl,
-    trackCount: 2,
-  });
-});
-
-test('tallies the genre histogram from the resolved member tracks', async () => {
-  const deps = makeDeps({
-    lookupTracks: lookupReturning({ t1: 'K-Pop', t2: 'Rock' }),
-  });
-
-  const result = await crawlCountryPlaylists('kr', [applePlaylist('pl.a')], deps, now);
-
-  expect(result.byId.get('pl.a')?.genres).toEqual([
-    { name: 'K-Pop', count: 1 },
-    { name: 'Rock', count: 1 },
-  ]);
+  expect(result.byId.get('pl.a')).toStrictEqual({ id: playlist.id, name: playlist.name });
 });
 
 test("stamps each track file with the run's timestamp", async () => {
@@ -170,23 +141,6 @@ test('reads no attempts as intact rather than broken', () => {
   expect(isContractBroken(0, 0)).toBe(false);
 });
 
-test("bakes each playlist's storefront count onto its metadata", () => {
-  const kr: Playlist[] = [
-    {
-      id: 'pl.a',
-      name: 'a',
-      appleUrl: 'https://music.apple.com/kr/playlist/pl.a',
-      artworkUrl: 'https://art/a/600x600bb.jpg',
-      genres: [],
-      trackCount: 1,
-    },
-  ];
-
-  bakePlaylistSpread(new Map([['kr', kr]]), new Map([['pl.a', 4]]));
-
-  expect(kr[0].spread).toBe(4);
-});
-
 test('resolves the whole country in one pass, not one per playlist', async () => {
   const lookupTracks = vi.fn<BatchLookup>(async (ids) => {
     const resolved = new Map<string, LookupResult>();
@@ -194,7 +148,6 @@ test('resolves the whole country in one pass, not one per playlist', async () =>
       resolved.set(id, {
         id,
         previewUrl: `https://preview/${id}.m4a`,
-        genre: null,
       });
     }
     return resolved;
@@ -221,8 +174,7 @@ test('resolves the whole country in one pass, not one per playlist', async () =>
 test('asks about a track shared by two playlists only once', async () => {
   const shared = 't-shared';
   const lookupTracks = vi.fn<BatchLookup>(
-    async (ids) =>
-      new Map(ids.map((id) => [id, { id, previewUrl: `https://preview/${id}.m4a`, genre: null }])),
+    async (ids) => new Map(ids.map((id) => [id, { id, previewUrl: `https://preview/${id}.m4a` }])),
   );
   const deps = makeDeps({
     lookupTracks,
@@ -263,8 +215,7 @@ test('gives every playlist track a Spotify search link', async () => {
 
 test('still resolves the survivors when one page failed', async () => {
   const lookupTracks = vi.fn<BatchLookup>(
-    async (ids) =>
-      new Map(ids.map((id) => [id, { id, previewUrl: `https://preview/${id}.m4a`, genre: null }])),
+    async (ids) => new Map(ids.map((id) => [id, { id, previewUrl: `https://preview/${id}.m4a` }])),
   );
   const deps = makeDeps({
     lookupTracks,

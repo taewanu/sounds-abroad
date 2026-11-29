@@ -1,6 +1,6 @@
 import type * as Sentry from '@sentry/node';
 
-import { PlaylistContractError } from './run';
+import { PostPublishError } from './run';
 
 export const CRAWL_MONITOR_SLUG = 'charts-crawl';
 
@@ -24,8 +24,8 @@ export async function crawlWithHeartbeat(
     checkIn();
   } catch (err) {
     // The heartbeat only tracks staleness, so a failure must reach Sentry as its own event.
-    // A playlist contract break is thrown after the charts are published, so they are fresh.
-    if (err instanceof PlaylistContractError) checkIn();
+    // A fault found after the publish leaves the charts fresh.
+    if (err instanceof PostPublishError) checkIn();
     sentry.captureException(err);
     throw err;
   }

@@ -5,10 +5,9 @@ import type {
 } from '../../src/lib/chart-schema';
 import { spotifySearchUrl } from '../../src/lib/spotify-search-url';
 import type { ApplePlaylist } from './apple-playlists';
-import { batchIds, ItunesLookupError, type LookupResult, type LookupTally } from './itunes-lookup';
+import { batchIds, ItunesLookupError, type LookupTally } from './itunes-lookup';
 import type { BatchLookup } from './lookup-retry';
 import { PlaylistPageError, type PlaylistTrack } from './playlist-page';
-import { genreHistogram } from './playlist-selection';
 
 /**
  * Share of a country's page fetches that may fail before the run stops treating
@@ -54,25 +53,20 @@ export function isContractBroken(
   return pageFailures / pagesAttempted > share;
 }
 
-type ResolvedTrack = Pick<LookupResult, 'previewUrl' | 'genre'>;
-
-/** Resolves a set of track ids to their preview URL and genre. */
-async function resolveTracks(
+/** Resolves a set of track ids to their preview URLs, keyed by id. */
+async function resolvePreviewUrls(
   ids: readonly string[],
   cc: string,
   lookupTracks: BatchLookup,
   tally: LookupTally,
-): Promise<Map<string, ResolvedTrack>> {
-  const resolved = new Map<string, ResolvedTrack>();
+): Promise<Map<string, string>> {
+  const previewUrls = new Map<string, string>();
   tally.requested += ids.length;
 
   for (const batch of batchIds(ids)) {
     try {
       for (const [id, result] of await lookupTracks(batch, cc)) {
-        resolved.set(id, {
-          previewUrl: result.previewUrl,
-          genre: result.genre,
-        });
+        previewUrls.set(id, result.previewUrl);
       }
     } catch (err) {
       if (!(err instanceof ItunesLookupError)) throw err;
@@ -82,14 +76,14 @@ async function resolveTracks(
     }
   }
 
-  tally.resolved += resolved.size;
-  return resolved;
+  tally.resolved += previewUrls.size;
+  return previewUrls;
 }
 
 /**
  * Builds one country's playlist axis: scrapes the selected playlists, resolves
- * their previews and genres, and returns the metadata for the chart selector
- * alongside the per-playlist track files.
+ * their previews, and returns the metadata for the chart selector alongside
+ * the per-playlist track files.
  *
  * Selection happens before this runs, because spread needs every storefront's
  * feed and spread is what decides which pages are worth fetching (ADR-0015).
@@ -118,27 +112,20 @@ export async function crawlCountryPlaylists(
   }
 
   const ids = new Set(scraped.flatMap((s) => s.tracks.map((t) => t.id)));
-  const resolved = await resolveTracks([...ids], cc, deps.lookupTracks, lookups);
+  const previewUrls = await resolvePreviewUrls([...ids], cc, deps.lookupTracks, lookups);
 
   for (const { playlist, tracks: pageTracks } of scraped) {
     const tracks: ChartPlaylistTrack[] = pageTracks.map((track) => ({
       rank: track.rank,
       name: track.name,
       artist: track.artist,
-      previewUrl: resolved.get(track.id)?.previewUrl ?? null,
+      previewUrl: previewUrls.get(track.id) ?? null,
       artworkUrl: track.artworkUrl,
       appleUrl: track.appleUrl,
       spotifyUrl: spotifySearchUrl(track.name, track.artist),
     }));
 
-    byId.set(playlist.id, {
-      id: playlist.id,
-      name: playlist.name,
-      appleUrl: playlist.appleUrl,
-      artworkUrl: playlist.artworkUrl,
-      genres: genreHistogram(pageTracks.map((track) => resolved.get(track.id)?.genre ?? null)),
-      trackCount: tracks.length,
-    });
+    byId.set(playlist.id, { id: playlist.id, name: playlist.name });
 
     files.push({
       id: playlist.id,
@@ -154,23 +141,4 @@ export async function crawlCountryPlaylists(
     pagesAttempted: selected.length,
     lookups,
   };
-}
-
-/**
- * Back-fills each playlist's spread onto the metadata the country carries.
- *
- * Leaves an unscored playlist alone rather than clearing it: a carried entry
- * can be absent from every feed this run, and its last known count is better
- * than none.
- */
-export function bakePlaylistSpread(
-  byCountry: ReadonlyMap<string, Playlist[]>,
-  spread: ReadonlyMap<string, number>,
-): void {
-  for (const playlists of byCountry.values()) {
-    for (const playlist of playlists) {
-      const count = spread.get(playlist.id);
-      if (count !== undefined) playlist.spread = count;
-    }
-  }
 }

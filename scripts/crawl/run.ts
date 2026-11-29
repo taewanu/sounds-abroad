@@ -20,11 +20,11 @@ import { trackKey } from '../../src/lib/track-identity';
 import { ApplePlaylistsError, type ApplePlaylist } from './apple-playlists';
 import { AppleRssError, type AppleRssTrack } from './apple-rss';
 import {
-  bakePlaylistSpread,
   crawlCountryPlaylists,
   isContractBroken,
   type CountryPlaylistsResult,
 } from './crawl-playlists';
+import { DATA_CACHE_ENTRY_CAP, DATA_CACHE_TARGET_SIZE } from './data-cache-entry';
 import { batchIds, ItunesLookupError, type LookupTally } from './itunes-lookup';
 import type { BatchLookup } from './lookup-retry';
 import type { PlaylistTrack } from './playlist-page';
@@ -63,7 +63,9 @@ export interface CrawlAllDeps {
   fetchRss: (cc: string) => Promise<AppleRssTrack[]>;
   lookupTracks: BatchLookup;
   spotify?: SpotifyResolution;
-  uploadCharts: (chartFile: ChartFile) => Promise<string>;
+  // Reports the Next.js data-cache entry the published body makes, which the
+  // run checks against its headroom target once the charts are live.
+  uploadCharts: (chartFile: ChartFile) => Promise<{ url: string; entrySize: number }>;
   // Publishes one country's chart beyond the eager rows. Called before the
   // charts payload, so a failure aborts rather than advertising a chart deeper
   // than the store can serve.
@@ -99,12 +101,18 @@ export interface PlaylistAxisWiring {
 }
 
 /**
+ * A fault found once the charts are published: the run fails, but what it
+ * published is fresh.
+ */
+export class PostPublishError extends Error {}
+
+/**
  * Raised when playlist pages stop parsing across the run as a whole. Individual
  * playlists come and go, so only a run-wide failure rate means the undocumented
  * page contract broke, and ADR-0015 makes noticing that a condition of relying
  * on it at all.
  */
-export class PlaylistContractError extends Error {
+export class PlaylistContractError extends PostPublishError {
   constructor(
     public readonly pagesAttempted: number,
     public readonly pageFailures: number,
@@ -113,6 +121,21 @@ export class PlaylistContractError extends Error {
       `playlist page contract looks broken: ${pageFailures}/${pagesAttempted} pages failed to parse across the run`,
     );
     this.name = 'PlaylistContractError';
+  }
+}
+
+/**
+ * Raised when the published chart file leaves less than the target headroom
+ * under the data-cache cap. Past the cap nothing breaks: the app's read of the
+ * file stops being cached and falls through to the store, so the run fails
+ * while there is still room to shrink the file.
+ */
+export class CacheHeadroomError extends PostPublishError {
+  constructor(public readonly entrySize: number) {
+    super(
+      `chart file takes ${entrySize} of the ${DATA_CACHE_ENTRY_CAP} characters a data-cache entry may hold, past the ${DATA_CACHE_TARGET_SIZE} that keeps its headroom`,
+    );
+    this.name = 'CacheHeadroomError';
   }
 }
 
@@ -131,6 +154,18 @@ export interface CrawlAllResult {
   // Countries publishing no playlists at all this run. Distinct from a carry:
   // nothing stale is being served because there is nothing to serve.
   invalidPlaylistCodes: string[];
+  // Faults found after the charts went live, which the caller throws once it
+  // has reported the run (`throwPostPublishFaults`).
+  postPublishFaults: PostPublishError[];
+}
+
+/**
+ * Fails the run on what `crawlAll` found after publishing. Called once the run
+ * is reported, so a fault never silences the report of what was published.
+ */
+export function throwPostPublishFaults(faults: readonly PostPublishError[]): void {
+  if (faults.length === 1) throw faults[0];
+  if (faults.length > 1) throw new PostPublishError(faults.map((f) => f.message).join('; '));
 }
 
 export interface ValiditySummary {
@@ -259,7 +294,7 @@ export async function crawlCountry(deps: CrawlCountryDeps): Promise<CrawlCountry
 
 /**
  * Back-fills each track's commentary from the session-owned store. The store is
- * authoritative: a track with no entry is set to null, clearing any stale blurb
+ * authoritative: a track with no entry loses the field, clearing any stale blurb
  * a carried-forward country brought with it. Never writes the store; pure data.
  */
 export function bakeCommentary(
@@ -268,16 +303,13 @@ export function bakeCommentary(
   lang: string,
 ): void {
   for (const country of Object.values(countries)) {
-    for (const track of country.tracks) {
-      track.commentary = commentaryForTrack(store, lang, track.artist, track.name);
-    }
-    if (country.localGem) {
-      country.localGem.commentary = commentaryForTrack(
-        store,
-        lang,
-        country.localGem.artist,
-        country.localGem.name,
-      );
+    const tracks = country.localGem ? [...country.tracks, country.localGem] : country.tracks;
+    for (const track of tracks) {
+      // Absent rather than null: readers treat the two alike, and a null on
+      // every uncommented row costs the chart file's data-cache headroom.
+      const commentary = commentaryForTrack(store, lang, track.artist, track.name);
+      if (commentary) track.commentary = commentary;
+      else delete track.commentary;
     }
   }
 }
@@ -406,9 +438,7 @@ export function resolvePlaylistAxis(
       `[crawl ${cc}] playlist feed failed, carried forward last-good (${priorPlaylists.length} playlists)`,
     );
     return {
-      // Copies: bakePlaylistSpread writes through what it is handed, and these
-      // objects still belong to the previous payload the snapshot republishes.
-      playlists: priorPlaylists.map((playlist) => ({ ...playlist })),
+      playlists: priorPlaylists,
       playlistsValid: true,
       carriedIds: priorPlaylists.map((playlist) => playlist.id),
     };
@@ -428,7 +458,7 @@ export function resolvePlaylistAxis(
     }
     const stale = priorById.get(selected.id);
     if (stale) {
-      playlists.push({ ...stale });
+      playlists.push(stale);
       carriedIds.push(selected.id);
     }
   }
@@ -535,20 +565,26 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
     await deps.uploadPrevious(previous);
   }
 
-  const url = await uploadCharts(chartFile);
+  const { url, entrySize } = await uploadCharts(chartFile);
   console.log(`[crawl] uploaded → ${url}`);
   console.log(`[crawl] lookups: ${lookups.resolved}/${lookups.requested} ids resolved`);
   await triggerRevalidate();
 
-  // Strictly after publishing. A broken page contract has to fail the run
-  // loudly, but failing it before the upload would keep today's songs charts
-  // off the site to signal a fault on the secondary axis, which is the trade
-  // ADR-0015 exists to refuse.
+  // Strictly after publishing. Both faults have to fail the run loudly, but
+  // failing it before the upload would keep today's songs charts off the site
+  // to signal a fault elsewhere: on the secondary axis, the trade ADR-0015
+  // exists to refuse, or in a cache the site still works without.
+  const postPublishFaults: PostPublishError[] = [];
   if (playlistAxisRun.contractBreak) {
-    throw new PlaylistContractError(
-      playlistAxisRun.contractBreak.pagesAttempted,
-      playlistAxisRun.contractBreak.pageFailures,
+    postPublishFaults.push(
+      new PlaylistContractError(
+        playlistAxisRun.contractBreak.pagesAttempted,
+        playlistAxisRun.contractBreak.pageFailures,
+      ),
     );
+  }
+  if (entrySize > DATA_CACHE_TARGET_SIZE) {
+    postPublishFaults.push(new CacheHeadroomError(entrySize));
   }
 
   return {
@@ -558,6 +594,7 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
     carriedCodes,
     carriedPlaylistCodes,
     invalidPlaylistCodes,
+    postPublishFaults,
   };
 }
 
@@ -590,7 +627,6 @@ async function crawlPlaylistAxis(run: PlaylistAxisRun): Promise<PlaylistAxisRepo
   const spread = countPlaylistSpread(feeds);
   const carried: string[] = [];
   const invalid: string[] = [];
-  const publishedByCountry = new Map<string, Playlist[]>();
   let pagesAttempted = 0;
   let pageFailures = 0;
 
@@ -626,10 +662,7 @@ async function crawlPlaylistAxis(run: PlaylistAxisRun): Promise<PlaylistAxisRepo
     // snapshot the movement diff still reads.
     const country = { ...countriesMap[cc] };
     country.playlistsValid = outcome.playlistsValid;
-    if (outcome.playlists) {
-      country.playlists = outcome.playlists;
-      publishedByCountry.set(cc, outcome.playlists);
-    }
+    if (outcome.playlists) country.playlists = outcome.playlists;
     countriesMap[cc] = country;
 
     // Ahead of charts.json, so a failed upload aborts the run rather than
@@ -640,8 +673,6 @@ async function crawlPlaylistAxis(run: PlaylistAxisRun): Promise<PlaylistAxisRepo
       }
     }
   }
-
-  bakePlaylistSpread(publishedByCountry, spread);
 
   console.log(
     `[crawl] playlist axis: ${pagesAttempted - pageFailures}/${pagesAttempted} pages parsed, ${carried.length} countries carried, ${invalid.length} empty`,

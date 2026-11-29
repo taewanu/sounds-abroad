@@ -1,6 +1,6 @@
 # ADR-0015: Apple storefront playlists become a second chart axis
 
-**Status:** Accepted (2026-07-20). Extends [ADR-0013](0013-bake-track-spread-at-crawl-time.md)'s bake-count/derive-at-read pattern to a second axis. The payload and loading consequences are decided separately in [ADR-0016](0016-eager-songs-lazy-playlist-tracks.md). Amended 2026-10-29: the songs-axis deepening rejected below as an alternative shipped on its own, as the 100-row crawl with the rows past the eager ones read on demand (#304).
+**Status:** Accepted (2026-07-20). Extends [ADR-0013](0013-bake-track-spread-at-crawl-time.md)'s bake-count/derive-at-read pattern to a second axis. The payload and loading consequences are decided separately in [ADR-0016](0016-eager-songs-lazy-playlist-tracks.md). Amended 2026-10-29: the songs-axis deepening rejected below as an alternative shipped on its own, as the 100-row crawl with the rows past the eager ones read on demand (#304). Amended 2026-11-29: the crawl no longer bakes a playlist's spread or genre histogram.
 
 ## Context
 
@@ -67,3 +67,12 @@ So the decision to depend on it is conditional on two mechanisms shipping with i
 
 - The measurements here come from a ten-country sample at a single point in time. Exclusivity rates are inflated relative to all 63 countries, though the comparison between axes is drawn from the same sample and stands.
 - Nothing about the existing songs axis changes. This ADR adds an axis beside it.
+
+## Amendment (2026-11-29): no baked playlist spread or genre
+
+The crawl no longer bakes a playlist's spread or genre histogram onto the chart file, because the payload they rode in hit its size cap ([ADR-0016](0016-eager-songs-lazy-playlist-tracks.md)'s amendment of the same date) and nothing had read either one.
+
+- **Spread no longer ships on each playlist.** The crawl still counts it and filters on it before fetching pages. Raising the bar at read time was never built, so raising it now takes a crawl, which runs four times a day anyway.
+- **The crawl no longer derives a genre.** It stopped asking Lookup for `primaryGenreName` and dropped the `lang=en_us` pin that kept genres in one language. A probe on 2026-11-29 looked up one 25-track chart's ids in the kr, br, tr and jp storefronts with and without the pin: each storefront resolved the same tracks with the same preview URLs either way.
+
+A genre label would need both back: the Lookup field and a field in the published chart shape. The crawl rebuilds every playlist from scratch each run, so it would ship after one crawl.

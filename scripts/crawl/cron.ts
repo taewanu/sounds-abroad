@@ -14,12 +14,11 @@ import { lookupTracks } from './itunes-lookup';
 import { fetchPlaylistPage } from './playlist-page';
 import { fetchPublishedCharts } from './published-charts';
 import { triggerRevalidate } from './revalidate-trigger';
-import { crawlAll, summarizeValidity, type SpotifyResolution } from './run';
+import { crawlAll, summarizeValidity, throwPostPublishFaults, type SpotifyResolution } from './run';
 import { createSpotifyResolver } from './spotify-resolve';
 import { crawlWithHeartbeat } from './staleness-monitor';
 import { createPlaylistPageThrottle, createSpotifyThrottle, createThrottle } from './throttle';
 import {
-  DATA_CACHE_ENTRY_CAP,
   uploadCharts,
   uploadPlaylistFile,
   uploadPreviousCharts,
@@ -82,22 +81,7 @@ async function crawlAndPublish(): Promise<void> {
     fetchRss: itunes.fetchRss,
     lookupTracks: itunes.lookupTracks,
     spotify,
-    // Past the cap nothing fails and every read goes back to the store, so
-    // this warning is the only signal that leaves time to shrink the file.
-    uploadCharts: (chartFile) =>
-      uploadCharts(chartFile, (entrySize) => {
-        console.warn(
-          `[crawl] chart file takes ${entrySize} of the ${DATA_CACHE_ENTRY_CAP} characters a data-cache entry may hold.`,
-        );
-        Sentry.captureMessage('charts:near-cache-cap', {
-          level: 'warning',
-          extra: {
-            run_id: process.env.GITHUB_RUN_ID,
-            entry_size: entrySize,
-            entry_cap: DATA_CACHE_ENTRY_CAP,
-          },
-        });
-      }),
+    uploadCharts,
     uploadSongsTail,
     // Never rejects: a lost snapshot generation only lags the movement
     // diff one run, which must not abort a finished crawl. It still pages,
@@ -174,6 +158,7 @@ async function crawlAndPublish(): Promise<void> {
       },
     });
   }
+  throwPostPublishFaults(result.postPublishFaults);
 }
 
 // Short-lived process: must flush before exit so the check-in + the

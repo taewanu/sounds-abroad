@@ -12,13 +12,18 @@ import { commentaryKey, type CommentaryStore } from '../../src/lib/commentary-st
 import type { CountryEntry } from '../../src/lib/countries';
 import { countryGem, selectGem } from '../../src/lib/select-gem';
 import { AppleRssError, type AppleRssTrack } from './apple-rss';
+import { DATA_CACHE_TARGET_SIZE } from './data-cache-entry';
 import { ItunesLookupError, type LookupResult } from './itunes-lookup';
 import type { BatchLookup } from './lookup-retry';
 import {
   bakeGem,
+  CacheHeadroomError,
   crawlAll,
   crawlCountry,
+  PlaylistContractError,
+  PostPublishError,
   summarizeValidity,
+  throwPostPublishFaults,
   type CrawlAllDeps,
   type CrawlCountryDeps,
 } from './run';
@@ -58,7 +63,7 @@ function previewUrlForId(id: string): string {
 }
 
 function resolvedPreviews(ids: readonly string[]): Map<string, LookupResult> {
-  return new Map(ids.map((id) => [id, { id, previewUrl: previewUrlForId(id), genre: null }]));
+  return new Map(ids.map((id) => [id, { id, previewUrl: previewUrlForId(id) }]));
 }
 
 function makeCrawlCountryDeps(overrides: Partial<CrawlCountryDeps> = {}): CrawlCountryDeps {
@@ -287,7 +292,6 @@ function countryPreviews(ids: readonly string[], cc: string): Map<string, Lookup
       {
         id,
         previewUrl: `https://audio-ssl.itunes.apple.com/${cc}/${id}.m4a`,
-        genre: null,
       },
     ]),
   );
@@ -300,7 +304,7 @@ function makeCrawlAllDeps(input: {
   fetchPrevious?: () => Promise<ChartFile | null>;
   uploadPrevious?: (chartFile: ChartFile) => Promise<unknown>;
   fetchCommentary?: () => Promise<CommentaryStore | null>;
-  uploadCharts?: (chartFile: ChartFile) => Promise<string>;
+  uploadCharts?: CrawlAllDeps['uploadCharts'];
   uploadSongsTail?: (file: SongsTailFile) => Promise<unknown>;
 }): CrawlAllDeps {
   return {
@@ -316,12 +320,11 @@ function makeCrawlAllDeps(input: {
               {
                 id,
                 previewUrl: `https://audio-ssl.itunes.apple.com/${cc}/${id}.m4a`,
-                genre: null,
               },
             ]),
           ),
       ),
-    uploadCharts: input.uploadCharts ?? vi.fn(async () => BLOB_URL),
+    uploadCharts: input.uploadCharts ?? vi.fn(async () => ({ url: BLOB_URL, entrySize: 0 })),
     uploadSongsTail: input.uploadSongsTail ?? vi.fn(async () => {}),
     triggerRevalidate: vi.fn(async () => {}),
     fetchPrevious: input.fetchPrevious,
@@ -525,7 +528,7 @@ test('crawlAll snapshots the outgoing charts before overwriting them', async () 
   });
   const uploadCharts = vi.fn(async () => {
     events.push('publish');
-    return BLOB_URL;
+    return { url: BLOB_URL, entrySize: 0 };
   });
   const deps = makeCrawlAllDeps({
     countries: [KR],
@@ -646,7 +649,7 @@ test('crawlAll bakes spread as the count of countries whose chart contains a mat
   expect(result.chartFile.countries.kr.tracks[1].spread).toBe(1);
 });
 
-test('crawlAll bakes a matching blurb and sets null on tracks without one', async () => {
+test('crawlAll bakes a matching blurb and leaves the field off tracks without one', async () => {
   const krEntry = commentaryEntry('KR blurb.');
   const store: CommentaryStore = {
     [commentaryKey('en', 'kr artist', 'kr song')]: krEntry,
@@ -659,7 +662,7 @@ test('crawlAll bakes a matching blurb and sets null on tracks without one', asyn
   const result = await crawlAll(deps);
 
   expect(result.chartFile.countries.kr.tracks[0].commentary).toEqual(krEntry);
-  expect(result.chartFile.countries.ng.tracks[0].commentary).toBeNull();
+  expect(result.chartFile.countries.ng.tracks[0]).not.toHaveProperty('commentary');
 });
 
 test('crawlAll leaves commentary unset when no commentary source is wired', async () => {
@@ -708,7 +711,61 @@ test('crawlAll clears a stale blurb carried forward from a failed country', asyn
 
   const result = await crawlAll(deps);
 
-  expect(result.chartFile.countries.ng.tracks[0].commentary).toBeNull();
+  expect(result.chartFile.countries.ng.tracks[0]).not.toHaveProperty('commentary');
+});
+
+test('crawlAll publishes and revalidates, then reports a fault, when the chart file passes its headroom target', async () => {
+  const deps = makeCrawlAllDeps({
+    countries: [KR],
+    uploadCharts: vi.fn(async () => ({ url: BLOB_URL, entrySize: DATA_CACHE_TARGET_SIZE + 1 })),
+  });
+
+  const result = await crawlAll(deps);
+
+  expect(result.postPublishFaults).toEqual([expect.any(CacheHeadroomError)]);
+  expect(deps.uploadCharts).toHaveBeenCalledTimes(1);
+  expect(deps.triggerRevalidate).toHaveBeenCalledTimes(1);
+});
+
+test('crawlAll succeeds when the chart file sits at its headroom target', async () => {
+  const deps = makeCrawlAllDeps({
+    countries: [KR],
+    uploadCharts: vi.fn(async () => ({ url: BLOB_URL, entrySize: DATA_CACHE_TARGET_SIZE })),
+  });
+
+  const result = await crawlAll(deps);
+
+  expect(result.postPublishFaults).toEqual([]);
+});
+
+describe('throwPostPublishFaults', () => {
+  test('returns when the run found none', () => {
+    expect(() => throwPostPublishFaults([])).not.toThrow();
+  });
+
+  test('rethrows a single fault as it is', () => {
+    const fault = new CacheHeadroomError(DATA_CACHE_TARGET_SIZE + 1);
+
+    expect(() => throwPostPublishFaults([fault])).toThrow(fault);
+  });
+
+  test('throws one post-publish fault naming every fault the run found', () => {
+    const faults = [
+      new PlaylistContractError(10, 9),
+      new CacheHeadroomError(DATA_CACHE_TARGET_SIZE + 1),
+    ];
+
+    const thrown = (() => {
+      try {
+        throwPostPublishFaults(faults);
+      } catch (err) {
+        return err;
+      }
+    })();
+
+    expect(thrown).toBeInstanceOf(PostPublishError);
+    for (const fault of faults) expect((thrown as Error).message).toContain(fault.message);
+  });
 });
 
 test('crawlCountry reports how many ids it asked about against how many resolved', async () => {
