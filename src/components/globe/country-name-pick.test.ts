@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 
 import { COUNTRIES } from '@/lib/countries';
 
-import { namedCountry } from './country-name-label';
+import { namedCountry } from './country-name-pick';
 
 const CAMERA = new Vector3(0, 0, 3.5);
 const [selectedCountry, hoveredCountry] = COUNTRIES;
