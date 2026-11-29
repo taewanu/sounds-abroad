@@ -63,18 +63,17 @@ function SceneContent() {
   const readMode = useGlobeChart((s) => s.readMode);
   const shuffleSignal = useGlobeChart((s) => s.shuffleSignal);
 
-  const [hoveredCode, setHoveredCode] = useState<string | null>(null);
-  const hoveredIsoNum =
-    hoveredCode !== null && hoveredCode !== selectedCode
-      ? (ISO_BY_CODE.get(hoveredCode) ?? null)
-      : null;
-  // One country is named and filled at a time: the one a drag promises, none
-  // during a flick, and otherwise the selected one.
   const [emphasis, setEmphasis] = useState<Emphasis>({ kind: 'rest' });
   const emphasisedCode =
     emphasis.kind === 'promise' ? emphasis.code : emphasis.kind === 'rest' ? selectedCode : null;
   const emphasisedIsoNum =
     emphasisedCode !== null ? (ISO_BY_CODE.get(emphasisedCode) ?? null) : null;
+
+  const [hoveredCode, setHoveredCode] = useState<string | null>(null);
+  const hoveredIsoNum =
+    hoveredCode !== null && hoveredCode !== emphasisedCode
+      ? (ISO_BY_CODE.get(hoveredCode) ?? null)
+      : null;
 
   // The anti-repeat memory lives in the globe-chart store (the chart draws
   // from it too); the globe owns the writes. Seed it once with whatever the

@@ -61,8 +61,8 @@ export interface GestureState {
   settleAz: number;
   settleEl: number;
   settledCode: string;
-  // The country a release would land on, which the globe names while a press
-  // drags it; null until the press leaves the tap distance, and outside a drag.
+  // The country a drag promises: the one nearest the centre while the press is
+  // outside the tap distance, and null otherwise, including outside a drag.
   centredCode: string | null;
   // The step cursor, a rest direction on the row that taps walk: a step moves
   // it along the row, and any other landing restarts the row on that landing.
@@ -314,10 +314,8 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       s.lastX = event.x;
       s.lastY = event.y;
       s.lastT = event.t;
-      // A press still inside the tap distance may yet step, so it promises nothing.
-      if (s.centredCode !== null || !isTap({ x: s.downX, y: s.downY }, event, TAP_MAX_PX)) {
-        s.centredCode = centredAt(s);
-      }
+      // A press inside the tap distance steps if released there, so it promises nothing.
+      s.centredCode = isTap({ x: s.downX, y: s.downY }, event, TAP_MAX_PX) ? null : centredAt(s);
       break;
     }
 
@@ -337,8 +335,8 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       s.vAz = still ? 0 : -flickToSpin(s.vx) * cfg.sensitivity;
       s.vEl = still || cfg.horizontalLock ? 0 : flickToSpin(s.vy) * cfg.sensitivity;
       // A release slow enough to read keeps the promise, carrying its speed into
-      // the settle spring. A faster one flings, and the draw picks its landing;
-      // so does any release under read mode, whose next frame parks the fling.
+      // the settle spring. A faster one flings, and the draw picks its landing.
+      // Under read mode every release flings, so the next frame parks it unlanded.
       if (cfg.readMode || Math.hypot(s.vAz, s.vEl) > RELEASE_SPEED) {
         s.mode = 'fling';
         break;
@@ -349,8 +347,8 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
 
     case 'pointerCancel': {
       // An interrupted touch (system gesture, multi-touch) fires pointercancel,
-      // not pointerup. Land on the country the globe was showing, so it never
-      // rests on open ocean and never lands anywhere it did not show.
+      // not pointerup. Land on the country nearest the centre, which is the one a
+      // drag was promising, so it never rests on open ocean and never draws.
       if (s.activePointerId === null || !owns(s, event.id)) break;
       s.activePointerId = null;
       const promised = s.centredCode;

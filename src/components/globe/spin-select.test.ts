@@ -204,7 +204,7 @@ test('every country appears in some nearest pool over the reachable sphere', () 
   expect(unreachable).toEqual([]);
 });
 
-test('every country is the one a slow release lands on when the drag rests over it', () => {
+test('every country is the nearest one when the globe rests over it', () => {
   const EL_LIMIT = 75 * DEG; // the spin elevation clamp
 
   const unreachable = COUNTRIES.filter(

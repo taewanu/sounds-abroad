@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 
 import { COUNTRIES } from '@/lib/countries';
 
+import { flickToSpin } from './spin-feel';
 import {
   emphasisOf,
   type GestureCommand,
@@ -237,6 +238,17 @@ test('a press still inside the tap distance promises nothing, so the resting cou
   expect(emphasisOf(state)).toEqual({ kind: 'rest' });
 });
 
+test('a drag that returns inside the tap distance withdraws its promise, since its release steps', () => {
+  const returned = run(initGestureState(DENSE), [
+    down(1, 100, 100),
+    move(1, 160, 100, 10),
+    move(1, 104, 100, 20),
+  ]).state;
+
+  expect(returned.centredCode).toBeNull();
+  expect(emphasisOf(returned)).toEqual({ kind: 'rest' });
+});
+
 test('a drag promises the country nearest the centre and follows it as the globe turns', () => {
   const { state } = run(initGestureState(DENSE), drag(12), FAIR);
 
@@ -260,7 +272,7 @@ test('a release at exactly the release speed still keeps the promise', () => {
   // 50 px in 100 ms is 0.5 px/ms, which spins at RELEASE_SPEED under sensitivity 1.
   const events = drag(1, 50, 100);
   const dragged = run(initGestureState(DENSE), events, FAIR).state;
-  expect(Math.abs(dragged.vx) * 6).toBeCloseTo(RELEASE_SPEED);
+  expect(flickToSpin(dragged.vx)).toBeCloseTo(RELEASE_SPEED);
 
   const { state, commands } = run(dragged, [release(1, 50, 100)], FAIR);
 
