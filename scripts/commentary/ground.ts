@@ -2,7 +2,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 import type { Commentary } from '../../src/lib/chart-schema';
-import { CLAUDE_OUTPUT_ARGS } from '../../src/lib/claude-output';
+import { CLAUDE_ISOLATION_ARGS, CLAUDE_OUTPUT_ARGS } from '../../src/lib/claude-output';
 import {
   gradeGrounding,
   JUDGE_JSON_SCHEMA,
@@ -94,8 +94,7 @@ export function createClaudeJudge(timeoutMs = 60_000): GroundingClient {
           JUDGE_MODEL,
           '--tools',
           '',
-          '--setting-sources',
-          '',
+          ...CLAUDE_ISOLATION_ARGS,
         ],
         // The judge's stream holds no tool results, only its init event, a few
         // short messages and the verdict (about 33 KB); sized to that, not to the

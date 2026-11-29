@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 import { z } from 'zod';
 
 import { ANSWERING_MODEL, claudeStdout, HELPER_MODEL } from './__fixtures__/claude-stdout';
-import { parseClaudeOutput } from './claude-output';
+import { CLAUDE_ISOLATION_ARGS, parseClaudeOutput } from './claude-output';
 
 const Answer = z.object({ status: z.string() }).strict();
 
@@ -25,4 +25,10 @@ test('parseClaudeOutput fails closed on a stream cut off before its result event
     reason: 'claude -p printed no result event.',
     model: ANSWERING_MODEL,
   });
+});
+
+test('CLAUDE_ISOLATION_ARGS starts a call with no MCP servers and no settings files', () => {
+  expect(CLAUDE_ISOLATION_ARGS).toContain('--strict-mcp-config');
+  expect(CLAUDE_ISOLATION_ARGS).not.toContain('--mcp-config');
+  expect(CLAUDE_ISOLATION_ARGS.join(' ')).toContain('--setting-sources ');
 });

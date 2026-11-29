@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
-import { CLAUDE_OUTPUT_ARGS } from '../../src/lib/claude-output';
+import { CLAUDE_ISOLATION_ARGS, CLAUDE_OUTPUT_ARGS } from '../../src/lib/claude-output';
 import {
   draftBlurb,
   parseDraftEnvelope,
@@ -103,8 +103,7 @@ export function createClaudeDrafter(timeoutMs = 180_000): DraftClient {
           'WebSearch,WebFetch',
           '--allowedTools',
           'WebSearch,WebFetch',
-          '--setting-sources',
-          '',
+          ...CLAUDE_ISOLATION_ARGS,
         ],
         { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 },
       ));

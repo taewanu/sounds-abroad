@@ -16,6 +16,13 @@ import { z } from 'zod';
 export const CLAUDE_OUTPUT_ARGS = ['--output-format', 'stream-json', '--verbose'];
 
 /**
+ * The isolation flags every `claude -p` call passes, because each one reads
+ * untrusted web text: `--tools` does not remove the account's MCP connectors,
+ * and only `--strict-mcp-config` with no `--mcp-config` starts the call with none.
+ */
+export const CLAUDE_ISOLATION_ARGS = ['--setting-sources', '', '--strict-mcp-config'];
+
+/**
  * The answer schema as the JSON Schema `--json-schema` takes. Zod stamps a
  * draft 2020-12 `$schema` URI, which Claude Code 2.1.332 rejects ("no schema
  * with key or ref"), so it is left out and the CLI reads the default dialect.
