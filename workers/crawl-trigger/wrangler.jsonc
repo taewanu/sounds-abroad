@@ -1,7 +1,7 @@
 {
   "name": "sounds-abroad-crawl-trigger",
   "main": "index.ts",
-  // The newest date the workerd release bundled with the pinned wrangler supports.
+  // Raised by hand, never past the newest date the pinned wrangler's workerd supports.
   "compatibility_date": "2026-11-23",
   // Scheduled-only: no public URL to call it from.
   "workers_dev": false,

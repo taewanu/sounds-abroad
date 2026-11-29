@@ -1,6 +1,6 @@
 # Crawl trigger
 
-A Cloudflare Worker that starts the chart crawl at each slot in `wrangler.jsonc` by dispatching `.github/workflows/cron-crawl.yml` on `main`. It skips a slot when a crawl run already started in the last few hours, so a slot never crawls twice. [ADR-0029](../../docs/adr/0029-external-dispatch-for-the-crawl.md) records why.
+A Cloudflare Worker that starts the chart crawl at each slot in `wrangler.jsonc` by dispatching `.github/workflows/cron-crawl.yml` on `main`. It skips a slot when a crawl run was already started or queued in the last few hours, so a slot never crawls twice. [ADR-0029](../../docs/adr/0029-external-dispatch-for-the-crawl.md) records why.
 
 ## Setup
 

@@ -34,7 +34,7 @@ yarn-error.log*
 .env*
 !.env.example
 
-# wrangler dev's local state
+# wrangler's local state
 .wrangler
 
 # vercel
