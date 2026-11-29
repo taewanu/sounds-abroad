@@ -175,4 +175,6 @@ Each rule has its reason:
 
 So Haiku serves a side call the CLI makes itself, and recording every billed model would name a model that never answered. Both calls now print the stream, and the pipeline records the model of the last message that called `StructuredOutput`. The stream is larger than the single result object: about 33 KB for a judge call, most of it the init event's tool list, against the judge's 1 MB buffer. The drafter's stream also carries its search and fetch results and is unmeasured against its 8 MB buffer; a stream that overflows fails the call, which drops the draft.
 
+**Store writes.** The publish ledger adds one write, after the store itself, to every run that publishes, from `pnpm commentary:draft` and `pnpm commentary:publish` alike. A drafting run that publishes now writes four objects where the Cadence section counts three, or three when the store was empty; a run that publishes nothing writes no publish ledger.
+
 **Meter:** the `judge` model in `publishes.json` and `drops.json`. When it differs from the model the last eval measured, above, rerun the eval and record the new result here.
