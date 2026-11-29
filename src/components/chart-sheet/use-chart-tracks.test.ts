@@ -280,6 +280,22 @@ test('tapping a chart already being read does not start a second read', async ()
   expect(spy.mock.calls.length).toBe(1);
 });
 
+test('asking for the shown chart while another is read abandons that read', async () => {
+  const underTest = country('Country under test', [PL_A]);
+  const { release } = deferredFetch();
+  const { result } = renderHook(() => useChartTracks('cc', underTest));
+
+  act(() => result.current.open(PL_A));
+  act(() => result.current.open(SONGS_CHART));
+  await act(async () => {
+    release(PL_A, playlistPayload(PL_A, 'A playlist track'));
+  });
+
+  expect(result.current.ref).toBe(SONGS_CHART);
+  expect(result.current.pending).toBeNull();
+  expect(result.current.tracks).toEqual(underTest.tracks);
+});
+
 test('a read started in one country cannot land in the next', async () => {
   const underTest = country('Country under test', [PL_A]);
   const movedTo = country('Country moved to', [PL_J]);
