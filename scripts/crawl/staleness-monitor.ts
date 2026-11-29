@@ -1,3 +1,7 @@
+import type * as Sentry from '@sentry/node';
+
+import { PlaylistContractError } from './run';
+
 export const CRAWL_MONITOR_SLUG = 'charts-crawl';
 
 // A heartbeat on an interval schedule: Sentry counts the interval from the last
@@ -8,3 +12,21 @@ export const crawlMonitorConfig = {
   // crontab monitor stored a 150-minute margin.
   checkinMargin: 1,
 } as const;
+
+export async function crawlWithHeartbeat(
+  crawlAndPublish: () => Promise<void>,
+  sentry: Pick<typeof Sentry, 'captureCheckIn' | 'captureException'>,
+): Promise<void> {
+  const checkIn = () =>
+    sentry.captureCheckIn({ monitorSlug: CRAWL_MONITOR_SLUG, status: 'ok' }, crawlMonitorConfig);
+  try {
+    await crawlAndPublish();
+    checkIn();
+  } catch (err) {
+    // The heartbeat only tracks staleness, so a failure must reach Sentry as its own event.
+    // A playlist contract break is thrown after the charts are published, so they are fresh.
+    if (err instanceof PlaylistContractError) checkIn();
+    sentry.captureException(err);
+    throw err;
+  }
+}
