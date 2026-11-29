@@ -22,6 +22,7 @@
     "commentary:todo": "tsx --env-file=.env.local scripts/commentary/todo.ts",
     "commentary:draft": "tsx --env-file=.env.local scripts/commentary/draft-batch.ts",
     "commentary:publish": "tsx --env-file=.env.local scripts/commentary/publish.ts",
+    "commentary:judge-eval": "tsx scripts/commentary/judge-eval.ts",
     "prepare": "vp config --no-agent"
   },
   "dependencies": {
