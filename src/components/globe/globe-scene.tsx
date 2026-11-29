@@ -18,6 +18,7 @@ import { ChartedCountryFill, SelectedCountryFill } from './country-fill';
 import { CountryNameLabel } from './country-name-label';
 import { CountryOutlinesLayer } from './country-outlines';
 import { triggerLandingHaptic } from './landing-haptic';
+import { LensDriver } from './lens-driver';
 import type { Emphasis, SettleOrigin } from './spin-gesture';
 import { pickHoverCountry } from './spin-select';
 import { SpinSnapControls } from './spin-snap-controls';
@@ -166,6 +167,7 @@ function SceneContent() {
         onSettle={handleSettle}
         onEmphasisChange={setEmphasis}
       />
+      <LensDriver emphasis={emphasis.kind} reducedMotion={reducedMotion} />
     </>
   );
 }

@@ -4,10 +4,15 @@ import { CanvasTexture, type MeshBasicMaterial, RepeatWrapping, SRGBColorSpace }
 import type { CountryRings } from '@/lib/country-outlines';
 
 import { fillCountryRings } from './country-fill-path';
+import { patchLens } from './country-lens';
 import { TIER2_COLOR } from './country-outlines';
 
 const CANVAS_W = 2048;
 const CANVAS_H = 1024;
+// About 1.4° per triangle, fine enough that a fill bends through the lens with the
+// outlines; on a coarser sphere it bends in straight pieces and slides off its borders.
+const SPHERE_WIDTH_SEGMENTS = 256;
+const SPHERE_HEIGHT_SEGMENTS = 128;
 // Aligns the equirectangular canvas (lon=0 at canvas-x=CANVAS_W/2) with three.js
 // SphereGeometry default seam, given the project's latLonToVec3 (lon=0 → +Z axis).
 const UV_OFFSET_X = 0.25;
@@ -52,6 +57,7 @@ function RingFill({ countries, color, opacity, radius, renderOrder = 0 }: RingFi
     textureRef.current = tex;
     const mat = materialRef.current;
     if (mat) {
+      patchLens(mat);
       mat.map = tex;
       mat.needsUpdate = true;
     }
@@ -76,7 +82,7 @@ function RingFill({ countries, color, opacity, radius, renderOrder = 0 }: RingFi
 
   return (
     <mesh renderOrder={renderOrder}>
-      <sphereGeometry args={[radius, 64, 64]} />
+      <sphereGeometry args={[radius, SPHERE_WIDTH_SEGMENTS, SPHERE_HEIGHT_SEGMENTS]} />
       <meshBasicMaterial ref={materialRef} transparent opacity={opacity} depthWrite={false} />
     </mesh>
   );
