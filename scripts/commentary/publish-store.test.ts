@@ -16,6 +16,7 @@ function card(lead: string): Commentary {
 function writers(): PublishStoreDeps {
   return {
     backupLiveStore: vi.fn(async () => 'backup-url'),
+    uploadPublishLedger: vi.fn(async () => 'ledger-url'),
     uploadStore: vi.fn(async () => 'store-url'),
   };
 }
@@ -95,6 +96,33 @@ test('a failed backup leaves the live store untouched', async () => {
   await expect(
     publishStore({ added: card('new') }, { existing: card('live') }, { replace: false }, deps),
   ).rejects.toThrow('backup failed');
+
+  expect(deps.uploadStore).not.toHaveBeenCalled();
+});
+
+test('the publish ledger is written after the backup and before the store', async () => {
+  const deps = writers();
+
+  const result = await publishStore(
+    { added: card('new') },
+    { existing: card('live') },
+    { replace: false },
+    deps,
+  );
+
+  const order = (fn: unknown) => vi.mocked(fn as () => unknown).mock.invocationCallOrder[0];
+  expect(result.publishesUrl).toBe(await deps.uploadPublishLedger());
+  expect(order(deps.backupLiveStore)).toBeLessThan(order(deps.uploadPublishLedger));
+  expect(order(deps.uploadPublishLedger)).toBeLessThan(order(deps.uploadStore));
+});
+
+test('a failed publish-ledger write leaves the live store untouched', async () => {
+  const deps = writers();
+  vi.mocked(deps.uploadPublishLedger).mockRejectedValue(new Error('ledger failed'));
+
+  await expect(
+    publishStore({ added: card('new') }, { existing: card('live') }, { replace: false }, deps),
+  ).rejects.toThrow('ledger failed');
 
   expect(deps.uploadStore).not.toHaveBeenCalled();
 });

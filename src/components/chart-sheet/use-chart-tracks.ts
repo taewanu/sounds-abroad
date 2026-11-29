@@ -221,10 +221,10 @@ export function useChartTracks(
 
   const open = useCallback(
     (next: ChartRef) => {
-      // Already shown, or already being read: a second tap on a chart in flight
-      // would start a second read, since the displayed chart is still the one
-      // being left.
-      if (next === ref || next === pending) return;
+      // Already where the listener is headed. The shown chart counts only while
+      // nothing is in flight: asking for it then abandons the read, as asking for
+      // any other chart does.
+      if (next === (pending ?? ref)) return;
       const token = ++latestRequest.current;
 
       if (next === SONGS_CHART) {
