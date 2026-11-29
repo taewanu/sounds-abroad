@@ -323,10 +323,6 @@ describe('ChartSheet', () => {
         {
           id: 'pl.a',
           name: 'First playlist',
-          appleUrl: 'https://music.apple.com/kr/playlist/pl.a',
-          artworkUrl: 'https://art.test/p.jpg',
-          genres: [],
-          trackCount: 20,
         },
       ],
     };

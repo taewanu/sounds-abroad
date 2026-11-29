@@ -1,6 +1,6 @@
 # ADR-0017: Charts are peers within a country, and only within one
 
-**Status:** Accepted (2026-07-21). Governs how a country's charts relate to each other and to the country. [ADR-0015](0015-apple-storefront-playlists-as-chart-axis.md) established that a playlist is a chart; this decides what that makes the songs chart, and why a chart selection cannot cross a country boundary.
+**Status:** Accepted (2026-07-21). Governs how a country's charts relate to each other and to the country. [ADR-0015](0015-apple-storefront-playlists-as-chart-axis.md) established that a playlist is a chart; this decides what that makes the songs chart, and why a chart selection cannot cross a country boundary. Amended 2026-11-29: the unread genre histogram is no longer baked.
 
 ## Context
 
@@ -33,3 +33,7 @@ The genre histogram stays baked and goes unread. [ADR-0013](0013-bake-track-spre
 The songs chart keeps the gem hero and playlist charts have none, because gem selection ranks by per-track spread and playlist tracks carry none. Producing it means resolving every playlist track against every country during the crawl, which is a crawl cost decision rather than a presentation one.
 
 A chart that fails to open is an ordinary outcome rather than a defect, since a country whose playlist axis was carried forward can advertise a chart the latest run never wrote.
+
+## Amendment (2026-11-29): the genre histogram is gone
+
+The Consequences kept the unread histogram because it was cheap and removing it would foreclose a later rule. Neither held. It was 226,953 bytes, 14.6% of an eager file at 98.82% of its cache entry cap ([ADR-0016](0016-eager-songs-lazy-playlist-tracks.md)'s amendment of the same date). And removing it forecloses nothing: the crawl recomputes every playlist each run, so a genre rule that needs it can bring it back and see it after one crawl ([ADR-0015](0015-apple-storefront-playlists-as-chart-axis.md)'s amendment).

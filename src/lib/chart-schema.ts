@@ -62,29 +62,14 @@ const TrackSchema = z.object({
 });
 
 /**
- * One genre and how many of a playlist's tracks carry it. The crawl bakes the
- * whole distribution rather than a single label, so the labelling rule stays a
- * read-time judgement (ADR-0013, extended by ADR-0015): the top genre's share
- * ranges widely between playlists, and any rule for it will need tuning without
- * waiting on a re-crawl.
- */
-export const PlaylistGenreSchema = z.object({
-  name: z.string().min(1),
-  count: z.number().int().min(1),
-});
-
-/**
- * What a country carries about a playlist. Enough to render the chart selector
- * with no fetch; the track list travels separately (ADR-0016).
+ * What a country carries about a playlist: the id and name the chart selector
+ * shows, and nothing more, because this metadata loads eagerly with every
+ * country (ADR-0016). The track list travels separately. Parsing strips the
+ * fields an older file still carries, so that file parses too.
  */
 export const PlaylistSchema = z.object({
   id: PlaylistIdSchema,
   name: z.string().min(1),
-  appleUrl: AppleStorefrontUrlSchema,
-  artworkUrl: AppleArtworkUrlSchema,
-  genres: z.array(PlaylistGenreSchema),
-  trackCount: z.number().int().min(1),
-  spread: z.number().int().min(1).optional(),
 });
 
 const CountrySchema = z.object({
@@ -150,7 +135,6 @@ export type Commentary = z.infer<typeof CommentarySchema>;
 export type Track = z.infer<typeof TrackSchema>;
 export type Country = z.infer<typeof CountrySchema>;
 export type ChartFile = z.infer<typeof ChartFileSchema>;
-export type PlaylistGenre = z.infer<typeof PlaylistGenreSchema>;
 export type Playlist = z.infer<typeof PlaylistSchema>;
 export type PlaylistTrack = z.infer<typeof PlaylistTrackSchema>;
 export type PlaylistFile = z.infer<typeof PlaylistFileSchema>;

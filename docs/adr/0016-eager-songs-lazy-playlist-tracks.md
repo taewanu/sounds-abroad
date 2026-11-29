@@ -1,6 +1,6 @@
 # ADR-0016: Songs stay eager, playlist tracks load on demand
 
-**Status:** Accepted (2026-07-20). Governs how chart data reaches the browser, independent of where that data comes from. [ADR-0015](0015-apple-storefront-playlists-as-chart-axis.md) is what forced the question, but this decision outlives any particular source and applies to axes added later. Amended 2026-10-29 by ADR-0021: the eager set now reaches the browser as its own fetched file, not embedded in the page. Its keying of playlist files by id alone is superseded by [ADR-0027](0027-playlist-files-keyed-by-country.md) (2026-11-28): one id serves a different list per storefront, so each country stores its own.
+**Status:** Accepted (2026-07-20). Governs how chart data reaches the browser, independent of where that data comes from. [ADR-0015](0015-apple-storefront-playlists-as-chart-axis.md) is what forced the question, but this decision outlives any particular source and applies to axes added later. Amended 2026-10-29 by ADR-0021: the eager set now reaches the browser as its own fetched file, not embedded in the page. Its keying of playlist files by id alone is superseded by [ADR-0027](0027-playlist-files-keyed-by-country.md) (2026-11-28): one id serves a different list per storefront, so each country stores its own. Amended 2026-11-29: playlist metadata is now each playlist's id and name only.
 
 ## Context
 
@@ -66,3 +66,13 @@ The split stands; the writes are what changed. [#269](https://github.com/taewanu
 The Negative calls the raw size "the number to quote nowhere". It is the number ISR bills: once the eager payload was embedded in every chart page, each page stored it raw, and each crawl rewrote every page ([ADR-0021](0021-chart-file-fetched-apart-from-pages.md)). The size worth quoting is the one the meter in question counts.
 
 The 2026-07-21 amendment's present tense has gone stale. [#260](https://github.com/taewanu/sounds-abroad/issues/260) gave the playlist files a reader (`/api/playlist/[id]`), and every run uploads every playlist file it fetched plus one songs-tail file per freshly crawled country (#304). Publishing is not change-only, and those writes against the store's write quota are not priced here.
+
+## Amendment (2026-11-29): playlist metadata is id and name only
+
+The chart selector reads a playlist's id and name, and nothing reads the rest, so `charts.json` now carries only those two. Artwork, the Apple URL, the genre histogram, the track count and the spread are gone from the published shape, with the owner's sign-off on 2026-11-29.
+
+The eager file had reached the Next.js data cache's 2 MiB entry cap. On 2026-11-29 02:58 UTC the live file was 1,553,479 bytes, a 2,072,332-character entry (98.82% of the cap). The five fields were 544,796 of those bytes (35%). Rebuilt from that file in the new shape, and with uncommented rows leaving `commentary` off, it is 979,487 bytes: a 1,307,008-character entry, 62.32% of the cap, and 222 KB gzipped instead of 330 KB. The change adds no request, read or write.
+
+The per-country track files do not take the fields either, because no screen reads them: a playlist chart shows no cover or genre, and its track count is the file's own length.
+
+The rule this ADR draws still holds, and this sharpens it: eager carries what an instant screen reads, not what a later one might. Parsing strips the dropped fields, so a file written before the change still parses. The crawl's data-cache headroom check (`DATA_CACHE_TARGET_SIZE`) is the meter that shows when eager growth has eaten the room again.

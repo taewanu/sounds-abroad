@@ -336,6 +336,36 @@ test('ChartFileSchema rejects an empty countries record', () => {
   expect(() => ChartFileSchema.parse(empty)).toThrow();
 });
 
+test('ChartFileSchema parses a file whose playlists carry the fields since dropped, and strips them', () => {
+  const playlistBefore = {
+    id: 'pl.48229b41bbfc47d7af39dae8e8b5276e',
+    name: 'K-Pop Hits',
+    appleUrl: 'https://music.apple.com/kr/playlist/k-pop-hits/pl.48229b41bbfc47d7af39dae8e8b5276e',
+    artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/1/600x600bb.jpg',
+    genres: [{ name: 'K-Pop', count: 3 }],
+    trackCount: 3,
+    spread: 1,
+  };
+  const writtenBefore = {
+    lastUpdated: '2026-11-28T22:28:00.000Z',
+    countries: {
+      kr: {
+        name: 'South Korea',
+        valid: true,
+        tracks: [],
+        playlists: [playlistBefore],
+        playlistsValid: true,
+      },
+    },
+  };
+
+  const parsed = ChartFileSchema.parse(writtenBefore);
+
+  expect(parsed.countries.kr.playlists).toStrictEqual([
+    { id: playlistBefore.id, name: playlistBefore.name },
+  ]);
+});
+
 test('PlaylistFileSchema parses a blob written before spotifyUrl existed', () => {
   // The crawl publishes ~600 playlist blobs and rewrites one only when that
   // playlist crawls successfully, so entries written before an additive field

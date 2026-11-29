@@ -46,10 +46,6 @@ function playlistMeta(id: string): Playlist {
   return {
     id,
     name: `${id} name`,
-    appleUrl: `https://music.apple.com/kr/playlist/${id}`,
-    artworkUrl: `https://art/${id}/600x600bb.jpg`,
-    genres: [],
-    trackCount: 2,
   };
 }
 
@@ -213,7 +209,6 @@ function makeDeps(input: {
       resolved.set(id, {
         id,
         previewUrl: `https://preview/${cc}/${id}.m4a`,
-        genre: 'K-Pop',
       });
     }
     return resolved;
@@ -280,16 +275,6 @@ test('drops a playlist every storefront carries', async () => {
   const result = await crawlAll(deps);
 
   expect(result.chartFile.countries.kr.playlists?.map((p) => p.id)).toEqual(['pl.kr']);
-});
-
-test("bakes each published playlist's storefront count", async () => {
-  const { deps } = makeDeps({
-    feedsByCc: { kr: [applePlaylist('pl.kr')], ng: [applePlaylist('pl.ng')] },
-  });
-
-  const result = await crawlAll(deps);
-
-  expect(result.chartFile.countries.kr.playlists?.[0].spread).toBe(1);
 });
 
 test('reports the countries whose playlist axis was carried', async () => {
@@ -374,90 +359,6 @@ test('reports a country left with no playlists as degraded, not healthy', async 
 
   expect(result.invalidPlaylistCodes).toEqual(['kr']);
   expect(result.carriedPlaylistCodes).toEqual([]);
-});
-
-test('leaves the previous payload untouched when carrying a playlist', async () => {
-  // The carried playlist is also live in another storefront, so this run scores
-  // it and bakes a value. Sharing the object would write that score back into
-  // the payload uploadPrevious republishes.
-  const shared = 'pl.shared';
-  const stale = { ...playlistMeta(shared), spread: 9 };
-  const previous: ChartFile = {
-    lastUpdated: '2026-07-19T00:00:00.000Z',
-    countries: {
-      kr: {
-        name: KR.name,
-        valid: true,
-        tracks: [],
-        playlists: [stale],
-        playlistsValid: true,
-      },
-    },
-  };
-  const { deps } = makeDeps({
-    feedsByCc: { ng: [applePlaylist(shared)] },
-    fetchPrevious: vi.fn(async () => previous),
-  });
-
-  await crawlAll(deps);
-
-  expect(previous.countries.kr.playlists?.[0].spread).toBe(9);
-});
-
-test('leaves the previous payload untouched when carrying one failed page', async () => {
-  const local = 'pl.kronly';
-  const stale = { ...playlistMeta(local), spread: 9 };
-  const previous: ChartFile = {
-    lastUpdated: '2026-07-19T00:00:00.000Z',
-    countries: {
-      kr: {
-        name: KR.name,
-        valid: true,
-        tracks: [],
-        playlists: [stale],
-        playlistsValid: true,
-      },
-    },
-  };
-  const { deps } = makeDeps({
-    // kr's feed is fine and lists the playlist; only its page fails, so this
-    // takes the per-playlist carry rather than the whole-country one. This run
-    // scores the playlist at 1, so sharing the object would overwrite the 9.
-    feedsByCc: { kr: [applePlaylist(local)], ng: [applePlaylist('pl.ng')] },
-    fetchPlaylistPage: vi.fn(async (playlistId: string) => {
-      if (playlistId === local) throw new PlaylistPageError(playlistId, 'http', '503');
-      return scrapedTracks();
-    }),
-    fetchPrevious: vi.fn(async () => previous),
-  });
-
-  await crawlAll(deps);
-
-  expect(previous.countries.kr.playlists?.[0].spread).toBe(9);
-});
-
-test("keeps a carried playlist's last known spread when this run cannot score it", async () => {
-  const stale = { ...playlistMeta('pl.stale'), spread: 4 };
-  const previous: ChartFile = {
-    lastUpdated: '2026-07-19T00:00:00.000Z',
-    countries: {
-      kr: {
-        name: KR.name,
-        valid: true,
-        tracks: [],
-        playlists: [stale],
-        playlistsValid: true,
-      },
-    },
-  };
-  const { deps } = makeDeps({
-    feedsByCc: { ng: [applePlaylist('pl.ng')] },
-    fetchPrevious: vi.fn(async () => previous),
-  });
-
-  const result = await crawlAll(deps);
-
-  expect(result.chartFile.countries.kr.playlists?.[0].spread).toBe(4);
 });
 
 test('reports a fault when playlist pages stop parsing across the run', async () => {
@@ -598,9 +499,7 @@ test('counts a silently truncated batch as a shortfall', async () => {
   deps.lookupTracks = vi.fn<BatchLookup>(
     async (ids, cc) =>
       new Map(
-        ids
-          .slice(0, -1)
-          .map((id) => [id, { id, previewUrl: `https://preview/${cc}/${id}.m4a`, genre: null }]),
+        ids.slice(0, -1).map((id) => [id, { id, previewUrl: `https://preview/${cc}/${id}.m4a` }]),
       ),
   );
 

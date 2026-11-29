@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 
 import type { ApplePlaylist } from './apple-playlists';
-import { countPlaylistSpread, genreHistogram, selectLocalPlaylists } from './playlist-selection';
+import { countPlaylistSpread, selectLocalPlaylists } from './playlist-selection';
 
 function playlist(id: string, name = id): ApplePlaylist {
   return {
@@ -108,29 +108,4 @@ test('never drops everything when the storefront count is tiny', () => {
   const selected = selectLocalPlaylists([playlist('a')], new Map([['a', 1]]), 1);
 
   expect(selected).toHaveLength(1);
-});
-
-test('tallies genres most common first', () => {
-  const histogram = genreHistogram(['Pop', 'Pagode', 'Pagode', 'Pagode', 'Pop']);
-
-  expect(histogram).toEqual([
-    { name: 'Pagode', count: 3 },
-    { name: 'Pop', count: 2 },
-  ]);
-});
-
-test('breaks genre ties by name so the order holds across crawls', () => {
-  const histogram = genreHistogram(['Rock', 'Jazz']);
-
-  expect(histogram.map((g) => g.name)).toEqual(['Jazz', 'Rock']);
-});
-
-test('leaves unresolved genres out rather than bucketing them', () => {
-  const histogram = genreHistogram(['Pop', null, null]);
-
-  expect(histogram).toEqual([{ name: 'Pop', count: 1 }]);
-});
-
-test('returns nothing when no genre resolved', () => {
-  expect(genreHistogram([null, null])).toEqual([]);
 });

@@ -43,6 +43,37 @@ test('returns the parsed payload on a valid response', async () => {
   expect(result).toEqual(chartFile);
 });
 
+test('strips playlist fields the chart shape no longer carries, so a carried playlist publishes without them', async () => {
+  const chartFile = validChartFile();
+  const playlist = { id: 'pl.48229b41bbfc47d7af39dae8e8b5276e', name: 'playlist' };
+  const writtenBefore = {
+    ...chartFile,
+    countries: {
+      kr: {
+        ...chartFile.countries.kr,
+        playlists: [
+          {
+            ...playlist,
+            appleUrl: `https://music.apple.com/kr/playlist/x/${playlist.id}`,
+            artworkUrl: 'https://is1-ssl.mzstatic.com/image/thumb/1/600x600bb.jpg',
+            genres: [{ name: 'K-Pop', count: 1 }],
+            trackCount: 1,
+            spread: 1,
+          },
+        ],
+        playlistsValid: true,
+      },
+    },
+  };
+
+  const result = await fetchPublishedCharts(
+    URL,
+    fakeFetch({ body: JSON.stringify(writtenBefore) }),
+  );
+
+  expect(result?.countries.kr.playlists).toStrictEqual([playlist]);
+});
+
 test('returns null on a non-OK response', async () => {
   const result = await fetchPublishedCharts(
     URL,

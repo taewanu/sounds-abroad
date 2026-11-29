@@ -63,7 +63,7 @@ function previewUrlForId(id: string): string {
 }
 
 function resolvedPreviews(ids: readonly string[]): Map<string, LookupResult> {
-  return new Map(ids.map((id) => [id, { id, previewUrl: previewUrlForId(id), genre: null }]));
+  return new Map(ids.map((id) => [id, { id, previewUrl: previewUrlForId(id) }]));
 }
 
 function makeCrawlCountryDeps(overrides: Partial<CrawlCountryDeps> = {}): CrawlCountryDeps {
@@ -292,7 +292,6 @@ function countryPreviews(ids: readonly string[], cc: string): Map<string, Lookup
       {
         id,
         previewUrl: `https://audio-ssl.itunes.apple.com/${cc}/${id}.m4a`,
-        genre: null,
       },
     ]),
   );
@@ -321,7 +320,6 @@ function makeCrawlAllDeps(input: {
               {
                 id,
                 previewUrl: `https://audio-ssl.itunes.apple.com/${cc}/${id}.m4a`,
-                genre: null,
               },
             ]),
           ),

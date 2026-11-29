@@ -20,7 +20,6 @@ import { trackKey } from '../../src/lib/track-identity';
 import { ApplePlaylistsError, type ApplePlaylist } from './apple-playlists';
 import { AppleRssError, type AppleRssTrack } from './apple-rss';
 import {
-  bakePlaylistSpread,
   crawlCountryPlaylists,
   isContractBroken,
   type CountryPlaylistsResult,
@@ -439,9 +438,7 @@ export function resolvePlaylistAxis(
       `[crawl ${cc}] playlist feed failed, carried forward last-good (${priorPlaylists.length} playlists)`,
     );
     return {
-      // Copies: bakePlaylistSpread writes through what it is handed, and these
-      // objects still belong to the previous payload the snapshot republishes.
-      playlists: priorPlaylists.map((playlist) => ({ ...playlist })),
+      playlists: priorPlaylists,
       playlistsValid: true,
       carriedIds: priorPlaylists.map((playlist) => playlist.id),
     };
@@ -461,7 +458,7 @@ export function resolvePlaylistAxis(
     }
     const stale = priorById.get(selected.id);
     if (stale) {
-      playlists.push({ ...stale });
+      playlists.push(stale);
       carriedIds.push(selected.id);
     }
   }
@@ -630,7 +627,6 @@ async function crawlPlaylistAxis(run: PlaylistAxisRun): Promise<PlaylistAxisRepo
   const spread = countPlaylistSpread(feeds);
   const carried: string[] = [];
   const invalid: string[] = [];
-  const publishedByCountry = new Map<string, Playlist[]>();
   let pagesAttempted = 0;
   let pageFailures = 0;
 
@@ -666,10 +662,7 @@ async function crawlPlaylistAxis(run: PlaylistAxisRun): Promise<PlaylistAxisRepo
     // snapshot the movement diff still reads.
     const country = { ...countriesMap[cc] };
     country.playlistsValid = outcome.playlistsValid;
-    if (outcome.playlists) {
-      country.playlists = outcome.playlists;
-      publishedByCountry.set(cc, outcome.playlists);
-    }
+    if (outcome.playlists) country.playlists = outcome.playlists;
     countriesMap[cc] = country;
 
     // Ahead of charts.json, so a failed upload aborts the run rather than
@@ -680,8 +673,6 @@ async function crawlPlaylistAxis(run: PlaylistAxisRun): Promise<PlaylistAxisRepo
       }
     }
   }
-
-  bakePlaylistSpread(publishedByCountry, spread);
 
   console.log(
     `[crawl] playlist axis: ${pagesAttempted - pageFailures}/${pagesAttempted} pages parsed, ${carried.length} countries carried, ${invalid.length} empty`,

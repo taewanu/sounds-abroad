@@ -1,6 +1,6 @@
 # ADR-0027: Each country stores its own version of a playlist
 
-**Status:** Accepted (2026-11-28). Supersedes [ADR-0016](0016-eager-songs-lazy-playlist-tracks.md)'s keying of playlist files by id alone, and with it the consequence that a shared playlist is stored and cached once. ADR-0016's seam (songs and playlist metadata eager, track lists on demand) is unchanged.
+**Status:** Accepted (2026-11-28). Supersedes [ADR-0016](0016-eager-songs-lazy-playlist-tracks.md)'s keying of playlist files by id alone, and with it the consequence that a shared playlist is stored and cached once. ADR-0016's seam (songs and playlist metadata eager, track lists on demand) is unchanged. Amended 2026-11-29: the crawl no longer derives a genre.
 
 ## Context
 
@@ -43,3 +43,7 @@ The crawl already fetched and uploaded every playlist once per country carrying 
 
 - [#431](https://github.com/taewanu/sounds-abroad/issues/431)'s goal of fetching each playlist once per run is dropped: the repeats are not identical, so they are not waste. The run's length and write count are unchanged.
 - A failed playlist upload still aborts the run before `charts.json` is published.
+
+## Amendment (2026-11-29): the playable set alone decides per-country lookups
+
+The crawl no longer derives a playlist's genre ([ADR-0015](0015-apple-storefront-playlists-as-chart-axis.md)'s amendment), so the genre half of the reason for per-country lookups is gone. The other half carries the decision: storefronts differ in which tracks resolve, so one country's lookup would change another's playable set.

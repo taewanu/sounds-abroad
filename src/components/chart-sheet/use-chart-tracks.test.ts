@@ -34,10 +34,6 @@ function country(name: string, playlistIds: string[]): Country {
     playlists: playlistIds.map((id) => ({
       id,
       name: id,
-      appleUrl: `https://music.apple.com/underTest/playlist/${id}`,
-      artworkUrl: 'https://is1-ssl.mzstatic.com/p.jpg',
-      genres: [],
-      trackCount: 1,
     })),
     playlistsValid: true,
   };

@@ -11,10 +11,6 @@ function playlist(id: string, name: string): Playlist {
   return {
     id,
     name,
-    appleUrl: `https://music.apple.com/br/playlist/${id}`,
-    artworkUrl: 'https://art.test/p.jpg',
-    genres: [],
-    trackCount: 20,
   };
 }
 

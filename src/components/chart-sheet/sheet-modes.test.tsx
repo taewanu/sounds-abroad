@@ -69,10 +69,6 @@ const COUNTRY: Country = {
     {
       id: PLAYLIST_ID,
       name: 'Everywhere',
-      appleUrl: 'https://music.apple.com/xx/playlist/1',
-      artworkUrl: 'https://art.test/playlist.jpg',
-      genres: [{ name: 'Pop', count: 4 }],
-      trackCount: 2,
     },
   ],
   playlistsValid: true,
