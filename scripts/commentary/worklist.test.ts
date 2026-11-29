@@ -1,6 +1,11 @@
 import { expect, test } from 'vitest';
 
-import type { ChartFile, Country, Track } from '../../src/lib/chart-schema';
+import {
+  EAGER_TRACK_COUNT,
+  type ChartFile,
+  type Country,
+  type Track,
+} from '../../src/lib/chart-schema';
 import { commentaryKey, type CommentaryStore } from '../../src/lib/commentary-store';
 import { NO_STATED_CAUSE_WAIT_MS, type DropsStore } from './drops';
 import { chartConfidence, computeWorklist } from './worklist';
@@ -351,6 +356,21 @@ test("queues a country's stable gem for commentary even with no rank movement", 
   expect(items.map((i) => i.name)).toEqual(['Local Hit']);
   expect(items[0].reason).toBe('local-gem');
   expect(items[0].isGem).toBe(true);
+});
+
+test('queues a gem from past the eager rows as a gem, never as a new entry', () => {
+  const eager = [track(1, 'Artist A', 'Global A', 40), track(2, 'Artist B', 'Global B', 38)];
+  const deepGem = track(EAGER_TRACK_COUNT + 5, 'Artist C', 'Deep Local', 1);
+  const previous = chart({ kr: country('South Korea', eager) });
+  const current = chart({ kr: { ...country('South Korea', eager), localGem: deepGem } });
+
+  const items = computeWorklist({ current, previous, commentary: {} });
+
+  // The snapshot ranks only the eager rows, so its absence there says nothing
+  // about whether the track moved.
+  expect(items.map((i) => [i.name, i.reason, i.bestRank])).toEqual([
+    ['Deep Local', 'local-gem', deepGem.rank],
+  ]);
 });
 
 function stableChartsWithGem(gem: Track): { current: ChartFile; previous: ChartFile } {
