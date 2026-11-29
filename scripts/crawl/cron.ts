@@ -14,7 +14,7 @@ import { lookupTracks } from './itunes-lookup';
 import { fetchPlaylistPage } from './playlist-page';
 import { fetchPublishedCharts } from './published-charts';
 import { triggerRevalidate } from './revalidate-trigger';
-import { crawlAll, summarizeValidity, type SpotifyResolution } from './run';
+import { crawlAll, summarizeValidity, throwPostPublishFaults, type SpotifyResolution } from './run';
 import { createSpotifyResolver } from './spotify-resolve';
 import { crawlWithHeartbeat } from './staleness-monitor';
 import { createPlaylistPageThrottle, createSpotifyThrottle, createThrottle } from './throttle';
@@ -158,6 +158,7 @@ async function crawlAndPublish(): Promise<void> {
       },
     });
   }
+  throwPostPublishFaults(result.postPublishFaults);
 }
 
 // Short-lived process: must flush before exit so the check-in + the

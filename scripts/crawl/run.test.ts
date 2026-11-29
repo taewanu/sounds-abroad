@@ -20,7 +20,10 @@ import {
   CacheHeadroomError,
   crawlAll,
   crawlCountry,
+  PlaylistContractError,
+  PostPublishError,
   summarizeValidity,
+  throwPostPublishFaults,
   type CrawlAllDeps,
   type CrawlCountryDeps,
 } from './run';
@@ -713,14 +716,15 @@ test('crawlAll clears a stale blurb carried forward from a failed country', asyn
   expect(result.chartFile.countries.ng.tracks[0]).not.toHaveProperty('commentary');
 });
 
-test('crawlAll publishes and revalidates, then fails, when the chart file passes its headroom target', async () => {
+test('crawlAll publishes and revalidates, then reports a fault, when the chart file passes its headroom target', async () => {
   const deps = makeCrawlAllDeps({
     countries: [KR],
     uploadCharts: vi.fn(async () => ({ url: BLOB_URL, entrySize: DATA_CACHE_TARGET_SIZE + 1 })),
   });
 
-  await expect(crawlAll(deps)).rejects.toThrow(CacheHeadroomError);
+  const result = await crawlAll(deps);
 
+  expect(result.postPublishFaults).toEqual([expect.any(CacheHeadroomError)]);
   expect(deps.uploadCharts).toHaveBeenCalledTimes(1);
   expect(deps.triggerRevalidate).toHaveBeenCalledTimes(1);
 });
@@ -733,7 +737,37 @@ test('crawlAll succeeds when the chart file sits at its headroom target', async 
 
   const result = await crawlAll(deps);
 
-  expect(result.url).toBe(BLOB_URL);
+  expect(result.postPublishFaults).toEqual([]);
+});
+
+describe('throwPostPublishFaults', () => {
+  test('returns when the run found none', () => {
+    expect(() => throwPostPublishFaults([])).not.toThrow();
+  });
+
+  test('rethrows a single fault as it is', () => {
+    const fault = new CacheHeadroomError(DATA_CACHE_TARGET_SIZE + 1);
+
+    expect(() => throwPostPublishFaults([fault])).toThrow(fault);
+  });
+
+  test('throws one post-publish fault naming every fault the run found', () => {
+    const faults = [
+      new PlaylistContractError(10, 9),
+      new CacheHeadroomError(DATA_CACHE_TARGET_SIZE + 1),
+    ];
+
+    const thrown = (() => {
+      try {
+        throwPostPublishFaults(faults);
+      } catch (err) {
+        return err;
+      }
+    })();
+
+    expect(thrown).toBeInstanceOf(PostPublishError);
+    for (const fault of faults) expect((thrown as Error).message).toContain(fault.message);
+  });
 });
 
 test('crawlCountry reports how many ids it asked about against how many resolved', async () => {

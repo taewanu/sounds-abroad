@@ -359,8 +359,9 @@ test('publishes the songs charts before failing on a broken contract', async () 
     }),
   });
 
-  await expect(crawlAll(deps)).rejects.toBeInstanceOf(PlaylistContractError);
+  const result = await crawlAll(deps);
 
+  expect(result.postPublishFaults).toEqual([expect.any(PlaylistContractError)]);
   // The songs axis is the primary one; a fault on the secondary axis must not
   // keep today's charts off the site.
   expect(deps.uploadCharts).toHaveBeenCalledTimes(1);
@@ -459,7 +460,7 @@ test("keeps a carried playlist's last known spread when this run cannot score it
   expect(result.chartFile.countries.kr.playlists?.[0].spread).toBe(4);
 });
 
-test('throws when playlist pages stop parsing across the run', async () => {
+test('reports a fault when playlist pages stop parsing across the run', async () => {
   const { deps } = makeDeps({
     feedsByCc: { kr: [applePlaylist('pl.kr')], ng: [applePlaylist('pl.ng')] },
     fetchPlaylistPage: vi.fn(async (playlistId: string) => {
@@ -467,7 +468,9 @@ test('throws when playlist pages stop parsing across the run', async () => {
     }),
   });
 
-  await expect(crawlAll(deps)).rejects.toBeInstanceOf(PlaylistContractError);
+  const result = await crawlAll(deps);
+
+  expect(result.postPublishFaults).toEqual([expect.any(PlaylistContractError)]);
 });
 
 test('publishes nothing on the playlist axis when it is not wired', async () => {

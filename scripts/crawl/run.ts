@@ -102,17 +102,17 @@ export interface PlaylistAxisWiring {
 }
 
 /**
- * Raised when playlist pages stop parsing across the run as a whole. Individual
- * playlists come and go, so only a run-wide failure rate means the undocumented
- * page contract broke, and ADR-0015 makes noticing that a condition of relying
- * on it at all.
- */
-/**
  * A fault found once the charts are published: the run fails, but what it
  * published is fresh.
  */
 export class PostPublishError extends Error {}
 
+/**
+ * Raised when playlist pages stop parsing across the run as a whole. Individual
+ * playlists come and go, so only a run-wide failure rate means the undocumented
+ * page contract broke, and ADR-0015 makes noticing that a condition of relying
+ * on it at all.
+ */
 export class PlaylistContractError extends PostPublishError {
   constructor(
     public readonly pagesAttempted: number,
@@ -128,8 +128,8 @@ export class PlaylistContractError extends PostPublishError {
 /**
  * Raised when the published chart file leaves less than the target headroom
  * under the data-cache cap. Past the cap nothing breaks: the app's read of the
- * file stops being cached and falls through to the store, so the run fails to
- * get the file shrunk while there is still room.
+ * file stops being cached and falls through to the store, so the run fails
+ * while there is still room to shrink the file.
  */
 export class CacheHeadroomError extends PostPublishError {
   constructor(public readonly entrySize: number) {
@@ -155,6 +155,18 @@ export interface CrawlAllResult {
   // Countries publishing no playlists at all this run. Distinct from a carry:
   // nothing stale is being served because there is nothing to serve.
   invalidPlaylistCodes: string[];
+  // Faults found after the charts went live, which the caller throws once it
+  // has reported the run (`throwPostPublishFaults`).
+  postPublishFaults: PostPublishError[];
+}
+
+/**
+ * Fails the run on what `crawlAll` found after publishing. Called once the run
+ * is reported, so a fault never silences the report of what was published.
+ */
+export function throwPostPublishFaults(faults: readonly PostPublishError[]): void {
+  if (faults.length === 1) throw faults[0];
+  if (faults.length > 1) throw new PostPublishError(faults.map((f) => f.message).join('; '));
 }
 
 export interface ValiditySummary {
@@ -565,14 +577,17 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
   // failing it before the upload would keep today's songs charts off the site
   // to signal a fault elsewhere: on the secondary axis, the trade ADR-0015
   // exists to refuse, or in a cache the site still works without.
+  const postPublishFaults: PostPublishError[] = [];
   if (playlistAxisRun.contractBreak) {
-    throw new PlaylistContractError(
-      playlistAxisRun.contractBreak.pagesAttempted,
-      playlistAxisRun.contractBreak.pageFailures,
+    postPublishFaults.push(
+      new PlaylistContractError(
+        playlistAxisRun.contractBreak.pagesAttempted,
+        playlistAxisRun.contractBreak.pageFailures,
+      ),
     );
   }
   if (entrySize > DATA_CACHE_TARGET_SIZE) {
-    throw new CacheHeadroomError(entrySize);
+    postPublishFaults.push(new CacheHeadroomError(entrySize));
   }
 
   return {
@@ -582,6 +597,7 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
     carriedCodes,
     carriedPlaylistCodes,
     invalidPlaylistCodes,
+    postPublishFaults,
   };
 }
 
