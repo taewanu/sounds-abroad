@@ -9,9 +9,9 @@ const isDev = process.env.NODE_ENV === 'development';
 /**
  * The policy is the backstop for the sinks closed at ingestion: an address that
  * slips past every schema still cannot load or connect to an origin this site
- * does not use. Served report-only until its reports from real traffic are
- * reviewed; enforcement is the follow-up, not this header. Static (no nonce) on
- * purpose: a nonce forces per-request rendering, which ADR-0018 rules out, so
+ * does not use. Enforced; when the error processor's DSN is set, violations are
+ * reported to it, so a blocked legitimate load shows up there. Static (no nonce)
+ * on purpose: a nonce forces per-request rendering, which ADR-0018 rules out, so
  * inline script/style stay allowed, which is the framework's documented shape
  * for statically rendered pages.
  */
@@ -20,8 +20,9 @@ const contentSecurityPolicy = [
   `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ''}`,
   "style-src 'self' 'unsafe-inline'",
   // Media hosts come from the ingestion schemas, so the allowance and the
-  // validation are one list.
-  `img-src 'self' https://*.${APPLE_ARTWORK_DOMAIN}`,
+  // validation are one list. A CSP wildcard skips the apex, which the artwork
+  // schema accepts, so the apex is named too.
+  `img-src 'self' https://${APPLE_ARTWORK_DOMAIN} https://*.${APPLE_ARTWORK_DOMAIN}`,
   `media-src https://${APPLE_PREVIEW_HOST}`,
   "font-src 'self'",
   // Error reporting rides the same-origin /monitoring tunnel; analytics is the
@@ -59,7 +60,7 @@ function cspHeaders() {
   const value = endpoint
     ? `${contentSecurityPolicy}; report-uri ${endpoint}; report-to csp-endpoint`
     : contentSecurityPolicy;
-  const headers = [{ key: 'Content-Security-Policy-Report-Only', value }];
+  const headers = [{ key: 'Content-Security-Policy', value }];
   if (endpoint) {
     headers.push({
       key: 'Reporting-Endpoints',
