@@ -19,14 +19,15 @@ import { cameraForViewport } from './camera-fit';
 import { ChartedCountryFill, SelectedCountryFill } from './country-fill';
 import { CountryNameLabel } from './country-name-label';
 import { CountryOutlinesLayer } from './country-outlines';
-import { triggerLandingHaptic } from './landing-haptic';
-import type { SettleOrigin } from './spin-gesture';
 import {
   type HoverPointer,
   type HoverPointerEvent,
+  NO_HOVER_POINTER,
   nextHoverPointer,
-  pickHoverCountry,
-} from './spin-select';
+} from './hover-pointer';
+import { triggerLandingHaptic } from './landing-haptic';
+import type { SettleOrigin } from './spin-gesture';
+import { pickHoverCountry } from './spin-select';
 import { SpinSnapControls } from './spin-snap-controls';
 import { StarBackdrop } from './star-backdrop';
 
@@ -206,38 +207,41 @@ function PointerHover({
   onHoverChange: (hover: Hover) => void;
 }) {
   const gl = useThree((s) => s.gl);
-  const pointer = useRef<HoverPointer>({ cursor: null, pressedAt: null });
+  const pointer = useRef<HoverPointer>(NO_HOVER_POINTER);
   const reported = useRef(NO_HOVER);
 
   useEffect(() => {
     const el = gl.domElement;
-    const canvasPoint = (e: PointerEvent) => {
-      const rect = el.getBoundingClientRect();
-      return { x: e.clientX - rect.left, y: e.clientY - rect.top };
-    };
-    const step = (event: HoverPointerEvent) => {
+    const feed = (event: HoverPointerEvent) => {
       pointer.current = nextHoverPointer(pointer.current, event);
     };
-    const onMove = (e: PointerEvent) =>
-      step({ type: 'move', at: canvasPoint(e), pointerType: e.pointerType, buttons: e.buttons });
-    const onDown = (e: PointerEvent) => step({ type: 'down', at: canvasPoint(e) });
-    const onLeave = () => step({ type: 'leave' });
-    el.addEventListener('pointermove', onMove);
+    const feedPointer = (type: 'down' | 'up' | 'move') => (e: PointerEvent) => {
+      const rect = el.getBoundingClientRect();
+      const at = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      feed({ type, at, pointerType: e.pointerType, button: e.button, buttons: e.buttons });
+    };
+    const onDown = feedPointer('down');
+    const onUp = feedPointer('up');
+    const onMove = feedPointer('move');
+    const onLeave = () => feed({ type: 'leave' });
     el.addEventListener('pointerdown', onDown);
+    el.addEventListener('pointerup', onUp);
+    el.addEventListener('pointermove', onMove);
     el.addEventListener('pointerleave', onLeave);
     return () => {
-      el.removeEventListener('pointermove', onMove);
       el.removeEventListener('pointerdown', onDown);
+      el.removeEventListener('pointerup', onUp);
+      el.removeEventListener('pointermove', onMove);
       el.removeEventListener('pointerleave', onLeave);
     };
   }, [gl]);
 
   useFrame(({ camera, size }) => {
-    const { cursor, pressedAt } = pointer.current;
+    const { cursor, stepClickAt } = pointer.current;
     const hoveredCode = cursor
       ? pickHoverCountry(camera, size.width, size.height, cursor.x, cursor.y, index)
       : null;
-    const selectedHoldsName = pressedAt !== null;
+    const selectedHoldsName = stepClickAt !== null;
     const last = reported.current;
     if (hoveredCode === last.hoveredCode && selectedHoldsName === last.selectedHoldsName) return;
     reported.current = { hoveredCode, selectedHoldsName };
