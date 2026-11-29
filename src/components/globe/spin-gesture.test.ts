@@ -3,12 +3,15 @@ import { expect, test } from 'vitest';
 import { COUNTRIES } from '@/lib/countries';
 
 import {
+  emphasisOf,
   type GestureCommand,
   type GestureConfig,
   type GestureEvent,
   type GestureState,
   initGestureState,
   reduce,
+  RELEASE_SPEED,
+  RELEASE_STILL_MS,
   TAP_MAX_PX,
 } from './spin-gesture';
 import { STEP_SWEEP } from './spin-select';
@@ -87,8 +90,8 @@ const landings = (commands: GestureCommand[]) =>
 // Signed shortest azimuth turn from one heading to another: negative is west.
 const turn = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
-const frames = (n: number): GestureEvent[] =>
-  Array.from({ length: n }, () => ({ type: 'frame', dt: 0.016, rng: half }));
+const frames = (n: number, rng = half): GestureEvent[] =>
+  Array.from({ length: n }, () => ({ type: 'frame', dt: 0.016, rng }));
 
 // Taps toward one side in a row with no wait, from a globe resting on `code`.
 const walk = (code: string, side: 'left' | 'right', taps: number) =>
@@ -214,6 +217,138 @@ test('a moved release flings with velocity from the flick, not a step', () => {
   expect(state.mode).toBe('fling');
   expect(state.activePointerId).toBeNull();
   expect(landings(commands)).toEqual([]);
+});
+
+// A drag in a dense region, moving `px` per move every `ms`: 10 px per 50 ms
+// releases at 1.2 rad/s under sensitivity 1, well under the release speed.
+const DENSE = 'de';
+const drag = (moves: number, px = 10, ms = 50): GestureEvent[] => [
+  down(1, 100, 100, 0),
+  ...Array.from({ length: moves }, (_, i) => move(1, 100 + px * (i + 1), 100, ms * (i + 1))),
+];
+const release = (moves: number, px = 10, ms = 50, after = 0): GestureEvent =>
+  up(1, 100 + px * moves, 100, ms * moves + after, 'right');
+const FAIR = cfg({ fair: true });
+
+test('a press still inside the tap distance promises nothing, so the resting country keeps the emphasis', () => {
+  const { state } = run(initGestureState(DENSE), [down(1, 100, 100), move(1, 104, 100, 10)]);
+
+  expect(state.centredCode).toBeNull();
+  expect(emphasisOf(state)).toEqual({ kind: 'rest' });
+});
+
+test('a drag promises the country nearest the centre and follows it as the globe turns', () => {
+  const { state } = run(initGestureState(DENSE), drag(12), FAIR);
+
+  expect(state.centredCode).toBe(nearestAt(state.el, state.az));
+  expect(state.centredCode).not.toBe(DENSE);
+  expect(emphasisOf(state)).toEqual({ kind: 'promise', code: state.centredCode });
+});
+
+test('a slow release lands on exactly the country the drag promised, never a draw', () => {
+  const dragged = run(initGestureState(DENSE), drag(12), FAIR).state;
+
+  const { state, commands } = run(dragged, [release(12), ...frames(600)], FAIR);
+
+  expect(landings(commands)).toEqual([dragged.centredCode]);
+  expect(commands).toContainEqual(expect.objectContaining({ kind: 'settle', origin: 'gesture' }));
+  expect(state.settledCode).toBe(dragged.centredCode);
+  expect(emphasisOf(state)).toEqual({ kind: 'rest' });
+});
+
+test('a release at exactly the release speed still keeps the promise', () => {
+  // 50 px in 100 ms is 0.5 px/ms, which spins at RELEASE_SPEED under sensitivity 1.
+  const events = drag(1, 50, 100);
+  const dragged = run(initGestureState(DENSE), events, FAIR).state;
+  expect(Math.abs(dragged.vx) * 6).toBeCloseTo(RELEASE_SPEED);
+
+  const { state, commands } = run(dragged, [release(1, 50, 100)], FAIR);
+
+  expect(state.mode).toBe('settle');
+  expect(landings(commands)).toEqual([dragged.centredCode]);
+});
+
+test('a release just past the release speed flings with the emphasis off and no landing yet', () => {
+  const dragged = run(initGestureState(DENSE), drag(1, 51, 100), FAIR).state;
+
+  const { state, commands } = run(dragged, [release(1, 51, 100)], FAIR);
+
+  expect(state.mode).toBe('fling');
+  expect(landings(commands)).toEqual([]);
+  expect(emphasisOf(state)).toEqual({ kind: 'off' });
+});
+
+test('a fast flick keeps the emphasis off until the draw picks its landing as the spin settles', () => {
+  const flick = [...drag(3, 40, 10), release(3, 40, 10)];
+  const flung = run(initGestureState(DENSE), flick, FAIR).state;
+
+  let s = flung;
+  let landed: string | null = null;
+  for (let i = 0; i < 600 && landed === null; i++) {
+    expect(emphasisOf(s)).toEqual({ kind: 'off' });
+    const result = reduce(s, { type: 'frame', dt: 0.016, rng: half }, FAIR);
+    s = result.state;
+    landed = landings(result.commands)[0] ?? null;
+  }
+
+  expect(landed).not.toBeNull();
+  expect(s.mode).toBe('settle');
+  expect(emphasisOf(s)).toEqual({ kind: 'rest' });
+});
+
+test('a fast flick lands through the fair draw, so the injected draw decides between neighbours', () => {
+  const flick = [...drag(3, 40, 10), release(3, 40, 10)];
+  const landingWith = (r: number) =>
+    landings(run(initGestureState(DENSE), [...flick, ...frames(600, () => r)], FAIR).commands);
+
+  expect(landingWith(0)).not.toEqual(landingWith(0.999));
+});
+
+test('a release after the finger stopped keeps the promise, however fast it moved before', () => {
+  const dragged = run(initGestureState(DENSE), drag(3, 40, 10), FAIR).state;
+
+  const { state, commands } = run(dragged, [release(3, 40, 10, RELEASE_STILL_MS + 1)], FAIR);
+
+  expect(state.mode).toBe('settle');
+  expect(landings(commands)).toEqual([dragged.centredCode]);
+});
+
+test('a pointer cancel mid-drag lands on the promised country without a history entry', () => {
+  const dragged = run(initGestureState(DENSE), drag(12), FAIR).state;
+
+  const { state, commands } = run(dragged, [{ type: 'pointerCancel', id: 1 }], FAIR);
+
+  expect(commands).toContainEqual({
+    kind: 'settle',
+    code: dragged.centredCode,
+    changed: true,
+    viaTap: false,
+    origin: 'external',
+  });
+  expect(emphasisOf(state)).toEqual({ kind: 'rest' });
+});
+
+test('a slow release under read mode lands nowhere and the next frame parks the globe', () => {
+  const dragged = run(initGestureState(DENSE), drag(12), FAIR).state;
+
+  const { state, commands } = run(
+    dragged,
+    [release(12), ...frames(10)],
+    cfg({ fair: true, readMode: true }),
+  );
+
+  expect(landings(commands)).toEqual([]);
+  expect(state.mode).toBe('idle');
+  expect(state.settledCode).toBe(DENSE);
+});
+
+test('an external landing during a drag withdraws the promise', () => {
+  const dragged = run(initGestureState(DENSE), drag(12), FAIR).state;
+
+  const { state } = run(dragged, [{ type: 'externalSelect', code: 'fi' }], FAIR);
+
+  expect(state.centredCode).toBeNull();
+  expect(emphasisOf(state)).toEqual({ kind: 'rest' });
 });
 
 test('a tap on the left half steps to another country west of the current one', () => {
@@ -525,7 +660,7 @@ test('a pointer cancel after an external landing keeps that landing', () => {
   const { state, commands } = run(initGestureState(START), [
     down(1, 100, 100),
     { type: 'externalSelect', code: landing },
-    { type: 'pointerCancel', id: 1, rng: half },
+    { type: 'pointerCancel', id: 1 },
     ...frames(600),
   ]);
 
@@ -574,7 +709,7 @@ test('pointerCancel snaps to a country so it never rests on open ocean', () => {
     mode: 'drag',
     activePointerId: 1,
   };
-  const { commands } = run(dragging, [{ type: 'pointerCancel', id: 1, rng: half }], CFG);
+  const { commands } = run(dragging, [{ type: 'pointerCancel', id: 1 }], CFG);
 
   const settle = commands.find((c) => c.kind === 'settle');
   expect(settle).toBeDefined();
@@ -587,7 +722,7 @@ test('pointerCancel snaps to a country so it never rests on open ocean', () => {
 test('a cancelled press re-lands where it rests instead of stepping', () => {
   const { commands } = run(initGestureState(START), [
     down(1, 100, 100),
-    { type: 'pointerCancel', id: 1, rng: half },
+    { type: 'pointerCancel', id: 1 },
   ]);
 
   expect(commands).toContainEqual({

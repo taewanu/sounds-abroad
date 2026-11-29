@@ -1,29 +1,40 @@
 import { Html } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
-import { useMemo, useRef } from 'react';
+import { useRef } from 'react';
+import type { Vector3 } from 'three';
 
-import { COUNTRIES } from '@/lib/countries';
+import { COUNTRIES, type CountryEntry } from '@/lib/countries';
 import { countryLabelPoint } from '@/lib/country-label-point';
 import type { CountryRings } from '@/lib/country-outlines';
 import { latLonToVec3 } from '@/lib/lat-lon-to-vec3';
 
 const COUNTRY_BY_CODE = new Map(COUNTRIES.map((c) => [c.code, c]));
 
+// A drag can name a new country every few frames, and the label search takes milliseconds
+// on the largest outlines, so each country's anchor is searched once.
+const ANCHORS = new WeakMap<CountryRings, Vector3>();
+
+function labelAnchor(rings: CountryRings, country: CountryEntry): Vector3 {
+  let anchor = ANCHORS.get(rings);
+  if (!anchor) {
+    const { lat, lon } = countryLabelPoint(rings, country);
+    anchor = latLonToVec3(lat, lon);
+    ANCHORS.set(rings, anchor);
+  }
+  return anchor;
+}
+
 interface CountryNameLabelProps {
   code: string | null;
   byIsoRings: Map<number, CountryRings>;
 }
 
-// Names the selected country on its land, away from its borders, rather than at
+// Names a country on its land, away from its borders, rather than at
 // the capital the globe centres on.
 export function CountryNameLabel({ code, byIsoRings }: CountryNameLabelProps) {
   const country = code !== null ? COUNTRY_BY_CODE.get(code) : undefined;
   const rings = country ? byIsoRings.get(country.isoNum) : undefined;
-  const anchor = useMemo(() => {
-    if (!country || !rings) return null;
-    const { lat, lon } = countryLabelPoint(rings, country);
-    return latLonToVec3(lat, lon);
-  }, [country, rings]);
+  const anchor = country && rings ? labelAnchor(rings, country) : null;
   const labelRef = useRef<HTMLDivElement>(null);
 
   // A point on the unit globe faces the camera only while its dot product with

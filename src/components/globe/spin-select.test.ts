@@ -204,6 +204,18 @@ test('every country appears in some nearest pool over the reachable sphere', () 
   expect(unreachable).toEqual([]);
 });
 
+test('every country is the one a slow release lands on when the drag rests over it', () => {
+  const EL_LIMIT = 75 * DEG; // the spin elevation clamp
+
+  const unreachable = COUNTRIES.filter(
+    (c) =>
+      Math.abs(c.lat * DEG) > EL_LIMIT ||
+      rankNearest(c.lat * DEG, c.lon * DEG, 1)[0].code !== c.code,
+  ).map((c) => c.code);
+
+  expect(unreachable).toEqual([]);
+});
+
 test('pickStep moves every country to another one on the side it steps toward', () => {
   const wrong: string[] = [];
 

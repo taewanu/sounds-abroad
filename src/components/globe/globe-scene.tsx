@@ -18,7 +18,7 @@ import { ChartedCountryFill, SelectedCountryFill } from './country-fill';
 import { CountryNameLabel } from './country-name-label';
 import { CountryOutlinesLayer } from './country-outlines';
 import { triggerLandingHaptic } from './landing-haptic';
-import type { SettleOrigin } from './spin-gesture';
+import type { Emphasis, SettleOrigin } from './spin-gesture';
 import { pickHoverCountry } from './spin-select';
 import { SpinSnapControls } from './spin-snap-controls';
 import { StarBackdrop } from './star-backdrop';
@@ -35,12 +35,12 @@ const FALLBACK_CODE = 'us';
 
 function CountryLayers({
   hoveredIsoNum,
-  selectedCode,
-  selectedIsoNum,
+  emphasisedCode,
+  emphasisedIsoNum,
 }: {
   hoveredIsoNum: number | null;
-  selectedCode: string | null;
-  selectedIsoNum: number | null;
+  emphasisedCode: string | null;
+  emphasisedIsoNum: number | null;
 }) {
   const outlines = use(getCountryOutlinesPromise());
   if (!outlines) return null;
@@ -48,8 +48,8 @@ function CountryLayers({
     <>
       <CountryOutlinesLayer data={outlines} hoveredIsoNum={hoveredIsoNum} />
       <ChartedCountryFill byIsoRings={outlines.byIsoRings} />
-      <SelectedCountryFill selectedIsoNum={selectedIsoNum} byIsoRings={outlines.byIsoRings} />
-      <CountryNameLabel code={selectedCode} byIsoRings={outlines.byIsoRings} />
+      <SelectedCountryFill selectedIsoNum={emphasisedIsoNum} byIsoRings={outlines.byIsoRings} />
+      <CountryNameLabel code={emphasisedCode} byIsoRings={outlines.byIsoRings} />
     </>
   );
 }
@@ -68,7 +68,13 @@ function SceneContent() {
     hoveredCode !== null && hoveredCode !== selectedCode
       ? (ISO_BY_CODE.get(hoveredCode) ?? null)
       : null;
-  const selectedIsoNum = selectedCode !== null ? (ISO_BY_CODE.get(selectedCode) ?? null) : null;
+  // One country is named and filled at a time: the one a drag promises, none
+  // during a flick, and otherwise the selected one.
+  const [emphasis, setEmphasis] = useState<Emphasis>({ kind: 'rest' });
+  const emphasisedCode =
+    emphasis.kind === 'promise' ? emphasis.code : emphasis.kind === 'rest' ? selectedCode : null;
+  const emphasisedIsoNum =
+    emphasisedCode !== null ? (ISO_BY_CODE.get(emphasisedCode) ?? null) : null;
 
   // The anti-repeat memory lives in the globe-chart store (the chart draws
   // from it too); the globe owns the writes. Seed it once with whatever the
@@ -142,8 +148,8 @@ function SceneContent() {
       <Suspense fallback={null}>
         <CountryLayers
           hoveredIsoNum={hoveredIsoNum}
-          selectedCode={selectedCode}
-          selectedIsoNum={selectedIsoNum}
+          emphasisedCode={emphasisedCode}
+          emphasisedIsoNum={emphasisedIsoNum}
         />
       </Suspense>
       <PointerHover onHoverChange={setHoveredCode} />
@@ -159,6 +165,7 @@ function SceneContent() {
         visited={visited}
         readMode={readMode}
         onSettle={handleSettle}
+        onEmphasisChange={setEmphasis}
       />
     </>
   );

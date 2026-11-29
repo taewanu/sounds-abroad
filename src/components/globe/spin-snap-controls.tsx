@@ -4,12 +4,15 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
 import {
+  type Emphasis,
+  emphasisOf,
   type GestureCommand,
   type GestureConfig,
   type GestureEvent,
   type SettleOrigin,
   initGestureState,
   reduce,
+  sameEmphasis,
 } from './spin-gesture';
 
 const RADIUS = 3.5;
@@ -35,10 +38,14 @@ interface SpinSnapControlsProps {
   // for a URL/list/programmatic settle, so the caller can push a history entry
   // for the first and relabel in place for the second.
   onSettle: (code: string, changed: boolean, viaTap: boolean, origin: SettleOrigin) => void;
+  // Called only when the emphasis changes, so a drag re-renders once per country
+  // it crosses rather than once per frame.
+  onEmphasisChange: (emphasis: Emphasis) => void;
 }
 
 // Drives the camera as a spun globe: drag to rotate, release to fling with
-// momentum, and on coming to rest snap to the nearest country. A tap on either
+// momentum, and on coming to rest snap to a country: the centred one after a
+// release slow enough to read, a fair draw after a faster one. A tap on either
 // half steps one country west or east. There is no free-rotate; it never rests
 // on open ocean. The gesture machine itself lives in the pure `spin-gesture`
 // reducer; this component owns only the impure edges: DOM pointer events in,
@@ -55,6 +62,7 @@ export function SpinSnapControls({
   visited,
   readMode,
   onSettle,
+  onEmphasisChange,
 }: SpinSnapControlsProps) {
   const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
@@ -70,6 +78,7 @@ export function SpinSnapControls({
     readMode,
   });
   const onSettleRef = useRef(onSettle);
+  const onEmphasisChangeRef = useRef(onEmphasisChange);
 
   // Keep the long-lived pointer handlers and per-frame loop reading the latest
   // props without re-subscribing. Written in an effect, never during render.
@@ -85,6 +94,7 @@ export function SpinSnapControls({
       readMode,
     };
     onSettleRef.current = onSettle;
+    onEmphasisChangeRef.current = onEmphasisChange;
   });
 
   // Seed the sim once at mount. useState's lazy initializer runs the build a
@@ -92,6 +102,7 @@ export function SpinSnapControls({
   // every render), and holding it in a ref keeps writes out of the render pass.
   const [initialSim] = useState(() => initGestureState(initialCode));
   const sim = useRef(initialSim);
+  const emphasis = useRef(emphasisOf(initialSim));
 
   const applyCamera = () => {
     const s = sim.current;
@@ -128,6 +139,11 @@ export function SpinSnapControls({
       sim.current = state;
       for (const command of commands) {
         runCommand(command, el);
+      }
+      const next = emphasisOf(state);
+      if (!sameEmphasis(next, emphasis.current)) {
+        emphasis.current = next;
+        onEmphasisChangeRef.current(next);
       }
     },
     [gl, runCommand],
@@ -176,7 +192,7 @@ export function SpinSnapControls({
     };
 
     const onCancel = (e: PointerEvent) => {
-      dispatch({ type: 'pointerCancel', id: e.pointerId, rng: Math.random });
+      dispatch({ type: 'pointerCancel', id: e.pointerId });
     };
 
     el.addEventListener('pointerdown', onDown);
