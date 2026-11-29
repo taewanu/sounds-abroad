@@ -18,6 +18,7 @@ import {
   magnifiedAngle,
   patchLens,
   rampToward,
+  unlensPoint,
 } from './country-lens';
 
 describe('lensTarget', () => {
@@ -92,6 +93,32 @@ describe('lensPoint', () => {
 
     expect(lensPoint(new Vector3(), outside, axis, LENS_DRAG_MAGNIFY)).toEqual(outside);
     expect(lensPoint(new Vector3(), inside, axis, 1)).toEqual(inside);
+  });
+});
+
+describe('unlensPoint', () => {
+  const axis = new Vector3(0, 0, 1);
+
+  test.each([LENS_REST_MAGNIFY, LENS_DRAG_MAGNIFY])(
+    'returns every point inside the lens to where it was before a gain of %s moved it',
+    (magnification) => {
+      for (const fraction of [0.01, 0.25, 0.5, 0.9]) {
+        const theta = fraction * LENS_RADIUS;
+        const point = new Vector3(Math.sin(theta), 0, Math.cos(theta));
+        const drawn = lensPoint(new Vector3(), point, axis, magnification);
+
+        const back = unlensPoint(new Vector3(), drawn, axis, magnification);
+
+        expect(back.distanceTo(point)).toBeLessThan(1e-9);
+      }
+    },
+  );
+
+  test('may write into the point it reads', () => {
+    const drawn = new Vector3(Math.sin(0.2), 0, Math.cos(0.2));
+    const expected = unlensPoint(new Vector3(), drawn, axis, LENS_DRAG_MAGNIFY);
+
+    expect(unlensPoint(drawn, drawn, axis, LENS_DRAG_MAGNIFY).distanceTo(expected)).toBe(0);
   });
 });
 

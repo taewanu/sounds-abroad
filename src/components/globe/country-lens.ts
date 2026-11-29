@@ -39,6 +39,20 @@ export function magnifiedAngle(theta: number, magnification: number): number {
   return theta * (1 + (magnification - 1) * u * u);
 }
 
+// The angle a drawn point sat at before the lens moved it, so a cursor over magnified
+// land reads the land it sees. Bisection, since `magnifiedAngle` only ever rises.
+export function unmagnifiedAngle(drawn: number, magnification: number): number {
+  if (drawn >= LENS_RADIUS || magnification === 1) return drawn;
+  let lo = 0;
+  let hi = LENS_RADIUS;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (magnifiedAngle(mid, magnification) < drawn) lo = mid;
+    else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
 // Writes into `out` where the lens draws the unit-sphere `point`, so a label placed
 // on the CPU sits on the same magnified land the shader draws.
 export function lensPoint(
@@ -47,19 +61,43 @@ export function lensPoint(
   axis: Vector3,
   magnification: number,
 ): Vector3 {
-  out.copy(point);
-  const c = Math.min(1, Math.max(-1, point.dot(axis)));
+  if (magnification === 1) return out.copy(point);
+  return movedAlongAxis(out, point, axis, (theta) => magnifiedAngle(theta, magnification));
+}
+
+// Writes into `out` the point `point` becomes when its angle from `axis` is remapped,
+// keeping its great circle through the axis and its distance from the centre. `out`
+// may be `point` itself.
+function movedAlongAxis(
+  out: Vector3,
+  point: Vector3,
+  axis: Vector3,
+  remap: (theta: number) => number,
+): Vector3 {
+  const r = point.length();
+  const c = Math.min(1, Math.max(-1, point.dot(axis) / r));
   const theta = Math.acos(c);
   const s = Math.sin(theta);
-  if (magnification === 1 || theta >= LENS_RADIUS || s < 1e-4) return out;
-  const thetaOut = magnifiedAngle(theta, magnification);
+  if (theta >= LENS_RADIUS || s < 1e-4) return out.copy(point);
+  const moved = remap(theta);
   // The unit tangent from the axis toward the point, along their great circle.
-  const tangent = point.clone().addScaledVector(axis, -c).divideScalar(s);
+  const tangent = point.clone().divideScalar(r).addScaledVector(axis, -c).divideScalar(s);
   return out
     .copy(axis)
-    .multiplyScalar(Math.cos(thetaOut))
-    .addScaledVector(tangent, Math.sin(thetaOut))
-    .multiplyScalar(point.length());
+    .multiplyScalar(Math.cos(moved))
+    .addScaledVector(tangent, Math.sin(moved))
+    .multiplyScalar(r);
+}
+
+// Writes into `out` the unit-sphere point the lens drew at `drawn`, inverting `lensPoint`.
+export function unlensPoint(
+  out: Vector3,
+  drawn: Vector3,
+  axis: Vector3,
+  magnification: number,
+): Vector3 {
+  if (magnification === 1) return out.copy(drawn);
+  return movedAlongAxis(out, drawn, axis, (theta) => unmagnifiedAngle(theta, magnification));
 }
 
 // Moves `current` toward `target` over about `durationMs`, independent of frame

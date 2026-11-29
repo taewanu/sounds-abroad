@@ -1,82 +1,39 @@
 import type { Camera } from 'three';
 import { Raycaster, Sphere, Vector2, Vector3 } from 'three';
 
-import { COUNTRIES, type CountryEntry } from '@/lib/countries';
+import { COUNTRIES } from '@/lib/countries';
+import { countryAt, type IndexedCountry } from '@/lib/country-at-point';
 import { weightedDraw } from '@/lib/fairness-draw';
-import { latLonToVec3 } from '@/lib/lat-lon-to-vec3';
+
+import { unlensPoint } from './country-lens';
 
 const DEG = Math.PI / 180;
-// A cursor farther than this from every visible country centre hovers nothing.
-const HOVER_HIT_PX = 44;
 const GLOBE = new Sphere(new Vector3(), 1);
 
-const CENTRES = COUNTRIES.map((country) => ({
-  country,
-  centre: latLonToVec3(country.lat, country.lon),
-}));
-
-export interface ScreenCountry {
-  country: CountryEntry;
-  sx: number;
-  sy: number;
-}
-
-// Countries whose centre the camera can see, projected to canvas pixel space
-// (origin top-left, y down) so a cursor point and a centre share one frame.
-export function projectFrontCountries(
-  camera: Camera,
-  width: number,
-  height: number,
-): ScreenCountry[] {
-  const result: ScreenCountry[] = [];
-  for (const { country, centre } of CENTRES) {
-    // A point on the unit globe is visible only while the camera sits above its tangent plane.
-    if (centre.dot(camera.position) <= 1) continue;
-    const ndc = centre.clone().project(camera);
-    result.push({
-      country,
-      sx: ((ndc.x + 1) / 2) * width,
-      sy: ((1 - ndc.y) / 2) * height,
-    });
-  }
-  return result;
-}
-
-// The candidate nearest the point, or null when even the nearest is farther
-// than `maxPx`. `bestDist` is a squared pixel distance.
-export function pickNearestToPoint(
-  candidates: readonly ScreenCountry[],
-  px: number,
-  py: number,
-  maxPx: number,
-): string | null {
-  let best: string | null = null;
-  let bestDist = Infinity;
-  for (const c of candidates) {
-    const d = (c.sx - px) ** 2 + (c.sy - py) ** 2;
-    if (d < bestDist) {
-      bestDist = d;
-      best = c.country.code;
-    }
-  }
-  // Near enough → that country; beyond the radius → nothing. Comparison stays
-  // in squared space (bestDist is squared) to skip a sqrt.
-  return bestDist <= maxPx ** 2 ? best : null;
-}
-
-// The country a cursor at canvas point (x, y) hovers, or null when the cursor
-// is off the globe or no visible centre is within HOVER_HIT_PX of it.
+// The charted country whose outline lies under a cursor at canvas point (x, y),
+// or null when the cursor is off the globe, over ocean, or over uncharted land.
+// `magnification` is the lens gain drawn now, so the pick reads the land the cursor sees.
 export function pickHoverCountry(
   camera: Camera,
   width: number,
   height: number,
   x: number,
   y: number,
+  index: readonly IndexedCountry[],
+  magnification = 1,
 ): string | null {
   const raycaster = new Raycaster();
   raycaster.setFromCamera(new Vector2((x / width) * 2 - 1, 1 - (y / height) * 2), camera);
-  if (!raycaster.ray.intersectsSphere(GLOBE)) return null;
-  return pickNearestToPoint(projectFrontCountries(camera, width, height), x, y, HOVER_HIT_PX);
+  const hit = raycaster.ray.intersectSphere(GLOBE, new Vector3());
+  if (!hit) return null;
+  // The cursor sits over land the lens moved, so read the land from before it moved.
+  const axis = camera.position.clone().normalize();
+  unlensPoint(hit, hit, axis, magnification);
+  // Inverts latLonToVec3; the clamp guards asin against a hit a rounding error off the unit sphere.
+  return countryAt(index, {
+    lat: Math.asin(Math.min(1, Math.max(-1, hit.y))) / DEG,
+    lon: Math.atan2(hit.x, hit.z) / DEG,
+  });
 }
 
 export interface PoolEntry {
