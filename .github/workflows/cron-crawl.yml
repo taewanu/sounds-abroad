@@ -3,9 +3,9 @@ name: Cron Crawl
 # Drop all GITHUB_TOKEN permissions; this workflow only runs pnpm install + crawl.
 permissions: {}
 
+# A Cloudflare Worker dispatches each slot (workers/crawl-trigger, ADR-0029);
+# GitHub's own schedule started only about two of the four a day.
 on:
-  schedule:
-    - cron: '17 4,11,16,22 * * *' # UTC; ADR-0002. Minute off :00 to avoid GH Actions scheduler peak.
   workflow_dispatch:
 
 # A run is long (a large share of its timeout); never cancel an in-flight run
@@ -18,10 +18,8 @@ jobs:
   crawl:
     name: Crawl + Publish + Revalidate
     runs-on: ubuntu-latest
-    # Taking each storefront's whole hundred rather than its first quarter puts
-    # the songs axis at roughly 6,300 Spotify lookups a run, throttled to five a
-    # second: about 21 minutes for that axis and about 55 for the whole run,
-    # measured 2026-07-22 over 63 countries. The headroom is deliberate.
+    # The 199 successful runs from 2026-09-24 to 2026-11-28 took 58 to 101
+    # minutes, median 77. The headroom is deliberate.
     timeout-minutes: 120
 
     steps:

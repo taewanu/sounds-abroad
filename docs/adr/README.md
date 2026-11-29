@@ -8,7 +8,7 @@ Add a row when you add an ADR. Move a record to Historical only once no running 
 
 | ADR                                                        | Area       | Decides                                                                                                                                                    |
 | ---------------------------------------------------------- | ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| [0002](0002-public-repo-for-actions-budget.md)             | Toolchain  | A public repo, for the free Actions minutes the crawl needs                                                                                                |
+| [0002](0002-public-repo-for-actions-budget.md)             | Toolchain  | A public repo, for the free Actions minutes the crawl needs. Amended by 0029                                                                               |
 | [0003](0003-zustand-for-client-state.md)                   | Client     | Zustand for client state                                                                                                                                   |
 | [0005](0005-semver-milestone-versions.md)                  | Process    | Milestones name semver versions, not phases                                                                                                                |
 | [0007](0007-out-of-band-human-curated-commentary.md)       | Commentary | Out-of-band commentary. Its trust model is replaced by 0008 and 0009; generation and the sidecar still hold. Amended by 0026                               |
@@ -33,6 +33,7 @@ Add a row when you add an ADR. Move a record to Historical only once no running 
 | [0026](0026-why-now-or-nothing-commentary.md)              | Commentary | A card says why a song is moving now, or there is none. Drafting, grounding and the no-cause wait are built; the top-10 queue, expiry and schedule are not |
 | [0027](0027-playlist-files-keyed-by-country.md)            | Delivery   | Each country stores and serves its own version of a playlist's track list                                                                                  |
 | [0028](0028-bake-local-gem-at-crawl-time.md)               | Crawl      | The crawl picks the Local Gem over the whole songs chart, and copies it into the payload when it lies past the eager rows                                  |
+| [0029](0029-external-dispatch-for-the-crawl.md)            | Crawl      | A Cloudflare Worker starts the crawl at its four slots; Sentry alerts when none has succeeded in 15 hours                                                  |
 
 ## Historical
 
