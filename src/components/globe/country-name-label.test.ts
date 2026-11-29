@@ -1,19 +1,28 @@
+import { Vector3 } from 'three';
 import { expect, test } from 'vitest';
 
 import { COUNTRIES } from '@/lib/countries';
 
-import { namedCountryCode } from './country-name-label';
+import { namedCountry } from './country-name-label';
 
-const [selected, hovered] = COUNTRIES.map((c) => c.code);
+const CAMERA = new Vector3(0, 0, 3.5);
+const [selectedCountry, hoveredCountry] = COUNTRIES;
+const selected = { country: selectedCountry, anchor: new Vector3(0, 0, 1) };
+const facingHover = { country: hoveredCountry, anchor: new Vector3(0, 0.6, 0.8) };
+const hiddenHover = { country: hoveredCountry, anchor: new Vector3(0, 1, 0) };
 
-test('namedCountryCode names the hovered country over a different selected one', () => {
-  expect(namedCountryCode(hovered, selected)).toBe(hovered);
+test('namedCountry names a hovered country whose label point faces the camera', () => {
+  expect(namedCountry(facingHover, selected, CAMERA)).toBe(facingHover);
 });
 
-test('namedCountryCode gives the name back to the selected country when nothing is hovered', () => {
-  expect(namedCountryCode(null, selected)).toBe(selected);
+test('namedCountry keeps the selected name when the hovered label point is past the horizon', () => {
+  expect(namedCountry(hiddenHover, selected, CAMERA)).toBe(selected);
 });
 
-test('namedCountryCode names nothing when nothing is hovered or selected', () => {
-  expect(namedCountryCode(null, null)).toBeNull();
+test('namedCountry gives the name back to the selected country when nothing is hovered', () => {
+  expect(namedCountry(null, selected, CAMERA)).toBe(selected);
+});
+
+test('namedCountry names nothing when nothing is hovered or selected', () => {
+  expect(namedCountry(null, null, CAMERA)).toBeNull();
 });

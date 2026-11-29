@@ -303,6 +303,7 @@ centre it named nothing or a neighbour, so pointing at land could name the wrong
 place. Over ocean or uncharted land hover now names nothing.
 
 The globe names one country at a time. A hovered country takes the name label
-over from the selected country, which keeps its fill, and the selected country
-gets the name back when the cursor leaves land or the globe. Two labels at once
-would collide wherever the selected country's neighbours are small.
+over from the selected country, which keeps its fill, while the hovered
+country's label point faces the camera; otherwise, and once the cursor leaves
+land or the globe, the selected country keeps the name. Two labels at once would
+collide wherever the selected country's neighbours are small.

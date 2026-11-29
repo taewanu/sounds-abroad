@@ -1,6 +1,6 @@
 import { Html } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
-import { useRef } from 'react';
+import { useRef, useState } from 'react';
 import type { Vector3 } from 'three';
 
 import { COUNTRIES, type CountryEntry } from '@/lib/countries';
@@ -24,37 +24,62 @@ function labelAnchor(rings: CountryRings, country: CountryEntry): Vector3 {
   return anchor;
 }
 
-// The globe names one country at a time: a hovered country takes the name over,
-// and the selected country gets it back once the cursor leaves land.
-export function namedCountryCode(
-  hoveredCode: string | null,
-  selectedCode: string | null,
-): string | null {
-  return hoveredCode ?? selectedCode;
+export interface NamedCountry {
+  country: CountryEntry;
+  anchor: Vector3;
+}
+
+function namedEntry(
+  code: string | null,
+  byIsoRings: Map<number, CountryRings>,
+): NamedCountry | null {
+  const country = code !== null ? COUNTRY_BY_CODE.get(code) : undefined;
+  const rings = country ? byIsoRings.get(country.isoNum) : undefined;
+  return country && rings ? { country, anchor: labelAnchor(rings, country) } : null;
+}
+
+// A point on the unit globe faces the camera only while its dot product with the
+// camera position exceeds 1; past that horizon the globe hides it.
+function facesCamera(point: Vector3, cameraPosition: Vector3): boolean {
+  return point.dot(cameraPosition) > 1;
+}
+
+// The globe names one country at a time: a hovered country takes the name over only
+// while its label point faces the camera, so a hidden hover never blanks the selected name.
+export function namedCountry(
+  hovered: NamedCountry | null,
+  selected: NamedCountry | null,
+  cameraPosition: Vector3,
+): NamedCountry | null {
+  return hovered && facesCamera(hovered.anchor, cameraPosition) ? hovered : selected;
 }
 
 interface CountryNameLabelProps {
-  code: string | null;
+  hoveredCode: string | null;
+  selectedCode: string | null;
   byIsoRings: Map<number, CountryRings>;
 }
 
 // Names a country on its land, away from its borders, rather than at the capital
 // the globe centres on.
-export function CountryNameLabel({ code, byIsoRings }: CountryNameLabelProps) {
-  const country = code !== null ? COUNTRY_BY_CODE.get(code) : undefined;
-  const rings = country ? byIsoRings.get(country.isoNum) : undefined;
-  const anchor = country && rings ? labelAnchor(rings, country) : null;
+export function CountryNameLabel({ hoveredCode, selectedCode, byIsoRings }: CountryNameLabelProps) {
+  const hovered = namedEntry(hoveredCode, byIsoRings);
+  const selected = namedEntry(selectedCode, byIsoRings);
+  // Which name shows depends on the camera, so each frame decides it for the next render.
+  const [shownCode, setShownCode] = useState(selectedCode);
+  const shown = namedEntry(shownCode, byIsoRings);
   const labelRef = useRef<HTMLDivElement>(null);
 
-  // A point on the unit globe faces the camera only while its dot product with
-  // the camera position exceeds 1; past that horizon the globe hides it.
   useFrame(({ camera }) => {
+    const nextCode = namedCountry(hovered, selected, camera.position)?.country.code ?? null;
+    if (nextCode !== shownCode) setShownCode(nextCode);
     const el = labelRef.current;
-    if (!el || !anchor) return;
-    el.style.visibility = anchor.dot(camera.position) > 1 ? 'visible' : 'hidden';
+    if (!el || !shown) return;
+    el.style.visibility = facesCamera(shown.anchor, camera.position) ? 'visible' : 'hidden';
   });
 
-  if (!country || !anchor) return null;
+  if (!shown) return null;
+  const { country, anchor } = shown;
   return (
     // drei applies its pointerEvents prop only in transform mode, so the wrapper
     // class keeps a press on the label falling through to the globe canvas.

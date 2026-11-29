@@ -17,7 +17,7 @@ import { tourBridge } from '@/lib/tour-bridge';
 import { usePrefersReducedMotion } from '../use-prefers-reduced-motion';
 import { cameraForViewport } from './camera-fit';
 import { ChartedCountryFill, SelectedCountryFill } from './country-fill';
-import { CountryNameLabel, namedCountryCode } from './country-name-label';
+import { CountryNameLabel } from './country-name-label';
 import { CountryOutlinesLayer } from './country-outlines';
 import { triggerLandingHaptic } from './landing-haptic';
 import type { SettleOrigin } from './spin-gesture';
@@ -74,7 +74,8 @@ function LoadedCountryLayers({
       <ChartedCountryFill byIsoRings={outlines.byIsoRings} />
       <SelectedCountryFill selectedIsoNum={selectedIsoNum} byIsoRings={outlines.byIsoRings} />
       <CountryNameLabel
-        code={namedCountryCode(hoveredCode, selectedCode)}
+        hoveredCode={hoveredCode}
+        selectedCode={selectedCode}
         byIsoRings={outlines.byIsoRings}
       />
       <PointerHover index={index} onHoverChange={setHoveredCode} />
