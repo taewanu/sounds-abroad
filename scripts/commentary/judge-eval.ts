@@ -1,6 +1,11 @@
 import { gradeGrounding, type RawGroundingJudgment } from '../../src/lib/grounding';
 import { createClaudeJudge, JUDGE_MODEL } from './ground';
-import { loadJudgeEvalSet, summarizeJudgeEval, type JudgeEvalResult } from './judge-eval-set';
+import {
+  judgeEvalResult,
+  loadJudgeEvalSet,
+  summarizeJudgeEval,
+  type JudgeEvalResult,
+} from './judge-eval-set';
 
 // Runs the real grounding judge over the fixed test set and reports how often
 // it agrees with the expected verdicts. Spends one judge call per case on the
@@ -18,23 +23,24 @@ for (const c of cases) {
     raw = await judge(prompt);
     return raw;
   });
-  const result: JudgeEvalResult = {
-    id: c.id,
-    expected: c.expected,
-    got: verdict.grounded ? 'grounded' : 'not-grounded',
-    status: raw.status,
-    reason: verdict.reason,
-    model: raw.model,
-  };
+  const result = judgeEvalResult(c, raw, verdict);
   results.push(result);
-  console.log(`  ${result.got === c.expected ? 'agree   ' : 'DISAGREE'} ${c.id} (${raw.status})`);
+  const mark =
+    result.got === 'error' ? 'ERROR   ' : result.got === c.expected ? 'agree   ' : 'DISAGREE';
+  console.log(`  ${mark} ${c.id} (${raw.status})`);
 }
 
 const summary = summarizeJudgeEval(results);
-console.log(`\nAgreement: ${summary.agreed}/${summary.total}`);
+console.log(
+  `\nAgreement: ${summary.agreed}/${summary.total}, judge errors: ${summary.errors.length}`,
+);
 console.log(`Answered by: ${summary.models.join(', ') || 'no model recorded'}`);
 for (const d of summary.disagreements) {
   console.log(`\n${d.id}: expected ${d.expected}, judge said ${d.status}`);
   console.log(`  ${d.reason}`);
 }
-process.exitCode = summary.disagreements.length > 0 ? 1 : 0;
+for (const e of summary.errors) {
+  console.log(`\n${e.id}: the judge gave no answer (${e.status})`);
+  console.log(`  ${e.reason}`);
+}
+process.exitCode = summary.disagreements.length + summary.errors.length > 0 ? 1 : 0;

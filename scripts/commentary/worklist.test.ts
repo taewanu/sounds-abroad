@@ -393,6 +393,30 @@ test('computeWorklist re-queues a stable gem once the no-stated-cause wait has p
   expect(items.map((i) => i.name)).toEqual([gem.name]);
 });
 
+test('computeWorklist re-queues a no-stated-cause track that no longer moves once its wait has passed', () => {
+  const steady = track(5, 'Artist A', 'Steady');
+  const current = chart({ us: country('United States', [steady]) });
+  const previous = chart({ us: country('United States', [steady]) });
+  const now = new Date('2026-11-28T00:00:00.000Z');
+  const drops = noStatedCauseDrops(steady, new Date(now.getTime() - NO_STATED_CAUSE_WAIT_MS));
+
+  const items = computeWorklist({ current, previous, commentary: {}, drops, now });
+
+  expect(items.map((i) => [i.name, i.reason])).toEqual([[steady.name, 'no-cause-retry']]);
+});
+
+test('computeWorklist leaves a no-stated-cause track below the top band off once its wait has passed', () => {
+  const steady = track(40, 'Artist A', 'Steady');
+  const current = chart({ us: country('United States', [steady]) });
+  const previous = chart({ us: country('United States', [steady]) });
+  const now = new Date('2026-11-28T00:00:00.000Z');
+  const drops = noStatedCauseDrops(steady, new Date(now.getTime() - NO_STATED_CAUSE_WAIT_MS));
+
+  const items = computeWorklist({ current, previous, commentary: {}, drops, now });
+
+  expect(items).toEqual([]);
+});
+
 test('does not queue a fallback-tier gem picked from a market with no real local track', () => {
   const previous = chart({
     kr: country('South Korea', [

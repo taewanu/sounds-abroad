@@ -54,25 +54,28 @@ if (publishedCount === 0) {
   process.exit(1);
 }
 
-const { url, backupUrl, total } = await publishStore(
+const publishedAt = new Date().toISOString();
+// The ledger is written before the store, so it keeps every prior record even on
+// a replace: a failed store upload leaves the cards it would have removed live.
+const { url, backupUrl, publishesUrl, total } = await publishStore(
   published,
   live,
   { replace },
   {
-    backupLiveStore: () => backupCommentary(new Date().toISOString()),
+    backupLiveStore: () => backupCommentary(publishedAt),
+    uploadPublishLedger: () =>
+      uploadPublishes(
+        recordPublishes(
+          priorPublishes,
+          Object.keys(published),
+          Object.fromEntries(Object.entries(judgedBy).map(([key, judge]) => [key, { judge }])),
+          publishedAt,
+        ),
+      ),
     uploadStore: uploadCommentary,
   },
 );
 if (backupUrl) console.log(`Backed up current store -> ${backupUrl}`);
-// A replace drops every card it did not publish, so their records go with them.
-const publishesUrl = await uploadPublishes(
-  recordPublishes(
-    replace ? {} : priorPublishes,
-    Object.keys(published),
-    Object.fromEntries(Object.entries(judgedBy).map(([key, judge]) => [key, { judge }])),
-    new Date().toISOString(),
-  ),
-);
 console.log(`Publish ledger updated -> ${publishesUrl}`);
 console.log(
   `Published ${publishedCount} entr(ies), dropped ${dropped.length}; store now ${total} -> ${url}`,

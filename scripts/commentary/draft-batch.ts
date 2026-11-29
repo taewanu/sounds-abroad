@@ -175,19 +175,20 @@ if (survivors === 0) {
 
 // The worklist excludes keys that already have a blurb, so the merge only adds
 // cards.
-const { url, backupUrl, total } = await publishStore(
+const { url, backupUrl, publishesUrl, total } = await publishStore(
   published,
   existing,
   { replace: false },
   {
     backupLiveStore: () => backupCommentary(generatedAt),
+    uploadPublishLedger: () =>
+      uploadPublishes(
+        recordPublishes(priorPublishes, Object.keys(published), answeredBy, generatedAt),
+      ),
     uploadStore: uploadCommentary,
   },
 );
 if (backupUrl) console.log(`Backed up current store -> ${backupUrl}`);
-const publishesUrl = await uploadPublishes(
-  recordPublishes(priorPublishes, Object.keys(published), answeredBy, generatedAt),
-);
 console.log(`Publish ledger updated -> ${publishesUrl}`);
 console.log(
   `Published ${survivors} new blurb(s), dropped ${dropped.length}, ${noCause} with no stated cause; store now ${total} -> ${url}`,

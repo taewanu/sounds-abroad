@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { ANSWERING_MODEL, claudeStdout, HELPER_MODEL } from './__fixtures__/claude-stdout';
 import { CLAUDE_ISOLATION_ARGS, parseClaudeOutput } from './claude-output';
 
-const Answer = z.object({ status: z.string() }).strict();
+const Answer = z.strictObject({ status: z.string() });
 
 test('parseClaudeOutput names the model that called StructuredOutput, not a helper model the result also bills', () => {
   const stdout = claudeStdout({ status: 'grounded' });

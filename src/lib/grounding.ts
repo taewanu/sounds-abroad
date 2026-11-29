@@ -43,15 +43,13 @@ export type GroundingClient = (prompt: string) => Promise<RawGroundingJudgment>;
 
 /**
  * The judge's answer. Forcing the tri-state shape means the shell reads
- * validated fields instead of parsing prose, and `strict` rejects an answer that
- * carries anything else.
+ * validated fields instead of parsing prose, and `z.strictObject` rejects an
+ * answer that carries anything else.
  */
-export const JudgeAnswerSchema = z
-  .object({
-    status: z.enum(['grounded', 'ungrounded', 'uncertain']),
-    reason: z.string(),
-  })
-  .strict();
+export const JudgeAnswerSchema = z.strictObject({
+  status: z.enum(['grounded', 'ungrounded', 'uncertain']),
+  reason: z.string(),
+});
 
 /** `JudgeAnswerSchema` as the `--json-schema` the judge's `claude -p` call takes. */
 export const JUDGE_JSON_SCHEMA = toCliJsonSchema(JudgeAnswerSchema);

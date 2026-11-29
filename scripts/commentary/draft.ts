@@ -126,6 +126,8 @@ const SIGNIFICANCE: Record<WorklistReason, (bestRank: number) => string> = {
   'top-debut': (r) => `a strong move into the upper chart, peaking at #${r}`,
   'local-gem': (r) =>
     `a track distinctly local to where it charts, holding at #${r} there while barely charting anywhere else`,
+  'no-cause-retry': (r) =>
+    `a track still charting, peaking at #${r}, that no source explained when it was last researched`,
 };
 
 /**

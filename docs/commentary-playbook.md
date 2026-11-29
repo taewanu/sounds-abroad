@@ -17,7 +17,7 @@ It is never the song's lyrics. Commentary describes a song; it does not reproduc
 
 ## Draft batch
 
-`pnpm commentary:draft` drafts blurbs for the worklist, routes each through the gate, and merges the survivors into the live store, keeping every existing card. It takes `--limit <n>` (default 5) and an optional `--grep <text>` to target tracks. Both the drafter and the gate spend the Claude subscription, so it runs on the laptop. The drafter writes only `why-charting` cards. When no source states why a track is moving now, it returns no card, and the run reports the track as "no stated cause", apart from a gate drop (ADR-0026). Drops and no-stated-cause results go to a ledger: a key that runs out of gate attempts leaves the worklist, and a no-stated-cause result records its time without spending an attempt, so the worklist holds the key for 14 days and then tries it again.
+`pnpm commentary:draft` drafts blurbs for the worklist, routes each through the gate, and merges the survivors into the live store, keeping every existing card. It takes `--limit <n>` (default 5) and an optional `--grep <text>` to target tracks. Both the drafter and the gate spend the Claude subscription, so it runs on the laptop. The drafter writes only `why-charting` cards. When no source states why a track is moving now, it returns no card, and the run reports the track as "no stated cause", apart from a gate drop (ADR-0026). Drops and no-stated-cause results go to a ledger: a key that runs out of gate attempts leaves the worklist, and a no-stated-cause result records its time without spending an attempt, so the worklist holds the key for 14 days and then tries it again if the track still holds a top-10 rank.
 
 ## Writing by hand
 
@@ -72,11 +72,11 @@ The automated accuracy guard, added by [ADR-0008](adr/0008-risk-tiered-commentar
 
 **Backend.** The judge runs through the local Claude Code binary (`claude -p` with structured output), the only sanctioned way to spend the Claude subscription programmatically: the raw API rejects subscription OAuth and the consumer terms forbid reusing that token elsewhere. Each call carries a fixed harness cost billed against subscription quota, not dollars, so the check fits the current low-volume passes. A high-volume drafting pass would swap the backend for a metered API key, which touches only the injected client, not the verdict logic.
 
-**Model.** The judge and the drafter both pass `--model opus`, an alias that follows the current Opus, so the model can change between runs with no change in the repo. Each records the model that answered: the drop ledger on each drop and no-stated-cause result, and `commentary/v1/publishes.json` for each live card (ADR-0026).
+**Model.** The judge and the drafter both pass `--model opus`, an alias that follows the current Opus, so the model can change between runs with no change in the repo. Each records the model that answered: the drop ledger on each drop and no-stated-cause result, and `commentary/v1/publishes.json` for each card published from 2026-11-28 on (ADR-0026).
 
 ## Judge eval
 
-`pnpm commentary:judge-eval` runs the real judge over 20 fixed cases (`scripts/commentary/__fixtures__/judge-eval.json`) and prints, per case, whether the judge agreed with the expected verdict, then the agreement count and the model that answered. It exits 1 on any disagreement and prints the judge's reason beside the case's note.
+`pnpm commentary:judge-eval` runs the real judge over 20 fixed cases (`scripts/commentary/__fixtures__/judge-eval.json`) and prints, per case, whether the judge agreed with the expected verdict, then the agreement count and the model that answered. A case the judge failed to answer counts as an error, apart from agreement. It exits 1 on any disagreement or error and prints the judge's reason beside the case's note.
 
 - **When:** whenever the `judge` model recorded in `publishes.json` or `drops.json` differs from the one ADR-0026's 2026-11-28 amendment last measured, and after any change to the judge prompt or `JudgeAnswerSchema`.
 - **Cost:** one judge call per case, 20 in all, on the Claude plan. It needs no store credentials, and it never runs in CI or in `pnpm verify`.

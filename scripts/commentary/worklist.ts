@@ -12,7 +12,12 @@ import { DEFAULT_MAX_ATTEMPTS, NO_STATED_CAUSE_WAIT_MS, type DropsStore } from '
  * quantitative gate, an analog to a significance trigger).
  */
 
-export type WorklistReason = 'new-entry' | 'rank-jump' | 'top-debut' | 'local-gem';
+export type WorklistReason =
+  | 'new-entry'
+  | 'rank-jump'
+  | 'top-debut'
+  | 'local-gem'
+  | 'no-cause-retry';
 
 export interface WorklistItem {
   key: string;
@@ -215,9 +220,12 @@ export function computeWorklist(input: {
       topDebutMax,
     );
     // A gem queues even with no rank movement (e.g. a stable local #1 that
-    // would otherwise never re-trigger); a real movement reason still wins
-    // when both apply, since it's the more specific story.
-    const reason = movementReason ?? (isGem ? 'local-gem' : null);
+    // would otherwise never re-trigger), and so does an upper-chart track whose
+    // no-stated-cause wait has ended, since press may now state a cause
+    // (ADR-0026). A real movement reason still wins, as the more specific story.
+    const dueRetry = !Number.isNaN(noStatedCauseAt) && agg.bestRank <= topDebutMax;
+    const reason =
+      movementReason ?? (isGem ? 'local-gem' : null) ?? (dueRetry ? 'no-cause-retry' : null);
     if (!reason) continue;
     const confidence = chartConfidence(agg.countries);
     // A gem is single-market by construction (that's what makes it a gem),

@@ -10,6 +10,10 @@ import { AnsweredBySchema, type AnsweredBy } from './drops';
  * charts (ADR-0007), so a record of how a card was made stays out of
  * commentary.json and out of the published card shape. Read it to see which
  * cards a change in the model behind the `opus` alias touched (ADR-0026).
+ *
+ * It is written before the store, so every card published since it existed has
+ * a record. A record whose key is not in the live store names a card a replace
+ * removed, or a publish whose store upload failed, so read it against the store.
  */
 
 export const PUBLISHES_PATHNAME = 'commentary/v1/publishes.json';

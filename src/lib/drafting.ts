@@ -31,17 +31,16 @@ export const DRAFT_OUTCOMES = ['card', 'no-stated-cause'] as const;
  * a card, and a no-stated-cause draft carries nothing else. There is no claim
  * field: every card is `why-charting`. `sources` is floored at two, the gate's
  * corroboration minimum, so the model aims above the bar rather than at the
- * card schema's one-source floor. `strict` rejects an answer with any other field.
+ * card schema's one-source floor. `z.strictObject` rejects an answer with any
+ * other field.
  */
-export const RawDraftSchema = z
-  .object({
-    outcome: z.enum(DRAFT_OUTCOMES),
-    lead: z.string().optional(),
-    detail: z.string().optional(),
-    tag: z.string().optional(),
-    sources: z.array(z.string()).min(2).optional(),
-  })
-  .strict();
+export const RawDraftSchema = z.strictObject({
+  outcome: z.enum(DRAFT_OUTCOMES),
+  lead: z.string().optional(),
+  detail: z.string().optional(),
+  tag: z.string().optional(),
+  sources: z.array(z.string()).min(2).optional(),
+});
 
 export type RawDraft = z.infer<typeof RawDraftSchema>;
 
