@@ -12,6 +12,7 @@ import {
   type SettleOrigin,
   initGestureState,
   reduce,
+  REST,
   sameEmphasis,
 } from './spin-gesture';
 
@@ -102,7 +103,7 @@ export function SpinSnapControls({
   // every render), and holding it in a ref keeps writes out of the render pass.
   const [initialSim] = useState(() => initGestureState(initialCode));
   const sim = useRef(initialSim);
-  const emphasis = useRef(emphasisOf(initialSim));
+  const emphasis = useRef<Emphasis>(REST);
 
   const applyCamera = () => {
     const s = sim.current;

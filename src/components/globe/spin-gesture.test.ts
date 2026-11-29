@@ -13,6 +13,7 @@ import {
   reduce,
   RELEASE_SPEED,
   RELEASE_STILL_MS,
+  REST,
   TAP_MAX_PX,
 } from './spin-gesture';
 import { STEP_SWEEP } from './spin-select';
@@ -338,6 +339,10 @@ test('a press that stops a fling emphasises nothing until it promises a country'
 
   expect(emphasisOf(caught)).toEqual({ kind: 'off' });
   expect(emphasisOf(promising)).toEqual({ kind: 'promise', code: promising.centredCode });
+});
+
+test('a fresh gesture state rests, which is the emphasis the shell starts from', () => {
+  expect(emphasisOf(initGestureState(DENSE))).toEqual(REST);
 });
 
 test('a press at rest keeps the resting emphasis until it promises a country', () => {

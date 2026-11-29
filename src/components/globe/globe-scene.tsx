@@ -26,7 +26,7 @@ import {
   nextHoverPointer,
 } from './hover-pointer';
 import { triggerLandingHaptic } from './landing-haptic';
-import type { Emphasis, SettleOrigin } from './spin-gesture';
+import { type Emphasis, REST, type SettleOrigin } from './spin-gesture';
 import { pickHoverCountry } from './spin-select';
 import { SpinSnapControls } from './spin-snap-controls';
 import { StarBackdrop } from './star-backdrop';
@@ -94,7 +94,7 @@ function SceneContent() {
   const readMode = useGlobeChart((s) => s.readMode);
   const shuffleSignal = useGlobeChart((s) => s.shuffleSignal);
 
-  const [emphasis, setEmphasis] = useState<Emphasis>({ kind: 'rest' });
+  const [emphasis, setEmphasis] = useState<Emphasis>(REST);
   const emphasisedCode =
     emphasis.kind === 'promise' ? emphasis.code : emphasis.kind === 'rest' ? selectedCode : null;
   const emphasisedIsoNum =

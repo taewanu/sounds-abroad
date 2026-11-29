@@ -176,7 +176,8 @@ const centredAt = (s: GestureState) => rankNearest(s.el, s.az, 1)[0].code;
 // spins too fast to read, and otherwise the country it rests on.
 export type Emphasis = { kind: 'rest' } | { kind: 'promise'; code: string } | { kind: 'off' };
 
-const REST: Emphasis = { kind: 'rest' };
+// A fresh gesture state rests, so the shell starts from this emphasis.
+export const REST: Emphasis = { kind: 'rest' };
 const OFF: Emphasis = { kind: 'off' };
 
 export function emphasisOf(s: GestureState): Emphasis {
