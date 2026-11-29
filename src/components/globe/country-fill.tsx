@@ -24,8 +24,8 @@ const SELECTED_OPACITY = 0.55;
 
 // Inside the hovered border at 1.002, so the depth test keeps the fill off that border.
 const CHARTED_R = 1.001;
-// A starting value that has not been tuned on a device.
-const CHARTED_OPACITY = 0.18;
+// Provisional until tuned on a device.
+const CHARTED_OPACITY = 0.16;
 // Drawn before the other transparent layers, so the outlines and the selected fill sit on top.
 const CHARTED_RENDER_ORDER = -1;
 
