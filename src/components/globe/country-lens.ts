@@ -8,16 +8,16 @@ import type { Emphasis } from './spin-gesture';
 
 const DEG = Math.PI / 180;
 
-// Provisional until tuned on a device: the linear gain at the lens axis while a
-// drag promises a country.
+// Every value below is provisional until tuned on a device.
+// The linear gain at the lens axis while a drag promises a country.
 export const LENS_DRAG_MAGNIFY = 2.4;
-// Provisional until tuned on a device: the gain on the selected country at rest,
-// kept clearly weaker than the drag gain so "you are here" never reads as a promise.
+// The gain on the selected country at rest, kept clearly weaker than the drag gain so
+// "you are here" never reads as a promise.
 export const LENS_REST_MAGNIFY = 1.2;
-// Provisional until tuned on a device: the angle from the axis where the lens ends.
-// A smaller lens keeps more of the gain on the centred country than on its neighbours.
+// The angle from the axis where the lens ends. A smaller lens keeps more of the gain
+// on the centred country than on its neighbours.
 export const LENS_RADIUS = 40 * DEG;
-// Provisional until tuned on a device: how long the gain takes to rise and to fall.
+// How long the gain takes to rise and to fall.
 export const LENS_RAMP_IN_MS = 160;
 export const LENS_RAMP_OUT_MS = 400;
 
@@ -82,18 +82,22 @@ export const lensUniforms = {
   uLensAxis: { value: new Vector3(0, 0, 1) },
   uLensMagnify: { value: 1 },
   uLensRadius: { value: LENS_RADIUS },
+  uLensCosRadius: { value: Math.cos(LENS_RADIUS) },
 };
 
 const LENS_GLSL = /* glsl */ `
 uniform vec3 uLensAxis;
 uniform float uLensMagnify;
 uniform float uLensRadius;
+uniform float uLensCosRadius;
 
 vec3 lensApply(vec3 p) {
   float r = length(p);
   if (r < 1e-6 || uLensMagnify == 1.0) return p;
   vec3 n = p / r;
   float c = clamp(dot(n, uLensAxis), -1.0, 1.0);
+  // Most vertices lie outside the lens, so they leave before any trigonometry.
+  if (c <= uLensCosRadius) return p;
   float theta = acos(c);
   float s = sin(theta);
   // On the axis there is no direction to push toward, and the point stays put anyway.
@@ -118,6 +122,7 @@ export function patchLens(material: Material): void {
     shader.uniforms.uLensAxis = lensUniforms.uLensAxis;
     shader.uniforms.uLensMagnify = lensUniforms.uLensMagnify;
     shader.uniforms.uLensRadius = lensUniforms.uLensRadius;
+    shader.uniforms.uLensCosRadius = lensUniforms.uLensCosRadius;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>\n${LENS_GLSL}`)
       .replace('#include <begin_vertex>', 'vec3 transformed = lensApply( position );');

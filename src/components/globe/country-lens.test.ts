@@ -64,7 +64,10 @@ describe('magnifiedAngle', () => {
   test('meets the unlensed globe at the edge without a crease', () => {
     const h = 1e-6;
 
-    const slope = (magnifiedAngle(LENS_RADIUS - h, LENS_DRAG_MAGNIFY) - (LENS_RADIUS - 2 * h)) / h;
+    const slope =
+      (magnifiedAngle(LENS_RADIUS, LENS_DRAG_MAGNIFY) -
+        magnifiedAngle(LENS_RADIUS - h, LENS_DRAG_MAGNIFY)) /
+      h;
 
     expect(slope).toBeCloseTo(1, 3);
   });
@@ -93,10 +96,10 @@ describe('lensPoint', () => {
 });
 
 describe('rampToward', () => {
-  test('covers most of the distance within the stated duration without passing the target', () => {
+  test('covers 95% of the distance within the stated duration without passing the target', () => {
     const after = rampToward(1, 2, 200, 0.2);
 
-    expect(after).toBeGreaterThan(1.94);
+    expect(after - 1).toBeCloseTo(0.95, 2);
     expect(after).toBeLessThan(2);
   });
 

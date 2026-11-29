@@ -1,7 +1,7 @@
 import { Html } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import { useRef } from 'react';
-import type { Group, Vector3 } from 'three';
+import { type Camera, type Object3D, Vector3 } from 'three';
 
 import { COUNTRIES, type CountryEntry } from '@/lib/countries';
 import { countryLabelPoint } from '@/lib/country-label-point';
@@ -26,6 +26,23 @@ function labelAnchor(rings: CountryRings, country: CountryEntry): Vector3 {
   return anchor;
 }
 
+const anchorAt = new Vector3();
+const lensedAt = new Vector3();
+const lensAxis = new Vector3();
+
+// Projects the label where the lens draws its land. It runs as drei projects the label,
+// with that frame's camera, so the name never trails the magnified land.
+function lensedScreenPosition(
+  el: Object3D,
+  camera: Camera,
+  size: { width: number; height: number },
+): [number, number] {
+  anchorAt.setFromMatrixPosition(el.matrixWorld);
+  lensAxis.copy(camera.position).normalize();
+  lensPoint(lensedAt, anchorAt, lensAxis, lensUniforms.uLensMagnify.value).project(camera);
+  return [((lensedAt.x + 1) / 2) * size.width, ((1 - lensedAt.y) / 2) * size.height];
+}
+
 interface CountryNameLabelProps {
   code: string | null;
   byIsoRings: Map<number, CountryRings>;
@@ -38,33 +55,31 @@ export function CountryNameLabel({ code, byIsoRings }: CountryNameLabelProps) {
   const rings = country ? byIsoRings.get(country.isoNum) : undefined;
   const anchor = country && rings ? labelAnchor(rings, country) : null;
   const labelRef = useRef<HTMLDivElement>(null);
-  const groupRef = useRef<Group>(null);
 
   // A point on the unit globe faces the camera only while its dot product with
   // the camera position exceeds 1; past that horizon the globe hides it.
   useFrame(({ camera }) => {
     const el = labelRef.current;
-    const group = groupRef.current;
-    if (!el || !group || !anchor) return;
-    // Follow the lens, so the name stays on the land the shader magnified.
-    const { uLensAxis, uLensMagnify } = lensUniforms;
-    lensPoint(group.position, anchor, uLensAxis.value, uLensMagnify.value);
+    if (!el || !anchor) return;
     el.style.visibility = anchor.dot(camera.position) > 1 ? 'visible' : 'hidden';
   });
 
   if (!country || !anchor) return null;
   return (
-    <group ref={groupRef} position={anchor}>
-      {/* drei applies its pointerEvents prop only in transform mode, so the wrapper
-          class keeps a press on the label falling through to the globe canvas. */}
-      <Html ref={labelRef} wrapperClass="pointer-events-none">
-        <span
-          data-testid="country-name-label"
-          className="absolute -translate-x-1/2 -translate-y-1/2 text-micro font-semibold tracking-[0.14em] whitespace-nowrap text-fg-1 uppercase select-none [text-shadow:0_0_2px_var(--color-void),0_0_6px_var(--color-void),0_0_12px_rgba(5,6,8,0.9)]"
-        >
-          {country.name}
-        </span>
-      </Html>
-    </group>
+    // drei applies its pointerEvents prop only in transform mode, so the wrapper
+    // class keeps a press on the label falling through to the globe canvas.
+    <Html
+      ref={labelRef}
+      position={anchor}
+      calculatePosition={lensedScreenPosition}
+      wrapperClass="pointer-events-none"
+    >
+      <span
+        data-testid="country-name-label"
+        className="absolute -translate-x-1/2 -translate-y-1/2 text-micro font-semibold tracking-[0.14em] whitespace-nowrap text-fg-1 uppercase select-none [text-shadow:0_0_2px_var(--color-void),0_0_6px_var(--color-void),0_0_12px_rgba(5,6,8,0.9)]"
+      >
+        {country.name}
+      </span>
+    </Html>
   );
 }

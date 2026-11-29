@@ -9,8 +9,9 @@ import {
 } from './country-lens';
 import type { Emphasis } from './spin-gesture';
 
-// Under this gap the ramp lands on its target, so a lens at rest runs no distortion.
-const SNAP = 1e-3;
+// Under this gap the ramp lands on its target, so a lens switched off ends at a gain of
+// exactly 1 and the shader skips it.
+const LAND_GAP = 1e-3;
 
 interface LensDriverProps {
   emphasis: Emphasis['kind'];
@@ -32,7 +33,7 @@ export function LensDriver({ emphasis, reducedMotion }: LensDriverProps) {
       dt,
     );
     // Reduced motion cuts straight to no distortion rather than easing out of it.
-    uLensMagnify.value = reducedMotion || Math.abs(next - target) < SNAP ? target : next;
+    uLensMagnify.value = reducedMotion || Math.abs(next - target) < LAND_GAP ? target : next;
     uLensAxis.value.copy(camera.position).normalize();
   });
 
