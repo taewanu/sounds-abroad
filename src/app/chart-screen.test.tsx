@@ -1224,7 +1224,7 @@ describe('ChartScreen playlist playback', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string) => {
-        const id = decodeURIComponent(url.split('/').pop() ?? '');
+        const id = decodeURIComponent(url.split('/').at(-2) ?? '');
         return new Response(
           JSON.stringify({
             id,
@@ -1525,6 +1525,62 @@ describe('ChartScreen playlist playback', () => {
     // stick, every later arrival at the country would open it instead of the
     // songs chart, which is ADR-0017 reversed by the back door.
     expect(selectedTab()).toBe('Top Songs');
+  });
+
+  test("a continuation that lands after a trip abroad shows the playing country's own list", async () => {
+    const SHARING = 'yy';
+    const SHARING_VERSION = playlistTrack(1, 'Sharing version');
+    const charts: ChartFile = {
+      ...PLAYLIST_CHARTS,
+      countries: {
+        ...PLAYLIST_CHARTS.countries,
+        [SHARING]: { ...PLAYLIST_CHARTS.countries[PL_CODE], name: 'Sharing country' },
+      },
+    };
+    // The playing country's read of the next chart waits until released, so the
+    // listener can travel while it is in flight.
+    let landContinuation = () => {};
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        const [id, cc] = url.split('/').slice(-2).map(decodeURIComponent);
+        const tracks = cc === SHARING && id === PL_SECOND ? [SHARING_VERSION] : TRACKS_BY_CHART[id];
+        const res = new Response(
+          JSON.stringify({ id, lastUpdated: '2026-07-21T00:00:00.000Z', tracks }),
+          { status: 200 },
+        );
+        if (cc === PL_CODE && id === PL_SECOND) {
+          await new Promise<void>((resolve) => {
+            landContinuation = resolve;
+          });
+        }
+        return res;
+      }),
+    );
+    followHistoryWrites();
+    const { browseTo, tapMiniPlayer } = browsing(charts);
+    await openChart(PL_FIRST_LABEL);
+    playPreview(FIRST_TAIL.name, FIRST_TAIL.artist);
+    await browseTo(SHARING);
+    await openChart(PL_SECOND_LABEL);
+    await openChart('Top Songs');
+
+    await act(async () => {
+      audioEngine.end();
+    });
+    await tapMiniPlayer();
+    await act(async () => {
+      landContinuation();
+    });
+
+    expect(selectedTab()).toBe(PL_SECOND_LABEL);
+    // Rows name their artist and the mini-player does not; the one row is the
+    // track now playing, hence its pause label.
+    expect(
+      screen
+        .getAllByRole('button', { name: / preview of .+ by / })
+        .map((row) => row.getAttribute('aria-label')),
+    ).toEqual([`Pause preview of ${SECOND_ONLY.name} by ${SECOND_ONLY.artist}`]);
   });
 
   // Rolls out of the country's last playlist chart into the drawn country, so

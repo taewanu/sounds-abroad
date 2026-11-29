@@ -20,7 +20,7 @@ Add a row when you add an ADR. Move a record to Historical only once no running 
 | [0013](0013-bake-track-spread-at-crawl-time.md)            | Crawl      | Bake per-track spread at crawl time, derive gem selection at read time                                                                                     |
 | [0014](0014-gem-selection-triggers-commentary.md)          | Commentary | A country's gem triggers commentary regardless of rank movement                                                                                            |
 | [0015](0015-apple-storefront-playlists-as-chart-axis.md)   | Crawl      | Apple storefront playlists as a second chart axis                                                                                                          |
-| [0016](0016-eager-songs-lazy-playlist-tracks.md)           | Delivery   | Songs and playlist metadata stay eager; playlist tracks and the deeper songs tail load on demand                                                           |
+| [0016](0016-eager-songs-lazy-playlist-tracks.md)           | Delivery   | Songs and playlist metadata stay eager; playlist tracks and the deeper songs tail load on demand. Its id-only keying is superseded by 0027                 |
 | [0017](0017-charts-as-peers-within-a-country.md)           | Client     | Charts are peers within a country, and only within one                                                                                                     |
 | [0018](0018-static-home-with-client-side-landing-roll.md)  | Delivery   | A static home route with a client-side landing roll                                                                                                        |
 | [0019](0019-path-segment-country-urls.md)                  | Delivery   | Path-segment country URLs (`/c/<code>`)                                                                                                                    |
@@ -31,6 +31,7 @@ Add a row when you add an ADR. Move a record to Historical only once no running 
 | [0024](0024-vite-plus-lints-formats-and-runs-hooks.md)     | Toolchain  | Vite+ lints, formats and runs the git hooks; Next.js still builds                                                                                          |
 | [0025](0025-base-ui-under-own-base-components.md)          | Client     | Base UI under the repo's own base components, which own focus, press and transitions                                                                       |
 | [0026](0026-why-now-or-nothing-commentary.md)              | Commentary | A card says why a song is moving now, or there is none. Drafting, grounding and the no-cause wait are built; the top-10 queue, expiry and schedule are not |
+| [0027](0027-playlist-files-keyed-by-country.md)            | Delivery   | Each country stores and serves its own version of a playlist's track list                                                                                  |
 | [0029](0029-external-dispatch-for-the-crawl.md)            | Crawl      | A Cloudflare Worker starts the crawl at its four slots; Sentry alerts when none has succeeded in 15 hours                                                  |
 
 ## Historical

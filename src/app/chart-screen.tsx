@@ -235,7 +235,7 @@ function ChartScreenInner({
   // the one playing. `current` is put back where the mode filtered it away.
   const tracksOf = useCallback(
     (code: string, ref: ChartRef, current: ChartTrack | null = null): ChartTrack[] | null => {
-      if (isPlaylistRef(ref)) return peekChart(ref);
+      if (isPlaylistRef(ref)) return peekChart(code, ref);
       const eager = charts.countries[code]?.tracks ?? null;
       if (eager === null) return null;
       // The reading playback was started in, not the one on screen: the two part
@@ -263,6 +263,13 @@ function ChartScreenInner({
   useEffect(() => {
     onScreenRef.current = { countryCode, chartRef: chart.ref };
   }, [countryCode, chart.ref]);
+  // The sheet's open as of the last commit, for the same deferred half: an open
+  // captured when the continuation began reads the cache of whichever country
+  // was on screen then, not the one the continuation lands in.
+  const openChartRef = useRef(openChart);
+  useEffect(() => {
+    openChartRef.current = openChart;
+  }, [openChart]);
   const [snap, setSnap] = useState<SnapState>('peek');
   const [scrollSignal, setScrollSignal] = useState(0);
   const [focusIntent, setFocusIntent] = useState<{
@@ -490,7 +497,7 @@ function ChartScreenInner({
   const continueWithinCountry = useCallback(
     async (fromCode: string, fromRef: ChartRef, fromTrack: ChartTrack) => {
       const refs = playlistsAfter(charts.countries[fromCode], fromRef);
-      const landing = await planChartContinuation(refs, readChart);
+      const landing = await planChartContinuation(refs, (ref) => readChart(fromCode, ref));
       const { currentTrack, currentCountryCode, currentChartRef, toggle } = audioStore.getState();
       // The listener may have chosen something else while the read was in
       // flight; committing then would pull them out of it.
@@ -524,10 +531,10 @@ function ChartScreenInner({
       // that, and playback is theirs to hear, not to be moved by.
       const displayed = onScreenRef.current;
       if (displayed.countryCode === fromCode && displayed.chartRef === fromRef) {
-        openChart(landing.ref);
+        openChartRef.current(landing.ref);
       }
     },
-    [audioStore, heardIn, charts.countries, readChart, openChart, flashSkip, rollOutOfCountry],
+    [audioStore, heardIn, charts.countries, readChart, flashSkip, rollOutOfCountry],
   );
 
   const playAdjacent = useCallback(
