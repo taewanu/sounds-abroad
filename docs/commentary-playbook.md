@@ -71,3 +71,14 @@ The automated accuracy guard, added by [ADR-0008](adr/0008-risk-tiered-commentar
 **Scope.** It grounds the lead, the optional detail and the tag against the cited sources, counting a claim as grounded when any one source states it. On a partial fetch failure the judge reads whichever sources loaded: a claim whose only support was unreachable simply reads as ungrounded and drops. A non-HTTPS citation fails the schema, which blocks the whole file. The card is dropped without judging in two cases: every source is unreachable, or any cited source is a refused target (an address the pipeline must not dial). A blurb citing a forbidden target is suspect as a whole, so none of its sources are fetched.
 
 **Backend.** The judge runs through the local Claude Code binary (`claude -p` with structured output), the only sanctioned way to spend the Claude subscription programmatically: the raw API rejects subscription OAuth and the consumer terms forbid reusing that token elsewhere. Each call carries a fixed harness cost billed against subscription quota, not dollars, so the check fits the current low-volume passes. A high-volume drafting pass would swap the backend for a metered API key, which touches only the injected client, not the verdict logic.
+
+**Model.** The judge and the drafter both pass `--model opus`, an alias that follows the current Opus, so the model can change between runs with no change in the repo. Each records the model that answered: the drop ledger on each drop and no-stated-cause result, and `commentary/v1/publishes.json` for each live card (ADR-0026).
+
+## Judge eval
+
+`pnpm commentary:judge-eval` runs the real judge over 20 fixed cases (`scripts/commentary/__fixtures__/judge-eval.json`) and prints, per case, whether the judge agreed with the expected verdict, then the agreement count and the model that answered. It exits 1 on any disagreement and prints the judge's reason beside the case's note.
+
+- **When:** whenever the `judge` model recorded in `publishes.json` or `drops.json` differs from the one ADR-0026's 2026-11-28 amendment last measured, and after any change to the judge prompt or `JudgeAnswerSchema`.
+- **Cost:** one judge call per case, 20 in all, on the Claude plan. It needs no store credentials, and it never runs in CI or in `pnpm verify`.
+- **After a run:** record the agreement and the answering model in ADR-0026's amendment. A disagreement is read against the case's `note`: a judge that passes a `not-grounded` case would publish a wrong claim, so fix the prompt before the next publish; one that fails a `grounded` case only costs coverage.
+- **Changing the set:** add a case when a live drop or publish shows a judgment the set does not cover. A `live` case cuts its source to the passages the claims rest on, and a `synthetic` one uses an invented artist and page.

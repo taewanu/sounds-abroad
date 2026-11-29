@@ -1,6 +1,6 @@
 # ADR-0026: A card says why a song is moving now, or there is no card
 
-**Status:** Accepted (2026-11-26), partly built. The drafter, grounding, drop ledger and the worklist's no-cause wait follow "Why-now or nothing"; the worklist's top N, Expiry and Scheduled drafting are not built, and until they ship the code follows ADR-0007 there, so check `main` before assuming any of them. Amends [ADR-0007](0007-out-of-band-human-curated-commentary.md), whose cards persist and are never regenerated, whose significance trigger queues only movers, and whose drafting runs only by hand, and [ADR-0009](0009-fully-automated-commentary-gate.md), whose drafting lets a stable fact stand in when no source states a cause and whose grounding leaves the tag unread. The gate keeps ADR-0009's shape: binary checks on the whole card, and no human in the path. The owner set the top N and the expiry length on 2026-11-26 as estimates, not measurements, and the cadence waits on one measured run.
+**Status:** Accepted (2026-11-26), partly built. The drafter, grounding, drop ledger and the worklist's no-cause wait follow "Why-now or nothing"; the worklist's top N, Expiry and Scheduled drafting are not built, and until they ship the code follows ADR-0007 there, so check `main` before assuming any of them. Amends [ADR-0007](0007-out-of-band-human-curated-commentary.md), whose cards persist and are never regenerated, whose significance trigger queues only movers, and whose drafting runs only by hand, and [ADR-0009](0009-fully-automated-commentary-gate.md), whose drafting lets a stable fact stand in when no source states a cause and whose grounding leaves the tag unread. The gate keeps ADR-0009's shape: binary checks on the whole card, and no human in the path. The owner set the top N and the expiry length on 2026-11-26 as estimates, not measurements, and the cadence waits on one measured run. Amended 2026-11-28 and built: both calls use the `opus` alias, parse their answer with the schema that generated it, and record which model answered.
 
 ## Context
 
@@ -150,3 +150,29 @@ No estimate is made here, because a card's cost in quota is unmeasured. What a r
 - Anthropic defines "ordinary, individual usage" in a way that excludes an unattended schedule, or applies the products-and-services sentence to it.
 - No-cause results still fill most of each run after the backlog drains: give a no-cause retry its own, longer interval than the expiry length.
 - The share of baked rows with a card stays near zero after the backlog drains: the cause search or the allowlist, not this policy, is the next lever.
+
+## Amendment (2026-11-28): the model that answers, and the schema it answers to
+
+The owner set four rules for the drafter and the judge on 2026-11-28. Until then neither `claude -p` call named a model, so each ran on whatever the CLI defaulted to, and nothing recorded which one that was.
+
+- **Both calls pass `--model opus`, the alias, not a full model id.** Each role names it once: `DRAFTER_MODEL` in `scripts/commentary/draft.ts` and `JUDGE_MODEL` in `scripts/commentary/ground.ts`.
+- **One Zod schema per answer.** `RawDraftSchema` (`src/lib/drafting.ts`) and `JudgeAnswerSchema` (`src/lib/grounding.ts`) each generate the `--json-schema` their call sends, through `z.toJSONSchema`, and the same schema parses the answer (`parseClaudeOutput` in `src/lib/claude-output.ts`). A line that is not JSON, an error result, an answer the schema rejects, or an answer no model claims drops the card, as any judge failure does under ADR-0009.
+- **Each ledger records the model that answered.** The drop ledger stores it per event (`lastTriedBy` for a gate drop, `noStatedCauseBy` for a no-stated-cause result), and a publish ledger beside it (`commentary/v1/publishes.json`, `scripts/commentary/publishes.ts`) stores which model drafted and which judged each live card. Neither the card nor `src/lib/chart-schema.ts` carries it.
+- **A fixed set of 20 judge cases is rerun whenever the recorded judge model changes.** `pnpm commentary:judge-eval` runs the real judge over `scripts/commentary/__fixtures__/judge-eval.json` and reports agreement and the model that answered. It spends one judge call per case on the plan, so it never runs in CI or in `pnpm verify`. Measured 2026-11-28: 20 of 20 agree, every judgment given by `claude-opus-5-5`.
+
+Each rule has its reason:
+
+- **The alias,** because it follows the current Opus without a commit, where a full id keeps the pipeline on one model until someone edits it and stops working once that model is retired. The cost is that the model can change between two runs with no change in the repo, which the next two rules exist to catch.
+- **One schema,** because the schema sent and the checks run on the answer were written separately before: a JSON string in each shell, and hand-written field checks after it. Generated from one definition, the two cannot drift.
+- **Recording the model,** because under an alias the ledgers are the only place a model change shows. The record stays off the card because readers have no use for it, and the published chart shape is a human's decision in this repo.
+- **The eval on a model change,** because a new model can read the STATES threshold differently, and a judge that turns lenient publishes wrong claims with no other signal. A judge that turns strict only costs coverage, which the eval shows too.
+
+**The model that answered is read from the output stream, not from the billing map.** The result's `modelUsage` lists every model a call billed, and a judge call with `--model opus` bills two. One call observed on 2026-11-28 with Claude Code 2.1.332:
+
+- `modelUsage` listed `claude-opus-5-5` (2 input, 387 output, 12,372 cache-creation tokens) and `claude-haiku-5-5` (1,236 input, 257 output).
+- The result's own `usage` matched the Opus entry token for token, and no part of it matched the Haiku entry.
+- Rerun with `--output-format stream-json --verbose`, every assistant message named `claude-opus-5-5`, including the one that called `StructuredOutput`, which carries the answer. No message named `claude-haiku-5-5`.
+
+So Haiku serves a side call the CLI makes itself, and recording every billed model would name a model that never answered. Both calls now print the stream, and the pipeline records the model of the last message that called `StructuredOutput`. The stream is larger than the single result object: about 33 KB for a judge call, most of it the init event's tool list, against the judge's 1 MB buffer. The drafter's stream also carries its search and fetch results and is unmeasured against its 8 MB buffer; a stream that overflows fails the call, which drops the draft.
+
+**Meter:** the `judge` model in `publishes.json` and `drops.json`. When it differs from the model the last eval measured, above, rerun the eval and record the new result here.
