@@ -131,9 +131,33 @@ async function fetchChartPart<T>(
   return parsed.data;
 }
 
-/** Reads one playlist's track list (ADR-0016). */
-export function fetchPlaylistFile(chartsUrl: string, playlistId: string): Promise<PlaylistFile> {
-  return fetchChartPart(chartsUrl, 'playlists', playlistId, PlaylistFileSchema, (file) => file.id);
+/** Where one country's version of a playlist's track list lives (ADR-0027). */
+export function playlistFolder(countryCode: string): string {
+  return `playlists/${encodeURIComponent(countryCode)}`;
+}
+
+/**
+ * Reads one country's version of a playlist's track list (ADR-0027), or the
+ * file keyed by id alone when no country is given.
+ *
+ * Falls back to the id-only file when the country has none: runs before
+ * ADR-0027 wrote only those, and they stay in the store, so a chart the payload
+ * advertises before a crawl has written its country's file still opens.
+ */
+export async function fetchPlaylistFile(
+  chartsUrl: string,
+  playlistId: string,
+  countryCode?: string,
+): Promise<PlaylistFile> {
+  const readFrom = (folder: string) =>
+    fetchChartPart(chartsUrl, folder, playlistId, PlaylistFileSchema, (file) => file.id);
+  if (countryCode === undefined) return readFrom('playlists');
+  try {
+    return await readFrom(playlistFolder(countryCode));
+  } catch (err) {
+    if (!(err instanceof ChartPartFetchError && err.status === 404)) throw err;
+    return readFrom('playlists');
+  }
 }
 
 /** Reads one country's chart beyond the rows that travel eagerly. */

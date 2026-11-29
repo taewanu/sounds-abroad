@@ -12,7 +12,9 @@ import { PlaylistIdSchema } from '@/lib/url-schema';
 export const runtime = 'nodejs';
 
 /**
- * Serves one playlist's track list to the browser.
+ * Serves a playlist's track list to the browser: the asking country's version
+ * at `/api/playlist/<id>/<cc>` (ADR-0027), and the file keyed by id alone at
+ * `/api/playlist/<id>`, which a page loaded before ADR-0027 still asks for.
  *
  * The read goes through here rather than straight from the page because the
  * store answers without a cross-origin header and its location is server-only
@@ -22,9 +24,12 @@ export const runtime = 'nodejs';
  */
 export async function readPlaylist(
   _req: Request,
-  { params }: { params: Promise<{ id: string }> },
+  { params }: { params: Promise<{ id: string; cc?: string }> },
 ): Promise<Response> {
-  const { id } = await params;
+  const { id, cc } = await params;
+  if (cc !== undefined && !/^[a-z]{2}$/.test(cc)) {
+    return json({ error: 'not a country code' }, 400, CHART_LIFETIME);
+  }
   if (!PlaylistIdSchema.safeParse(id).success) {
     return json({ error: 'not a playlist id' }, 400, CHART_LIFETIME);
   }
@@ -36,7 +41,7 @@ export async function readPlaylist(
   }
 
   try {
-    const file = await fetchPlaylistFile(chartsUrl, id);
+    const file = await fetchPlaylistFile(chartsUrl, id, cc);
     // Matches the charts payload's own freshness: one crawl writes both, and a
     // revalidation clears them together through the shared tag.
     return json(file, 200, CHART_LIFETIME);
@@ -52,7 +57,7 @@ export async function readPlaylist(
         category: 'playlist',
         level: 'warning',
         message: 'playlist.upstream_failed',
-        data: { playlistId: id, tag: MUSIC_CHARTS_TAG },
+        data: { country: cc, playlistId: id, tag: MUSIC_CHARTS_TAG },
       });
       return json({ error: 'upstream failed' }, 502, NEVER_STORE);
     }

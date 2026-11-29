@@ -93,7 +93,9 @@ export interface CrawlAllDeps {
 export interface PlaylistAxisWiring {
   fetchPlaylists: (cc: string) => Promise<ApplePlaylist[]>;
   fetchPlaylistPage: (playlistId: string, appleUrl: string) => Promise<PlaylistTrack[]>;
-  uploadPlaylistFile: (file: PlaylistFile) => Promise<unknown>;
+  // Keyed by country as well as id: storefronts sharing an id each serve their
+  // own list, so one country's upload must never stand in for another's.
+  uploadPlaylistFile: (countryCode: string, file: PlaylistFile) => Promise<unknown>;
 }
 
 /**
@@ -634,7 +636,7 @@ async function crawlPlaylistAxis(run: PlaylistAxisRun): Promise<PlaylistAxisRepo
     // advertising a chart whose track list never arrived.
     if (attempt) {
       for (const file of attempt.result.files) {
-        await axis.uploadPlaylistFile(file);
+        await axis.uploadPlaylistFile(cc, file);
       }
     }
   }

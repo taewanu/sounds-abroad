@@ -190,9 +190,14 @@ function scrapedTracks(): PlaylistTrack[] {
   return [scrapedTrack('t1', 1)];
 }
 
+interface UploadedPlaylistFile {
+  countryCode: string;
+  file: PlaylistFile;
+}
+
 interface AxisHarness {
   deps: CrawlAllDeps;
-  uploaded: PlaylistFile[];
+  uploaded: UploadedPlaylistFile[];
 }
 
 function makeDeps(input: {
@@ -201,13 +206,13 @@ function makeDeps(input: {
   fetchPrevious?: () => Promise<ChartFile | null>;
   countries?: readonly CountryEntry[];
 }): AxisHarness {
-  const uploaded: PlaylistFile[] = [];
-  const lookupTracks = vi.fn<BatchLookup>(async (ids) => {
+  const uploaded: UploadedPlaylistFile[] = [];
+  const lookupTracks = vi.fn<BatchLookup>(async (ids, cc) => {
     const resolved = new Map<string, LookupResult>();
     for (const id of ids) {
       resolved.set(id, {
         id,
-        previewUrl: `https://preview/${id}.m4a`,
+        previewUrl: `https://preview/${cc}/${id}.m4a`,
         genre: 'K-Pop',
       });
     }
@@ -234,8 +239,8 @@ function makeDeps(input: {
           return feed;
         }),
         fetchPlaylistPage: input.fetchPlaylistPage ?? vi.fn(async () => scrapedTracks()),
-        uploadPlaylistFile: vi.fn(async (file: PlaylistFile) => {
-          uploaded.push(file);
+        uploadPlaylistFile: vi.fn(async (countryCode: string, file: PlaylistFile) => {
+          uploaded.push({ countryCode, file });
         }),
       },
     },
@@ -260,7 +265,10 @@ test('publishes a track file for every surviving playlist', async () => {
 
   await crawlAll(deps);
 
-  expect(uploaded.map((file) => file.id).sort()).toEqual(['pl.kr', 'pl.ng']);
+  expect(uploaded.map(({ countryCode, file }) => `${countryCode}/${file.id}`).sort()).toEqual([
+    'kr/pl.kr',
+    'ng/pl.ng',
+  ]);
 });
 
 test('drops a playlist every storefront carries', async () => {
@@ -483,6 +491,74 @@ test('publishes no charts when a playlist file fails to upload', async () => {
 
   await expect(crawlAll(deps)).rejects.toThrow('blob write failed');
   expect(deps.uploadCharts).not.toHaveBeenCalled();
+});
+
+// Twelve, so a playlist listed by three of them still passes the locality
+// filter, which keeps a quarter of the storefronts or fewer.
+const STOREFRONTS: CountryEntry[] = Array.from({ length: 12 }, (_, index) => ({
+  ...KR,
+  code: `s${String.fromCharCode(97 + index)}`,
+  name: `Storefront ${index}`,
+}));
+
+const SHARED_BY: Record<string, string[]> = {
+  'pl.three': [STOREFRONTS[2], STOREFRONTS[5], STOREFRONTS[9]].map(({ code }) => code),
+  'pl.two': [STOREFRONTS[5], STOREFRONTS[10]].map(({ code }) => code),
+};
+
+/** A storefront's own listing of a playlist: the id travels, the name and link do not. */
+function listedIn(cc: string, id: string): ApplePlaylist {
+  return {
+    ...applePlaylist(id),
+    name: `${id} in ${cc}`,
+    appleUrl: `https://music.apple.com/${cc}/playlist/${id}`,
+  };
+}
+
+/** Every storefront lists one playlist of its own, plus each shared one it carries. */
+function sharingFeeds(): Record<string, ApplePlaylist[]> {
+  return Object.fromEntries(
+    STOREFRONTS.map(({ code }) => [
+      code,
+      [
+        listedIn(code, `pl.only-${code}`),
+        ...Object.keys(SHARED_BY)
+          .filter((id) => SHARED_BY[id].includes(code))
+          .map((id) => listedIn(code, id)),
+      ],
+    ]),
+  );
+}
+
+test('writes one playlist file per country entry, however many countries share its id', async () => {
+  const feedsByCc = sharingFeeds();
+  const entries = Object.entries(feedsByCc).flatMap(([cc, feed]) =>
+    feed.map((playlist) => `${cc}/${playlist.id}`),
+  );
+  const { deps, uploaded } = makeDeps({ feedsByCc, countries: STOREFRONTS });
+
+  await crawlAll(deps);
+
+  const keys = uploaded.map(({ countryCode, file }) => `${countryCode}/${file.id}`);
+  expect(keys).toHaveLength(entries.length);
+  expect(keys.sort()).toEqual(entries.sort());
+});
+
+test("a shared playlist's file in each carrying country holds that country's own lookup", async () => {
+  const shared = 'pl.three';
+  const { deps, uploaded } = makeDeps({ feedsByCc: sharingFeeds(), countries: STOREFRONTS });
+
+  await crawlAll(deps);
+
+  const written = uploaded.filter(({ file }) => file.id === shared);
+  expect(written.map(({ countryCode }) => countryCode).sort()).toEqual(
+    [...SHARED_BY[shared]].sort(),
+  );
+  for (const { countryCode, file } of written) {
+    expect(file.tracks.map((track) => track.previewUrl)).toEqual(
+      scrapedTracks().map((track) => `https://preview/${countryCode}/${track.id}.m4a`),
+    );
+  }
 });
 
 test('reports how many ids the run asked about against how many resolved', async () => {
