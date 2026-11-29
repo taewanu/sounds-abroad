@@ -225,7 +225,7 @@ function makeDeps(input: {
       countries: input.countries ?? [KR, NG],
       fetchRss: vi.fn(async (cc: string) => rssFor(cc)),
       lookupTracks,
-      uploadCharts: vi.fn(async () => 'https://blob/charts.json'),
+      uploadCharts: vi.fn(async () => ({ url: 'https://blob/charts.json', entrySize: 0 })),
       uploadSongsTail: vi.fn(async () => {}),
       triggerRevalidate: vi.fn(async () => {}),
       fetchPrevious: input.fetchPrevious,

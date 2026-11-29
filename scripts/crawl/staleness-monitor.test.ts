@@ -1,6 +1,6 @@
 import { expect, test, vi } from 'vitest';
 
-import { PlaylistContractError } from './run';
+import { CacheHeadroomError, PlaylistContractError } from './run';
 import { CRAWL_MONITOR_SLUG, crawlMonitorConfig, crawlWithHeartbeat } from './staleness-monitor';
 
 function stubSentry() {
@@ -29,14 +29,17 @@ test('crawlWithHeartbeat reports and rethrows without checking in when the crawl
   expect(sentry.captureCheckIn).not.toHaveBeenCalled();
 });
 
-test('crawlWithHeartbeat checks in, reports and rethrows a playlist contract break, which follows the publish', async () => {
-  const sentry = stubSentry();
-  const contractBreak = new PlaylistContractError(10, 9);
+test.each([
+  ['a playlist contract break', new PlaylistContractError(10, 9)],
+  ['a chart file past its headroom target', new CacheHeadroomError(2_097_152)],
+])(
+  'crawlWithHeartbeat checks in, reports and rethrows %s, which follows the publish',
+  async (_, fault) => {
+    const sentry = stubSentry();
 
-  await expect(crawlWithHeartbeat(() => Promise.reject(contractBreak), sentry)).rejects.toBe(
-    contractBreak,
-  );
+    await expect(crawlWithHeartbeat(() => Promise.reject(fault), sentry)).rejects.toBe(fault);
 
-  expect(sentry.captureCheckIn).toHaveBeenCalledOnce();
-  expect(sentry.captureException).toHaveBeenCalledExactlyOnceWith(contractBreak);
-});
+    expect(sentry.captureCheckIn).toHaveBeenCalledOnce();
+    expect(sentry.captureException).toHaveBeenCalledExactlyOnceWith(fault);
+  },
+);
