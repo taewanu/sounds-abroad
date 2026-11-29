@@ -1,60 +1,75 @@
 import { Html } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
-import { useRef } from 'react';
-import type { Vector3 } from 'three';
+import { useRef, type RefObject } from 'react';
 
-import { COUNTRIES, type CountryEntry } from '@/lib/countries';
-import { countryLabelPoint } from '@/lib/country-label-point';
 import type { CountryRings } from '@/lib/country-outlines';
-import { latLonToVec3 } from '@/lib/lat-lon-to-vec3';
 
-const COUNTRY_BY_CODE = new Map(COUNTRIES.map((c) => [c.code, c]));
-
-// A drag can name a new country every few frames, and the label search takes milliseconds
-// on the largest outlines, so each country's anchor is searched once.
-const ANCHORS = new WeakMap<CountryRings, Vector3>();
-
-function labelAnchor(rings: CountryRings, country: CountryEntry): Vector3 {
-  let anchor = ANCHORS.get(rings);
-  if (!anchor) {
-    const { lat, lon } = countryLabelPoint(rings, country);
-    anchor = latLonToVec3(lat, lon);
-    ANCHORS.set(rings, anchor);
-  }
-  return anchor;
-}
+import { facesCamera, namedCountry, namedEntry, type NamedCountry } from './country-name-pick';
 
 interface CountryNameLabelProps {
-  code: string | null;
+  hoveredCode: string | null;
+  selectedCode: string | null;
+  selectedHoldsName: boolean;
   byIsoRings: Map<number, CountryRings>;
 }
 
-// Names a country on its land, away from its borders, rather than at
-// the capital the globe centres on.
-export function CountryNameLabel({ code, byIsoRings }: CountryNameLabelProps) {
-  const country = code !== null ? COUNTRY_BY_CODE.get(code) : undefined;
-  const rings = country ? byIsoRings.get(country.isoNum) : undefined;
-  const anchor = country && rings ? labelAnchor(rings, country) : null;
-  const labelRef = useRef<HTMLDivElement>(null);
+// Names a country on its land, away from its borders, rather than at the capital
+// the globe centres on.
+export function CountryNameLabel({
+  hoveredCode,
+  selectedCode,
+  selectedHoldsName,
+  byIsoRings,
+}: CountryNameLabelProps) {
+  const selected = namedEntry(selectedCode, byIsoRings);
+  const hoveredEntry = namedEntry(hoveredCode, byIsoRings);
+  // Hovering the selected country reuses its tag rather than mounting a second one.
+  const hovered = hoveredEntry?.country.code === selectedCode ? null : hoveredEntry;
+  const selectedRef = useRef<HTMLSpanElement>(null);
+  const hoveredRef = useRef<HTMLSpanElement>(null);
 
-  // A point on the unit globe faces the camera only while its dot product with
-  // the camera position exceeds 1; past that horizon the globe hides it.
+  // Which name shows depends on the camera, so each frame toggles the two labels
+  // directly rather than re-rendering.
   useFrame(({ camera }) => {
-    const el = labelRef.current;
-    if (!el || !anchor) return;
-    el.style.visibility = anchor.dot(camera.position) > 1 ? 'visible' : 'hidden';
+    const picked = namedCountry(hovered, selected, camera.position, selectedHoldsName);
+    // drei mounts a new tag's text in a later task, so the selected name stays until it lands.
+    const shown = picked === hovered && !hoveredRef.current ? selected : picked;
+    const visible = (entry: NamedCountry | null) =>
+      entry !== null && entry === shown && facesCamera(entry.anchor, camera.position);
+    setVisible(selectedRef, visible(selected));
+    setVisible(hoveredRef, visible(hovered));
   });
 
-  if (!country || !anchor) return null;
+  return (
+    <>
+      {selected && <NameTag entry={selected} tagRef={selectedRef} />}
+      {hovered && <NameTag entry={hovered} tagRef={hoveredRef} />}
+    </>
+  );
+}
+
+function setVisible(ref: RefObject<HTMLSpanElement | null>, visible: boolean) {
+  if (ref.current) ref.current.style.visibility = visible ? 'visible' : 'hidden';
+}
+
+interface NameTagProps {
+  entry: NamedCountry;
+  tagRef: RefObject<HTMLSpanElement | null>;
+}
+
+function NameTag({ entry, tagRef }: NameTagProps) {
   return (
     // drei applies its pointerEvents prop only in transform mode, so the wrapper
     // class keeps a press on the label falling through to the globe canvas.
-    <Html ref={labelRef} position={anchor} wrapperClass="pointer-events-none">
+    <Html position={entry.anchor} wrapperClass="pointer-events-none">
       <span
+        ref={tagRef}
         data-testid="country-name-label"
+        // Hidden until the first frame decides which name shows and whether it faces the camera.
+        style={{ visibility: 'hidden' }}
         className="absolute -translate-x-1/2 -translate-y-1/2 text-micro font-semibold tracking-[0.14em] whitespace-nowrap text-fg-1 uppercase select-none [text-shadow:0_0_2px_var(--color-void),0_0_6px_var(--color-void),0_0_12px_rgba(5,6,8,0.9)]"
       >
-        {country.name}
+        {entry.country.name}
       </span>
     </Html>
   );

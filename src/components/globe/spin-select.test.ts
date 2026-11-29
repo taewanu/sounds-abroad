@@ -1,17 +1,17 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { type Camera, PerspectiveCamera, Vector2, Vector3 } from 'three';
+import type { GeometryCollection, Topology } from 'topojson-specification';
 import { expect, test } from 'vitest';
 
-import { COUNTRIES, type CountryEntry } from '@/lib/countries';
+import { COUNTRIES } from '@/lib/countries';
+import { indexCountryRings } from '@/lib/country-at-point';
+import { countryLabelPoint } from '@/lib/country-label-point';
+import { buildCountryOutlines } from '@/lib/country-outlines';
 import { latLonToVec3 } from '@/lib/lat-lon-to-vec3';
 
-import {
-  pickHoverCountry,
-  pickNearestToPoint,
-  pickSnapCountry,
-  pickStep,
-  projectFrontCountries,
-  rankNearest,
-} from './spin-select';
+import { pickHoverCountry, pickSnapCountry, pickStep, rankNearest } from './spin-select';
 
 const GLOBE_RADIUS = 3.5;
 const DEG = Math.PI / 180;
@@ -19,6 +19,13 @@ const DEG = Math.PI / 180;
 const HORIZON = Math.acos(1 / GLOBE_RADIUS);
 const SIZE = 600;
 const OFF_LIMB_PX = 6;
+
+const { byIsoRings } = buildCountryOutlines(
+  JSON.parse(
+    readFileSync(join(process.cwd(), 'public/data/countries-50m.json'), 'utf-8'),
+  ) as Topology<{ countries: GeometryCollection }>,
+);
+const index = indexCountryRings(byIsoRings);
 
 function directionOf(code: string): Vector3 {
   const country = COUNTRIES.find((c) => c.code === code);
@@ -37,19 +44,6 @@ function cameraFacing(direction: Vector3): PerspectiveCamera {
   return camera;
 }
 
-function farthestFrom(direction: Vector3): string {
-  let farthest = COUNTRIES[0].code;
-  let minDot = Infinity;
-  for (const country of COUNTRIES) {
-    const dot = directionOf(country.code).dot(direction);
-    if (dot < minDot) {
-      minDot = dot;
-      farthest = country.code;
-    }
-  }
-  return farthest;
-}
-
 function tiltedFrom(code: string, angle: number): Vector3 {
   const centre = directionOf(code);
   const axis = new Vector3().crossVectors(centre, new Vector3(0, 1, 0)).normalize();
@@ -61,43 +55,23 @@ function screenOf(code: string, camera: Camera): Vector2 {
   return new Vector2(((ndc.x + 1) / 2) * SIZE, ((1 - ndc.y) / 2) * SIZE);
 }
 
-function screenAt(country: CountryEntry, sx: number, sy: number) {
-  return { country, sx, sy };
-}
+test.each(COUNTRIES.map((c) => [c.code, c] as const))(
+  'pickHoverCountry names the country whose label point is under the cursor (%s)',
+  (_, country) => {
+    const point = countryLabelPoint(byIsoRings.get(country.isoNum)!, country);
+    const camera = cameraFacing(latLonToVec3(point.lat, point.lon));
 
-test('projectFrontCountries keeps the faced country and drops its far-side opposite', () => {
-  const faced = COUNTRIES[0];
-  const facedDirection = directionOf(faced.code);
-  const opposite = farthestFrom(facedDirection);
+    expect(pickHoverCountry(camera, SIZE, SIZE, SIZE / 2, SIZE / 2, index)).toBe(country.code);
+  },
+);
 
-  const codes = projectFrontCountries(cameraFacing(facedDirection), 800, 600).map(
-    (screen) => screen.country.code,
-  );
+test('pickHoverCountry returns null when the cursor is over open ocean', () => {
+  const camera = cameraFacing(latLonToVec3(0, -140));
 
-  expect(codes).toContain(faced.code);
-  expect(codes).not.toContain(opposite);
+  expect(pickHoverCountry(camera, SIZE, SIZE, SIZE / 2, SIZE / 2, index)).toBeNull();
 });
 
-test('projectFrontCountries keeps a country just inside the limb and drops it just behind', () => {
-  const [country] = COUNTRIES;
-  const inside = cameraFacing(tiltedFrom(country.code, HORIZON - DEG));
-  const behind = cameraFacing(tiltedFrom(country.code, HORIZON + DEG));
-
-  const codesInside = projectFrontCountries(inside, SIZE, SIZE).map((s) => s.country.code);
-  const codesBehind = projectFrontCountries(behind, SIZE, SIZE).map((s) => s.country.code);
-
-  expect(codesInside).toContain(country.code);
-  expect(codesBehind).not.toContain(country.code);
-});
-
-test('pickHoverCountry names the country whose centre is under the cursor', () => {
-  const [faced] = COUNTRIES;
-  const camera = cameraFacing(directionOf(faced.code));
-
-  expect(pickHoverCountry(camera, SIZE, SIZE, SIZE / 2, SIZE / 2)).toBe(faced.code);
-});
-
-test('pickHoverCountry returns null when the cursor is off the globe beside a country centre', () => {
+test('pickHoverCountry returns null when the cursor is just off the globe beside a country', () => {
   const [country] = COUNTRIES;
   const camera = cameraFacing(tiltedFrom(country.code, HORIZON - DEG));
   const middle = new Vector2(SIZE / 2, SIZE / 2);
@@ -108,25 +82,7 @@ test('pickHoverCountry returns null when the cursor is off the globe beside a co
     .setLength(centre.distanceTo(middle) + OFF_LIMB_PX)
     .add(middle);
 
-  expect(pickHoverCountry(camera, SIZE, SIZE, offGlobe.x, offGlobe.y)).toBeNull();
-});
-
-test('pickNearestToPoint returns the candidate closest to the point', () => {
-  const [near, mid, far] = COUNTRIES;
-  const candidates = [screenAt(near, 100, 100), screenAt(mid, 300, 300), screenAt(far, 500, 100)];
-
-  expect(pickNearestToPoint(candidates, 290, 310, 44)).toBe(mid.code);
-});
-
-test('pickNearestToPoint returns null when the nearest candidate is beyond maxPx', () => {
-  const [only] = COUNTRIES;
-  const candidates = [screenAt(only, 100, 100)];
-
-  expect(pickNearestToPoint(candidates, 200, 100, 44)).toBeNull();
-});
-
-test('pickNearestToPoint returns null when no candidates are given', () => {
-  expect(pickNearestToPoint([], 0, 0, 44)).toBeNull();
+  expect(pickHoverCountry(camera, SIZE, SIZE, offGlobe.x, offGlobe.y, index)).toBeNull();
 });
 
 test('rankNearest ranks the country under the rest direction first', () => {

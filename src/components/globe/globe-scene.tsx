@@ -1,12 +1,14 @@
 'use client';
 
-import { Canvas, useThree } from '@react-three/fiber';
-import { Suspense, use, useCallback, useEffect, useRef, useState } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PerspectiveCamera } from 'three';
 
 import { SONGS_CHART } from '@/lib/chart-ref';
 import { chartPath, countryCodeFromPath } from '@/lib/chart-url';
 import { COUNTRIES } from '@/lib/countries';
+import { type IndexedCountry, indexCountryRings } from '@/lib/country-at-point';
+import type { CountryOutlines } from '@/lib/country-outlines';
 import { addVisited, pickShuffleCountry } from '@/lib/fairness-draw';
 import { globeChartStore, useGlobeChart } from '@/lib/globe-chart-store';
 import { getCountryOutlinesPromise } from '@/lib/topo-loader';
@@ -17,6 +19,12 @@ import { cameraForViewport } from './camera-fit';
 import { ChartedCountryFill, SelectedCountryFill } from './country-fill';
 import { CountryNameLabel } from './country-name-label';
 import { CountryOutlinesLayer } from './country-outlines';
+import {
+  type HoverPointer,
+  type HoverPointerEvent,
+  NO_HOVER_POINTER,
+  nextHoverPointer,
+} from './hover-pointer';
 import { triggerLandingHaptic } from './landing-haptic';
 import type { Emphasis, SettleOrigin } from './spin-gesture';
 import { pickHoverCountry } from './spin-select';
@@ -33,23 +41,46 @@ const SPIN_HORIZONTAL_LOCK = false;
 const SPIN_FAIR = true;
 const FALLBACK_CODE = 'us';
 
-function CountryLayers({
-  hoveredIsoNum,
-  emphasisedCode,
-  emphasisedIsoNum,
-}: {
-  hoveredIsoNum: number | null;
+interface EmphasisedLayersProps {
+  // The one country named and filled: the one a drag promises, none during a flick,
+  // and otherwise the selected one.
   emphasisedCode: string | null;
   emphasisedIsoNum: number | null;
-}) {
+  // False during a flick, when nothing is named, so a cursor cannot name a country either.
+  hoverable: boolean;
+}
+
+function CountryLayers(props: EmphasisedLayersProps) {
   const outlines = use(getCountryOutlinesPromise());
   if (!outlines) return null;
+  return <LoadedCountryLayers outlines={outlines} {...props} />;
+}
+
+function LoadedCountryLayers({
+  outlines,
+  emphasisedCode,
+  emphasisedIsoNum,
+  hoverable,
+}: EmphasisedLayersProps & { outlines: CountryOutlines }) {
+  const index = useMemo(() => indexCountryRings(outlines.byIsoRings), [outlines.byIsoRings]);
+  const [hover, setHover] = useState<Hover>(NO_HOVER);
+  const hoveredCode = hoverable ? hover.hoveredCode : null;
+  const hoveredIsoNum =
+    hoveredCode !== null && hoveredCode !== emphasisedCode
+      ? (ISO_BY_CODE.get(hoveredCode) ?? null)
+      : null;
   return (
     <>
       <CountryOutlinesLayer data={outlines} hoveredIsoNum={hoveredIsoNum} />
       <ChartedCountryFill byIsoRings={outlines.byIsoRings} />
       <SelectedCountryFill selectedIsoNum={emphasisedIsoNum} byIsoRings={outlines.byIsoRings} />
-      <CountryNameLabel code={emphasisedCode} byIsoRings={outlines.byIsoRings} />
+      <CountryNameLabel
+        hoveredCode={hoveredCode}
+        selectedCode={emphasisedCode}
+        selectedHoldsName={hover.selectedHoldsName}
+        byIsoRings={outlines.byIsoRings}
+      />
+      <PointerHover index={index} onHoverChange={setHover} />
     </>
   );
 }
@@ -68,12 +99,6 @@ function SceneContent() {
     emphasis.kind === 'promise' ? emphasis.code : emphasis.kind === 'rest' ? selectedCode : null;
   const emphasisedIsoNum =
     emphasisedCode !== null ? (ISO_BY_CODE.get(emphasisedCode) ?? null) : null;
-
-  const [hoveredCode, setHoveredCode] = useState<string | null>(null);
-  const hoveredIsoNum =
-    hoveredCode !== null && hoveredCode !== emphasisedCode
-      ? (ISO_BY_CODE.get(hoveredCode) ?? null)
-      : null;
 
   // The anti-repeat memory lives in the globe-chart store (the chart draws
   // from it too); the globe owns the writes. Seed it once with whatever the
@@ -146,12 +171,11 @@ function SceneContent() {
       </mesh>
       <Suspense fallback={null}>
         <CountryLayers
-          hoveredIsoNum={hoveredIsoNum}
           emphasisedCode={emphasisedCode}
           emphasisedIsoNum={emphasisedIsoNum}
+          hoverable={emphasis.kind !== 'off'}
         />
       </Suspense>
-      <PointerHover onHoverChange={setHoveredCode} />
       <SpinSnapControls
         initialCode={initialCode}
         targetCode={selectedCode}
@@ -170,37 +194,63 @@ function SceneContent() {
   );
 }
 
-// Tracks the country under a mouse or pen cursor; touch input never hovers.
-function PointerHover({ onHoverChange }: { onHoverChange: (code: string | null) => void }) {
-  const camera = useThree((s) => s.camera);
+interface Hover {
+  hoveredCode: string | null;
+  selectedHoldsName: boolean;
+}
+
+const NO_HOVER: Hover = { hoveredCode: null, selectedHoldsName: false };
+
+// Tracks the country under a mouse or pen cursor. The pick runs once a frame, not
+// per pointer event, so it also follows the land as the globe turns under a still cursor.
+function PointerHover({
+  index,
+  onHoverChange,
+}: {
+  index: readonly IndexedCountry[];
+  onHoverChange: (hover: Hover) => void;
+}) {
   const gl = useThree((s) => s.gl);
+  const pointer = useRef<HoverPointer>(NO_HOVER_POINTER);
+  const reported = useRef(NO_HOVER);
 
   useEffect(() => {
     const el = gl.domElement;
-    const onMove = (e: PointerEvent) => {
-      if (e.pointerType === 'touch' || e.buttons !== 0) return;
+    const feed = (event: HoverPointerEvent) => {
+      pointer.current = nextHoverPointer(pointer.current, event);
+    };
+    const feedPointer = (type: 'down' | 'up' | 'move') => (e: PointerEvent) => {
       const rect = el.getBoundingClientRect();
-      onHoverChange(
-        pickHoverCountry(
-          camera,
-          rect.width,
-          rect.height,
-          e.clientX - rect.left,
-          e.clientY - rect.top,
-        ),
-      );
+      const at = { x: e.clientX - rect.left, y: e.clientY - rect.top };
+      feed({ type, at, pointerType: e.pointerType, button: e.button, buttons: e.buttons });
     };
-    // A press starts a step or a spin, which turns the globe under a still cursor.
-    const clear = () => onHoverChange(null);
+    const onDown = feedPointer('down');
+    const onUp = feedPointer('up');
+    const onMove = feedPointer('move');
+    const onLeave = () => feed({ type: 'leave' });
+    el.addEventListener('pointerdown', onDown);
+    el.addEventListener('pointerup', onUp);
     el.addEventListener('pointermove', onMove);
-    el.addEventListener('pointerdown', clear);
-    el.addEventListener('pointerleave', clear);
+    el.addEventListener('pointerleave', onLeave);
     return () => {
+      el.removeEventListener('pointerdown', onDown);
+      el.removeEventListener('pointerup', onUp);
       el.removeEventListener('pointermove', onMove);
-      el.removeEventListener('pointerdown', clear);
-      el.removeEventListener('pointerleave', clear);
+      el.removeEventListener('pointerleave', onLeave);
     };
-  }, [camera, gl, onHoverChange]);
+  }, [gl]);
+
+  useFrame(({ camera, size }) => {
+    const { cursor, stepClickAt } = pointer.current;
+    const hoveredCode = cursor
+      ? pickHoverCountry(camera, size.width, size.height, cursor.x, cursor.y, index)
+      : null;
+    const selectedHoldsName = stepClickAt !== null;
+    const last = reported.current;
+    if (hoveredCode === last.hoveredCode && selectedHoldsName === last.selectedHoldsName) return;
+    reported.current = { hoveredCode, selectedHoldsName };
+    onHoverChange(reported.current);
+  });
 
   return null;
 }
