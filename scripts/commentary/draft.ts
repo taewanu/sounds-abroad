@@ -1,12 +1,14 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
-import type { Commentary } from '../../src/lib/chart-schema';
+import { CLAUDE_ISOLATION_ARGS, CLAUDE_OUTPUT_ARGS } from '../../src/lib/claude-output';
 import {
   draftBlurb,
+  parseDraftEnvelope,
+  RAW_DRAFT_JSON_SCHEMA,
   type DraftClient,
   type DraftInput,
-  type RawDraft,
+  type DraftResult,
 } from '../../src/lib/drafting';
 import type { WorklistItem, WorklistReason } from './worklist';
 
@@ -14,7 +16,7 @@ import type { WorklistItem, WorklistReason } from './worklist';
  * The drafting shell: the subprocess half of auto-drafting, whose pure prompt
  * and validation logic live in `src/lib/drafting.ts`. It maps a worklist item to
  * the prompt facts, runs `claude -p` with web search to research and draft, and
- * routes the result through the seam. Kept out of unit tests on purpose — it
+ * routes the result through the seam. Kept out of unit tests on purpose: it
  * spends the subscription and reaches the network; the tested seam and the
  * `toDraftInput` mapping below hold the decision logic.
  */
@@ -22,24 +24,11 @@ import type { WorklistItem, WorklistReason } from './worklist';
 const execFileAsync = promisify(execFile);
 
 /**
- * The structured-output contract handed to `claude -p`. Forcing the draft shape
- * means the shell reads validated fields instead of parsing prose; the claim
- * enum keeps the model on a known tier. `sources` is floored at two here, the
- * gate's corroboration minimum, so the model aims above the bar rather than at
- * the schema's one-source floor.
+ * The model alias the drafter asks for. An alias, not a pinned id, so drafting
+ * follows the current Opus; the batch records the model that drafted in the
+ * drop and publish ledgers (ADR-0026).
  */
-const RAW_DRAFT_SCHEMA = JSON.stringify({
-  type: 'object',
-  properties: {
-    lead: { type: 'string' },
-    detail: { type: 'string' },
-    tag: { type: 'string' },
-    claim: { type: 'string', enum: ['what-it-is', 'why-charting'] },
-    sources: { type: 'array', items: { type: 'string' }, minItems: 2 },
-  },
-  required: ['lead', 'tag', 'claim', 'sources'],
-  additionalProperties: false,
-});
+export const DRAFTER_MODEL = 'opus';
 
 /**
  * Names why the drafter subprocess failed, in one line.
@@ -83,7 +72,7 @@ export function describeSubprocessFailure(error: unknown, timeoutMs: number): st
  * A DraftClient backed by the local Claude Code binary. Unlike the grounding
  * judge, the drafter must research before writing, so it keeps the web tools:
  * `--tools` makes only WebSearch and WebFetch available, and `--allowedTools`
- * permits them — both are needed, since in non-interactive mode an available
+ * permits them; both are needed, since in non-interactive mode an available
  * but un-permitted tool is auto-denied and the model drafts blind. The narrow
  * surface (no Bash/Edit) keeps it scoped rather than `--dangerously-skip-
  * permissions`. `--setting-sources ""` still strips project settings to a clean
@@ -92,8 +81,9 @@ export function describeSubprocessFailure(error: unknown, timeoutMs: number): st
  * raw API rejects subscription OAuth), behind this seam so an SDK key can
  * replace it in one place later.
  *
- * Throws on any non-zero exit, timeout, non-JSON output, or error envelope, so
- * the caller fails closed to no card rather than drafting against nothing.
+ * Throws on any non-zero exit or timeout, and on any output `parseDraftEnvelope`
+ * rejects, so the caller fails closed to no card rather than drafting against
+ * nothing.
  */
 export function createClaudeDrafter(timeoutMs = 180_000): DraftClient {
   return async (prompt) => {
@@ -104,30 +94,23 @@ export function createClaudeDrafter(timeoutMs = 180_000): DraftClient {
         [
           '-p',
           prompt,
-          '--output-format',
-          'json',
+          ...CLAUDE_OUTPUT_ARGS,
           '--json-schema',
-          RAW_DRAFT_SCHEMA,
+          RAW_DRAFT_JSON_SCHEMA,
+          '--model',
+          DRAFTER_MODEL,
           '--tools',
           'WebSearch,WebFetch',
           '--allowedTools',
           'WebSearch,WebFetch',
-          '--setting-sources',
-          '',
+          ...CLAUDE_ISOLATION_ARGS,
         ],
         { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 },
       ));
     } catch (error) {
       throw new Error(describeSubprocessFailure(error, timeoutMs), { cause: error });
     }
-    const envelope = JSON.parse(stdout) as {
-      is_error?: boolean;
-      structured_output?: unknown;
-    };
-    if (envelope.is_error || !envelope.structured_output) {
-      throw new Error('Drafter returned no structured output.');
-    }
-    return envelope.structured_output as RawDraft;
+    return parseDraftEnvelope(stdout);
   };
 }
 
@@ -143,6 +126,8 @@ const SIGNIFICANCE: Record<WorklistReason, (bestRank: number) => string> = {
   'top-debut': (r) => `a strong move into the upper chart, peaking at #${r}`,
   'local-gem': (r) =>
     `a track distinctly local to where it charts, holding at #${r} there while barely charting anywhere else`,
+  'no-cause-retry': (r) =>
+    `a track still charting, peaking at #${r}, that no source explained when it was last researched`,
 };
 
 /**
@@ -162,14 +147,14 @@ export function toDraftInput(item: WorklistItem): DraftInput {
 /**
  * Draft one blurb for a worklist item end to end. The fail-closed boundary: a
  * throw from the drafter (subprocess down, timeout, bad output) drops only this
- * card as null, never aborting the batch. The draft is still only a candidate;
- * the publish gate decides what ships.
+ * card as null, never aborting the batch. A card is still only a candidate; the
+ * publish gate decides what ships.
  */
 export async function draftEntry(
   item: WorklistItem,
   generatedAt: string,
   drafter: DraftClient,
-): Promise<Commentary | null> {
+): Promise<DraftResult | null> {
   try {
     return await draftBlurb(toDraftInput(item), generatedAt, drafter);
   } catch (error) {

@@ -14,25 +14,57 @@
  * cheaper mistake.
  */
 
+import { z } from 'zod';
+
+import type { Commentary } from './chart-schema';
+import { parseClaudeOutput, toCliJsonSchema } from './claude-output';
 import { fenceUntrusted } from './prompt-fence';
 
 export interface GroundingVerdict {
   grounded: boolean;
   reason: string;
+  /** The model that judged, when the judge ran and its client named it. */
+  model?: string;
 }
 
 /**
- * What the injected client returns: the model's own judgment. `status` is
- * typed as a string, not the three-way union, because it is parsed from model
- * output and can be anything; the seam defends against unexpected values rather
- * than trusting the shape.
+ * What the injected client returns: the model's own judgment, and the model
+ * that gave it. `status` is typed as a string, not the three-way union, because
+ * a client also reports its own failure as a status (`error`), and the seam
+ * defends against any value rather than trusting the client.
  */
 export interface RawGroundingJudgment {
   status: string;
   reason?: string;
+  model?: string;
 }
 
 export type GroundingClient = (prompt: string) => Promise<RawGroundingJudgment>;
+
+/**
+ * The judge's answer. Forcing the tri-state shape means the shell reads
+ * validated fields instead of parsing prose, and `z.strictObject` rejects an
+ * answer that carries anything else.
+ */
+export const JudgeAnswerSchema = z.strictObject({
+  status: z.enum(['grounded', 'ungrounded', 'uncertain']),
+  reason: z.string(),
+});
+
+/** `JudgeAnswerSchema` as the `--json-schema` the judge's `claude -p` call takes. */
+export const JUDGE_JSON_SCHEMA = toCliJsonSchema(JudgeAnswerSchema);
+
+/**
+ * Reads the judge's `claude -p` stdout into a judgment. Any envelope or answer
+ * that fails `parseClaudeOutput` becomes the `error` status, which
+ * `gradeGrounding` treats as not grounded, so the card drops (ADR-0009).
+ */
+export function parseJudgeEnvelope(stdout: string): RawGroundingJudgment {
+  const out = parseClaudeOutput(stdout, JudgeAnswerSchema);
+  return out.ok
+    ? { ...out.answer, model: out.model }
+    : { status: 'error', reason: out.reason, model: out.model };
+}
 
 /**
  * The judge prompt. It states the STATES threshold explicitly and asks for a
@@ -60,15 +92,18 @@ export function buildGroundingPrompt(claimText: string, sourceText: string): str
 /**
  * The verdict seam: build the prompt from the blurb's claims, ask the injected
  * client, and collapse its judgment into the boolean the gate classifier
- * routes on. An empty `detail` grounds the lead alone.
+ * routes on. The tag is judged with the lead and detail, since it names why the
+ * song is moving now and the card shows it (ADR-0026). An empty `detail` is
+ * left out.
  */
 export async function gradeGrounding(
-  lead: string,
-  detail: string | undefined,
+  claims: Pick<Commentary, 'lead' | 'detail' | 'tag'>,
   sourceText: string,
   judge: GroundingClient,
 ): Promise<GroundingVerdict> {
-  const claimText = [lead, detail].filter((t): t is string => Boolean(t && t.trim())).join('\n\n');
+  const claimText = [claims.lead, claims.detail, claims.tag]
+    .filter((t): t is string => Boolean(t && t.trim()))
+    .join('\n\n');
   const raw = await judge(buildGroundingPrompt(claimText, sourceText));
   return interpretJudgment(raw);
 }
@@ -82,11 +117,13 @@ export async function gradeGrounding(
 function interpretJudgment(raw: RawGroundingJudgment): GroundingVerdict {
   const status = raw.status?.trim();
   const reason = raw.reason?.trim();
+  const model = raw.model ? { model: raw.model } : {};
   if (status === 'grounded' && reason) {
-    return { grounded: true, reason };
+    return { grounded: true, reason, ...model };
   }
   return {
     grounded: false,
     reason: reason || `No usable judgment (status: ${status || 'missing'}).`,
+    ...model,
   };
 }

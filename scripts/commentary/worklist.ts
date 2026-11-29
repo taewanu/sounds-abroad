@@ -2,7 +2,7 @@ import { EAGER_TRACK_COUNT, type ChartFile, type Country } from '../../src/lib/c
 import { DEFAULT_LANG, commentaryKey, type CommentaryStore } from '../../src/lib/commentary-store';
 import { COUNTRIES, type Region } from '../../src/lib/countries';
 import { countryGem } from '../../src/lib/select-gem';
-import { DEFAULT_MAX_ATTEMPTS, type DropsStore } from './drops';
+import { DEFAULT_MAX_ATTEMPTS, NO_STATED_CAUSE_WAIT_MS, type DropsStore } from './drops';
 
 /**
  * The worklist for a refinement pass: which charting tracks still need a blurb.
@@ -12,7 +12,12 @@ import { DEFAULT_MAX_ATTEMPTS, type DropsStore } from './drops';
  * quantitative gate, an analog to a significance trigger).
  */
 
-export type WorklistReason = 'new-entry' | 'rank-jump' | 'top-debut' | 'local-gem';
+export type WorklistReason =
+  | 'new-entry'
+  | 'rank-jump'
+  | 'top-debut'
+  | 'local-gem'
+  | 'no-cause-retry';
 
 export interface WorklistItem {
   key: string;
@@ -182,8 +187,13 @@ export function computeWorklist(input: {
   current: ChartFile;
   previous: ChartFile | null;
   commentary: CommentaryStore;
-  /** Per-key record of prior gate drops; tracks at the attempt budget are skipped. */
+  /**
+   * Per-key record of prior drafts; tracks at the attempt budget, or inside a
+   * no-stated-cause wait, are skipped.
+   */
   drops?: DropsStore;
+  /** The clock the no-stated-cause wait is measured against. */
+  now?: Date;
   options?: WorklistOptions;
 }): WorklistItem[] {
   const lang = input.options?.lang ?? DEFAULT_LANG;
@@ -192,6 +202,7 @@ export function computeWorklist(input: {
   const suppressLowConfidence = input.options?.suppressLowConfidence ?? false;
   const maxAttempts = input.options?.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
   const drops = input.drops ?? {};
+  const now = (input.now ?? new Date()).getTime();
 
   const current = aggregateByKey(input.current, lang);
   const previousBest = bestRankByKey(input.previous, lang);
@@ -202,6 +213,9 @@ export function computeWorklist(input: {
   for (const [key, agg] of current) {
     if (key in input.commentary) continue; // cache hit: never regenerate
     if ((drops[key]?.attempts ?? 0) >= maxAttempts) continue; // tombstoned: retries spent
+    // An absent or unparseable time is NaN, which never compares as inside the wait.
+    const noStatedCauseAt = Date.parse(drops[key]?.noStatedCauseAt ?? '');
+    if (now - noStatedCauseAt < NO_STATED_CAUSE_WAIT_MS) continue; // no stated cause yet: wait
     const isGem = gems.has(key);
     // Snapshots rank only the eager rows, so a track charting nowhere above
     // them has no earlier rank to have moved from.
@@ -210,9 +224,12 @@ export function computeWorklist(input: {
         ? classify(agg.bestRank, previousBest.get(key), hasHistory, jumpBy, topDebutMax)
         : null;
     // A gem queues even with no rank movement (e.g. a stable local #1 that
-    // would otherwise never re-trigger); a real movement reason still wins
-    // when both apply, since it's the more specific story.
-    const reason = movementReason ?? (isGem ? 'local-gem' : null);
+    // would otherwise never re-trigger), and so does an upper-chart track whose
+    // no-stated-cause wait has ended, since press may now state a cause
+    // (ADR-0026). A real movement reason still wins, as the more specific story.
+    const dueRetry = !Number.isNaN(noStatedCauseAt) && agg.bestRank <= topDebutMax;
+    const reason =
+      movementReason ?? (isGem ? 'local-gem' : null) ?? (dueRetry ? 'no-cause-retry' : null);
     if (!reason) continue;
     const confidence = chartConfidence(agg.countries);
     // A gem is single-market by construction (that's what makes it a gem),

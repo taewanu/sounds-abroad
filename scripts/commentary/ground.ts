@@ -2,8 +2,11 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 
 import type { Commentary } from '../../src/lib/chart-schema';
+import { CLAUDE_ISOLATION_ARGS, CLAUDE_OUTPUT_ARGS } from '../../src/lib/claude-output';
 import {
   gradeGrounding,
+  JUDGE_JSON_SCHEMA,
+  parseJudgeEnvelope,
   type GroundingClient,
   type GroundingVerdict,
 } from '../../src/lib/grounding';
@@ -13,7 +16,7 @@ import { assertAllowedTarget, guardedFetch, RefusedTargetError } from '../lib/ou
  * The grounding shell: the network-and-subprocess half of the check whose pure
  * verdict logic lives in `src/lib/grounding.ts`. It fetches a blurb's cited
  * sources, runs the `claude -p` judge, and routes the result through the seam.
- * Kept out of unit tests on purpose — it touches the network and a subprocess;
+ * Kept out of unit tests on purpose: it touches the network and a subprocess;
  * the tested seam holds the decision logic.
  */
 
@@ -29,18 +32,12 @@ const execFileAsync = promisify(execFile);
 export const SOURCE_TEXT_CEILING = 40_000;
 
 /**
- * The structured-output contract handed to `claude -p`. Forcing the tri-state
- * shape means the shell reads one validated field instead of parsing prose.
+ * The model alias the judge asks for. An alias, not a pinned id, so the judge
+ * follows the current Opus; the model that judged is recorded in the ledgers
+ * for every card it judged, and `pnpm commentary:judge-eval` reruns when it
+ * changes (ADR-0026).
  */
-const JUDGE_SCHEMA = JSON.stringify({
-  type: 'object',
-  properties: {
-    status: { type: 'string', enum: ['grounded', 'ungrounded', 'uncertain'] },
-    reason: { type: 'string' },
-  },
-  required: ['status', 'reason'],
-  additionalProperties: false,
-});
+export const JUDGE_MODEL = 'opus';
 
 /**
  * Fetch a cited source and reduce it to plain text for the judge. Strips markup
@@ -78,9 +75,9 @@ export async function fetchSourceText(
  * `--setting-sources ''` strip the agentic surface to a single classification
  * turn; `--json-schema` forces the verdict into `.structured_output`.
  *
- * Fail-closed: any non-zero exit, timeout, non-JSON output, error envelope, or
- * missing structured output yields a status the seam treats as not-grounded,
- * which drops the card (ADR-0009).
+ * Fail-closed: any non-zero exit or timeout, and any output `parseJudgeEnvelope`
+ * rejects, yields a status the seam treats as not-grounded, which drops the
+ * card (ADR-0009).
  */
 export function createClaudeJudge(timeoutMs = 60_000): GroundingClient {
   return async (prompt) => {
@@ -90,31 +87,21 @@ export function createClaudeJudge(timeoutMs = 60_000): GroundingClient {
         [
           '-p',
           prompt,
-          '--output-format',
-          'json',
+          ...CLAUDE_OUTPUT_ARGS,
           '--json-schema',
-          JUDGE_SCHEMA,
+          JUDGE_JSON_SCHEMA,
+          '--model',
+          JUDGE_MODEL,
           '--tools',
           '',
-          '--setting-sources',
-          '',
+          ...CLAUDE_ISOLATION_ARGS,
         ],
-        // The judge answers a small JSON verdict; sized to that, not to the
-        // fetched pages, which are already truncated before the prompt (#322).
+        // The judge's stream holds no tool results, only its init event, a few
+        // short messages and the verdict (about 33 KB); sized to that, not to the
+        // fetched pages, which go in the prompt the stream never echoes (#322).
         { timeout: timeoutMs, maxBuffer: 1024 * 1024 },
       );
-      const envelope = JSON.parse(stdout) as {
-        is_error?: boolean;
-        structured_output?: { status?: unknown; reason?: unknown };
-      };
-      const out = envelope.structured_output;
-      if (envelope.is_error || !out || typeof out.status !== 'string') {
-        return { status: 'error', reason: 'Judge returned no usable verdict.' };
-      }
-      return {
-        status: out.status,
-        reason: typeof out.reason === 'string' ? out.reason : undefined,
-      };
+      return parseJudgeEnvelope(stdout);
     } catch {
       return { status: 'error', reason: 'Judge invocation failed.' };
     }
@@ -209,7 +196,7 @@ export async function groundEntry(
   const combined = combineSourceTexts(texts);
   if (!combined.ok) return combined.verdict;
   try {
-    return await gradeGrounding(entry.lead, entry.detail, combined.sourceText, deps.judge);
+    return await gradeGrounding(entry, combined.sourceText, deps.judge);
   } catch {
     return {
       grounded: false,
