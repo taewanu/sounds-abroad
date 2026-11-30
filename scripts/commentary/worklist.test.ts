@@ -6,7 +6,12 @@ import {
   type Country,
   type Track,
 } from '../../src/lib/chart-schema';
-import { commentaryKey, type CommentaryStore } from '../../src/lib/commentary-store';
+import type { Commentary } from '../../src/lib/chart-schema';
+import {
+  COMMENTARY_EXPIRY_MS,
+  commentaryKey,
+  type CommentaryStore,
+} from '../../src/lib/commentary-store';
 import { NO_STATED_CAUSE_WAIT_MS, type DropsStore } from './drops';
 import { chartConfidence, computeWorklist } from './worklist';
 
@@ -31,18 +36,25 @@ function chart(countries: ChartFile['countries']): ChartFile {
   return { lastUpdated: '2026-05-16T00:00:00.000Z', countries };
 }
 
+const NOW = new Date('2026-05-16T12:00:00.000Z');
+
+function card(overrides: Partial<Commentary> = {}): Commentary {
+  return {
+    lead: 'Already written.',
+    tag: 'new entry',
+    claim: 'why-charting',
+    sources: ['https://example.com/a'],
+    generatedAt: NOW.toISOString(),
+    ...overrides,
+  };
+}
+
 function storeWith(...keys: string[]): CommentaryStore {
-  const store: CommentaryStore = {};
-  for (const key of keys) {
-    store[key] = {
-      lead: 'Already written.',
-      tag: 'new entry',
-      claim: 'why-charting',
-      sources: ['https://example.com/a'],
-      generatedAt: '2026-05-16T00:00:00.000Z',
-    };
-  }
-  return store;
+  return Object.fromEntries(keys.map((key) => [key, card()]));
+}
+
+function agedBy(ms: number): string {
+  return new Date(NOW.getTime() - ms).toISOString();
 }
 
 test('dedups a track that charts in several countries into one item', () => {
@@ -61,18 +73,62 @@ test('dedups a track that charts in several countries into one item', () => {
   ]);
 });
 
-test('excludes a track that already has commentary (cache hit)', () => {
+test('excludes a track whose why-charting card is within its expiry', () => {
   const current = chart({
     us: country('United States', [track(1, 'Artist A', 'Song A')]),
   });
-  const commentary = storeWith(commentaryKey('en', 'Artist A', 'Song A'));
+  const commentary = {
+    [commentaryKey('en', 'Artist A', 'Song A')]: card({
+      generatedAt: agedBy(COMMENTARY_EXPIRY_MS - 1),
+    }),
+  };
 
-  const items = computeWorklist({ current, previous: null, commentary });
+  const items = computeWorklist({ current, previous: null, commentary, now: NOW });
 
   expect(items).toEqual([]);
 });
 
-test('excludes a track that has spent its drop attempts (tombstoned)', () => {
+test('queues a top-N track whose why-charting card has reached its expiry', () => {
+  const current = chart({
+    us: country('United States', [track(1, 'Artist A', 'Song A')]),
+  });
+  const commentary = {
+    [commentaryKey('en', 'Artist A', 'Song A')]: card({
+      generatedAt: agedBy(COMMENTARY_EXPIRY_MS),
+    }),
+  };
+
+  const items = computeWorklist({ current, previous: current, commentary, now: NOW });
+
+  expect(items.map((i) => [i.name, i.reason])).toEqual([['Song A', 'top-chart']]);
+});
+
+test('queues a top-N track holding a fresh what-it-is card', () => {
+  const current = chart({
+    us: country('United States', [track(1, 'Artist A', 'Song A')]),
+  });
+  const commentary = {
+    [commentaryKey('en', 'Artist A', 'Song A')]: card({ claim: 'what-it-is' }),
+  };
+
+  const items = computeWorklist({ current, previous: current, commentary, now: NOW });
+
+  expect(items.map((i) => [i.name, i.reason])).toEqual([['Song A', 'top-chart']]);
+});
+
+test('queues a stable single-country track at the top-N line, and nothing below it', () => {
+  const tracks = [track(10, 'Artist A', 'Held'), track(11, 'Artist B', 'Below')];
+  const current = chart({ jp: country('Japan', tracks) });
+  const previous = chart({ jp: country('Japan', tracks) });
+
+  const items = computeWorklist({ current, previous, commentary: {} });
+
+  expect(items.map((i) => [i.name, i.reason, i.confidence])).toEqual([
+    ['Held', 'top-chart', 'low'],
+  ]);
+});
+
+test('excludes a top-N track that has spent its drop attempts (tombstoned)', () => {
   const current = chart({
     us: country('United States', [track(1, 'Artist A', 'Song A')]),
   });
@@ -149,7 +205,7 @@ test('includes a significant track with no commentary yet (cache miss)', () => {
   expect(items.map((i) => i.name)).toEqual(['Song A']);
 });
 
-test('without history, keeps only prominently-ranked tracks', () => {
+test('without history, queues only the top N', () => {
   const current = chart({
     us: country('United States', [
       track(2, 'Artist A', 'Top Song'),
@@ -159,8 +215,7 @@ test('without history, keeps only prominently-ranked tracks', () => {
 
   const items = computeWorklist({ current, previous: null, commentary: {} });
 
-  expect(items.map((i) => i.name)).toEqual(['Top Song']);
-  expect(items[0].reason).toBe('top-debut');
+  expect(items.map((i) => [i.name, i.reason])).toEqual([['Top Song', 'top-chart']]);
 });
 
 test('flags a track absent from the previous snapshot as a new entry', () => {
@@ -172,7 +227,7 @@ test('flags a track absent from the previous snapshot as a new entry', () => {
   });
   const commentary = storeWith(commentaryKey('en', 'Artist A', 'Song A'));
 
-  const items = computeWorklist({ current, previous, commentary });
+  const items = computeWorklist({ current, previous, commentary, now: NOW });
 
   expect(items.map((i) => i.name)).toEqual(['Song B']);
   expect(items[0].reason).toBe('new-entry');
@@ -206,12 +261,12 @@ test('flags entering the top band from outside it as a top debut', () => {
   expect(items[0].reason).toBe('top-debut');
 });
 
-test('skips a track that holds a stable rank', () => {
+test('skips a track that holds a stable rank below the top N', () => {
   const previous = chart({
-    us: country('United States', [track(5, 'Artist A', 'Steady')]),
+    us: country('United States', [track(15, 'Artist A', 'Steady')]),
   });
   const current = chart({
-    us: country('United States', [track(6, 'Artist A', 'Steady')]),
+    us: country('United States', [track(16, 'Artist A', 'Steady')]),
   });
 
   const items = computeWorklist({ current, previous, commentary: {} });
@@ -307,7 +362,7 @@ test('trusts a genuine broad mover charting across countries', () => {
   expect(items[0].confidence).toBe('ok');
 });
 
-test('down-ranks low-confidence items below confident ones by default', () => {
+test('keeps low-confidence items on the queue, after confident ones', () => {
   const current = chart({
     jp: country('Japan', [track(1, 'Artist A', 'Thin #1')]),
     us: country('United States', [track(8, 'Artist B', 'Broad Mover')]),
@@ -320,34 +375,17 @@ test('down-ranks low-confidence items below confident ones by default', () => {
   expect(items.map((i) => i.confidence)).toEqual(['ok', 'low']);
 });
 
-test('suppresses low-confidence items entirely when asked', () => {
-  const current = chart({
-    jp: country('Japan', [track(1, 'Artist A', 'Thin #1')]),
-    us: country('United States', [track(8, 'Artist B', 'Broad Mover')]),
-    kr: country('South Korea', [track(9, 'Artist B', 'Broad Mover')]),
-  });
-
-  const items = computeWorklist({
-    current,
-    previous: null,
-    commentary: {},
-    options: { suppressLowConfidence: true },
-  });
-
-  expect(items.map((i) => i.name)).toEqual(['Broad Mover']);
-});
-
 test("queues a country's stable gem for commentary even with no rank movement", () => {
   const previous = chart({
     kr: country('South Korea', [
       track(1, 'Artist A', 'Local Hit', 1),
-      track(2, 'Artist B', 'Global Hit', 40),
+      track(12, 'Artist B', 'Global Hit', 40),
     ]),
   });
   const current = chart({
     kr: country('South Korea', [
       track(1, 'Artist A', 'Local Hit', 1),
-      track(2, 'Artist B', 'Global Hit', 40),
+      track(12, 'Artist B', 'Global Hit', 40),
     ]),
   });
 
@@ -359,7 +397,7 @@ test("queues a country's stable gem for commentary even with no rank movement", 
 });
 
 test('queues a gem from past the eager rows as a gem, never as a new entry', () => {
-  const eager = [track(1, 'Artist A', 'Global A', 40), track(2, 'Artist B', 'Global B', 38)];
+  const eager = [track(11, 'Artist A', 'Global A', 40), track(12, 'Artist B', 'Global B', 38)];
   const deepGem = track(EAGER_TRACK_COUNT + 5, 'Artist C', 'Deep Local', 1);
   const previous = chart({ kr: country('South Korea', eager) });
   const current = chart({ kr: { ...country('South Korea', eager), localGem: deepGem } });
@@ -374,7 +412,7 @@ test('queues a gem from past the eager rows as a gem, never as a new entry', () 
 });
 
 function stableChartsWithGem(gem: Track): { current: ChartFile; previous: ChartFile } {
-  const tracks = () => [gem, track(2, 'Artist B', 'Global Hit', 40)];
+  const tracks = () => [gem, track(12, 'Artist B', 'Global Hit', 40)];
   return {
     current: chart({ kr: country('South Korea', tracks()) }),
     previous: chart({ kr: country('South Korea', tracks()) }),
@@ -425,7 +463,19 @@ test('computeWorklist re-queues a no-stated-cause track that no longer moves onc
   expect(items.map((i) => [i.name, i.reason])).toEqual([[steady.name, 'no-cause-retry']]);
 });
 
-test('computeWorklist leaves a no-stated-cause track below the top band off once its wait has passed', () => {
+test('computeWorklist skips a stable top-N track whose no-stated-cause result is within the wait', () => {
+  const steady = track(5, 'Artist A', 'Steady');
+  const current = chart({ us: country('United States', [steady]) });
+  const previous = chart({ us: country('United States', [steady]) });
+  const now = new Date('2026-11-28T00:00:00.000Z');
+  const drops = noStatedCauseDrops(steady, new Date(now.getTime() - NO_STATED_CAUSE_WAIT_MS + 1));
+
+  const items = computeWorklist({ current, previous, commentary: {}, drops, now });
+
+  expect(items).toEqual([]);
+});
+
+test('computeWorklist leaves a no-stated-cause track below the top N off once its wait has passed', () => {
   const steady = track(40, 'Artist A', 'Steady');
   const current = chart({ us: country('United States', [steady]) });
   const previous = chart({ us: country('United States', [steady]) });
@@ -440,38 +490,20 @@ test('computeWorklist leaves a no-stated-cause track below the top band off once
 test('does not queue a fallback-tier gem picked from a market with no real local track', () => {
   const previous = chart({
     kr: country('South Korea', [
-      track(1, 'Artist A', 'Global A', 40),
-      track(2, 'Artist B', 'Global B', 38),
+      track(11, 'Artist A', 'Global A', 40),
+      track(12, 'Artist B', 'Global B', 38),
     ]),
   });
   const current = chart({
     kr: country('South Korea', [
-      track(1, 'Artist A', 'Global A', 40),
-      track(2, 'Artist B', 'Global B', 38),
+      track(11, 'Artist A', 'Global A', 40),
+      track(12, 'Artist B', 'Global B', 38),
     ]),
   });
 
   const items = computeWorklist({ current, previous, commentary: {} });
 
   expect(items).toEqual([]);
-});
-
-test('a local-gem bypasses suppressLowConfidence', () => {
-  const current = chart({
-    jp: country('Japan', [
-      track(1, 'Artist A', 'Local Hit', 1),
-      track(2, 'Artist B', 'Global Hit', 40),
-    ]),
-  });
-
-  const items = computeWorklist({
-    current,
-    previous: null,
-    commentary: {},
-    options: { suppressLowConfidence: true },
-  });
-
-  expect(items.map((i) => i.name)).toEqual(['Local Hit']);
 });
 
 test('a local-gem sorts ahead of similarly thin non-gems despite a worse rank', () => {

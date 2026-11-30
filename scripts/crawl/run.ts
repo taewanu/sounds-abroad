@@ -11,6 +11,7 @@ import {
 import {
   DEFAULT_LANG,
   commentaryForTrack,
+  isBakeable,
   type CommentaryStore,
 } from '../../src/lib/commentary-store';
 import type { CountryEntry } from '../../src/lib/countries';
@@ -294,13 +295,15 @@ export async function crawlCountry(deps: CrawlCountryDeps): Promise<CrawlCountry
 
 /**
  * Back-fills each track's commentary from the session-owned store. The store is
- * authoritative: a track with no entry loses the field, clearing any stale blurb
- * a carried-forward country brought with it. Never writes the store; pure data.
+ * authoritative: a track with no bakeable entry loses the field, clearing any
+ * stale blurb a carried-forward country brought with it. Never writes the
+ * store; pure data.
  */
 export function bakeCommentary(
   countries: ChartFile['countries'],
   store: CommentaryStore,
   lang: string,
+  now: Date,
 ): void {
   for (const country of Object.values(countries)) {
     const tracks = country.localGem ? [...country.tracks, country.localGem] : country.tracks;
@@ -308,7 +311,7 @@ export function bakeCommentary(
       // Absent rather than null: readers treat the two alike, and a null on
       // every uncommented row costs the chart file's data-cache headroom.
       const commentary = commentaryForTrack(store, lang, track.artist, track.name);
-      if (commentary) track.commentary = commentary;
+      if (commentary && isBakeable(commentary, now)) track.commentary = commentary;
       else delete track.commentary;
     }
   }
@@ -551,7 +554,7 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
 
   const commentary = deps.fetchCommentary ? await deps.fetchCommentary() : null;
   if (commentary) {
-    bakeCommentary(countriesMap, commentary, deps.lang ?? DEFAULT_LANG);
+    bakeCommentary(countriesMap, commentary, deps.lang ?? DEFAULT_LANG, now());
   }
 
   const chartFile: ChartFile = {

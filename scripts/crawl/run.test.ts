@@ -8,7 +8,11 @@ import {
   type SongsTailFile,
   type Track,
 } from '../../src/lib/chart-schema';
-import { commentaryKey, type CommentaryStore } from '../../src/lib/commentary-store';
+import {
+  COMMENTARY_EXPIRY_MS,
+  commentaryKey,
+  type CommentaryStore,
+} from '../../src/lib/commentary-store';
 import type { CountryEntry } from '../../src/lib/countries';
 import { countryGem, selectGem } from '../../src/lib/select-gem';
 import { AppleRssError, type AppleRssTrack } from './apple-rss';
@@ -663,6 +667,43 @@ test('crawlAll bakes a matching blurb and leaves the field off tracks without on
 
   expect(result.chartFile.countries.kr.tracks[0].commentary).toEqual(krEntry);
   expect(result.chartFile.countries.ng.tracks[0]).not.toHaveProperty('commentary');
+});
+
+test('crawlAll bakes no why-charting card once it has reached its expiry, and keeps it in the store', async () => {
+  const fresh = {
+    ...commentaryEntry('Fresh blurb.'),
+    generatedAt: new Date(FROZEN_NOW.getTime() - COMMENTARY_EXPIRY_MS + 1).toISOString(),
+  };
+  const expired = {
+    ...commentaryEntry('Expired blurb.'),
+    generatedAt: new Date(FROZEN_NOW.getTime() - COMMENTARY_EXPIRY_MS).toISOString(),
+  };
+  const store: CommentaryStore = {
+    [commentaryKey('en', 'kr artist', 'kr song')]: fresh,
+    [commentaryKey('en', 'ng artist', 'ng song')]: expired,
+  };
+  const before = structuredClone(store);
+  const deps = makeCrawlAllDeps({ countries: [KR, NG], fetchCommentary: vi.fn(async () => store) });
+
+  const result = await crawlAll(deps);
+
+  expect(result.chartFile.countries.kr.tracks[0].commentary).toEqual(fresh);
+  expect(result.chartFile.countries.ng.tracks[0]).not.toHaveProperty('commentary');
+  expect(store).toEqual(before);
+});
+
+test('crawlAll bakes no what-it-is card, however fresh', async () => {
+  const store: CommentaryStore = {
+    [commentaryKey('en', 'kr artist', 'kr song')]: {
+      ...commentaryEntry('About the song.'),
+      claim: 'what-it-is',
+    },
+  };
+  const deps = makeCrawlAllDeps({ countries: [KR], fetchCommentary: vi.fn(async () => store) });
+
+  const result = await crawlAll(deps);
+
+  expect(result.chartFile.countries.kr.tracks[0]).not.toHaveProperty('commentary');
 });
 
 test('crawlAll leaves commentary unset when no commentary source is wired', async () => {
