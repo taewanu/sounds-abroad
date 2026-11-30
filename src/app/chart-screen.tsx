@@ -18,7 +18,7 @@ import { markUsed } from '@/components/globe/edge-hint-record';
 import { SkipFlash } from '@/components/globe/skip-flash';
 import { MiniPlayer } from '@/components/mini-player';
 import { TourHost } from '@/components/tour/tour-host';
-import { useTourGateOpen } from '@/components/tour/use-tour-gate-open';
+import { markLearned } from '@/components/tour/tour-record-store';
 import { findAdjacentPlayable } from '@/lib/adjacent-playable';
 import { track as trackEvent } from '@/lib/analytics';
 import { DEFAULT_CHART_MODE, songsChartRows, withPlaying, type ChartMode } from '@/lib/chart-mode';
@@ -309,10 +309,6 @@ function ChartScreenInner({
   // clamp. State, not a ref: it drives the prev button's enabled state.
   const [rollRecord, setRollRecord] = useState<RollRecord | null>(null);
   const settleSignal = useGlobeChart((s) => s.settleSignal);
-  // The gesture-driven selection (the tour's beat-1 signal). Not the countryCode
-  // prop: that resolves from useSearchParams, which a replaceState-only globe
-  // landing never re-triggers, so it wouldn't move on a fling.
-  const selectedCountry = useGlobeChart((s) => s.selectedCountry);
   const currentTrack = useAudioStore((s) => s.currentTrack);
   const currentCountryCode = useAudioStore((s) => s.currentCountryCode);
   const currentChartRef = useAudioStore((s) => s.currentChartRef);
@@ -347,13 +343,6 @@ function ChartScreenInner({
     (): ChartMode => audioStore.getState().currentMode ?? modeRef.current,
     [audioStore],
   );
-  const tourGateOpen = useTourGateOpen();
-
-  // Whenever the globe takes taps: at full the sheet covers it and read mode
-  // refuses presses, and while the tour gate is shut the chevrons would teach
-  // over the tour's own lesson. Nothing needs to play, since a step works in
-  // silence.
-  const chevronsActive = snap !== 'full' && tourGateOpen;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -814,7 +803,8 @@ function ChartScreenInner({
   // Globe signals, handled inside the store's change callback (the pattern for
   // an external system) so none costs the screen a re-render. A shuffle landing
   // plays. A tap step latches the chevrons' record, so they retire even when the
-  // step landed while they were hidden. Any selection that isn't the roll's own
+  // step landed while they were hidden, and a drag landing records the drag
+  // lesson even after the tour is gone, which is what the chevrons wait on. Any selection that isn't the roll's own
   // landing discards the back-roll record, which is how a manual country pick
   // clears it. An Effect Event captures the latest callbacks so the store
   // listener subscribes once for the screen's life, never re-subscribing on
@@ -823,7 +813,11 @@ function ChartScreenInner({
     if (state.shuffleLanded !== prev.shuffleLanded && state.shuffleLanded !== null) {
       playShuffleLanding(state.shuffleLanded.code);
     }
-    if (state.settleSignal !== prev.settleSignal && state.lastSettleViaTap) markUsed();
+    if (state.settleSignal !== prev.settleSignal) {
+      const { via, changed } = state.lastSettle;
+      if (via === 'step') markUsed();
+      if (via === 'drag' && changed) markLearned('drag');
+    }
     if (state.selectedCountry !== prev.selectedCountry) {
       setRollRecord((record) => recordAfterSelection(record, state.selectedCountry));
     }
@@ -858,16 +852,9 @@ function ChartScreenInner({
         prevTrack={prevTrack}
         nextTrack={nextTrack}
       />
-      <EdgeChevrons active={chevronsActive} sheetSnap={snap} />
+      <EdgeChevrons sheetSnap={snap} />
       <SkipFlash skip={skipFlash} sheetSnap={snap} />
-      <TourHost
-        snap={snap}
-        currentTrackKey={currentTrack?.previewUrl ?? null}
-        // Fall back to the resolved route code until the globe publishes its
-        // first selection: a null baseline would make the tour read the store
-        // populating itself as the user's first flick.
-        selectedCode={selectedCountry ?? countryCode}
-      />
+      <TourHost snap={snap} currentTrackKey={currentTrack?.previewUrl ?? null} />
     </>
   );
 }

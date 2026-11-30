@@ -128,9 +128,10 @@ function SceneContent() {
   const handleSettle = useCallback(
     (code: string, changed: boolean, viaTap: boolean, origin: SettleOrigin) => {
       // Every settle resurfaces the result (raises a dismissed sheet, re-arms
-      // the tour hint), even when the country is unchanged. viaTap rides along
-      // so the tour can tell a tap step from the flick it teaches.
-      globeChartStore.getState().signalSettle(viaTap);
+      // the tour hint), even when the country is unchanged. Its source rides
+      // along so the teaching cues can tell a drag from a step.
+      const via = viaTap ? 'step' : origin === 'gesture' ? 'drag' : 'external';
+      globeChartStore.getState().signalSettle(via, changed);
       if (!changed) return;
       triggerLandingHaptic();
       const { setSelectedCountry, visited, setVisited, chartMode } = globeChartStore.getState();

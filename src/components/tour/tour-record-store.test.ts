@@ -1,9 +1,15 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { emptyRecord, type TourRecord } from './tour-record';
-import { readRecord, subscribeRecord, writeRecord } from './tour-record-store';
+import { emptyRecord, type TourRecord } from './teaching-record';
+import {
+  markLearned,
+  readRecord,
+  removeAbandonedKeys,
+  subscribeRecord,
+  writeRecord,
+} from './tour-record-store';
 
-const KEY = 'sounds-abroad:tour:v2';
+const KEY = 'sounds-abroad:tour:v3';
 
 function fakeStorage(seed: Record<string, string> = {}) {
   const map = new Map(Object.entries(seed));
@@ -14,13 +20,13 @@ function fakeStorage(seed: Record<string, string> = {}) {
 }
 
 describe('readRecord', () => {
-  test('is the empty record when nothing is stored (a fresh v2 key)', () => {
+  test('is the empty record when nothing is stored (a fresh v3 key)', () => {
     expect(readRecord(fakeStorage())).toEqual(emptyRecord);
   });
 
   test('round-trips a written record', () => {
     const record: TourRecord = {
-      learned: ['gesture', 'sheet'],
+      learned: ['drag', 'pull-sheet'],
       shows: 1,
       dismissed: false,
     };
@@ -35,14 +41,16 @@ describe('readRecord', () => {
     expect(readRecord(fakeStorage({ [KEY]: '{not json' }))).toEqual(emptyRecord);
   });
 
-  test("drops unknown values from learned so a stale key can't inject junk beats", () => {
+  test('ignores an unrecognised learned entry rather than counting it as learned', () => {
+    // A beat identifier this version does not teach, such as one a renamed
+    // beat used to carry.
     const stored = JSON.stringify({
-      learned: ['gesture', 'skip', 'bogus'],
+      learned: ['drag', 'gesture', 'bogus'],
       shows: 1,
       dismissed: false,
     });
 
-    expect(readRecord(fakeStorage({ [KEY]: stored })).learned).toEqual(['gesture']);
+    expect(readRecord(fakeStorage({ [KEY]: stored })).learned).toEqual(['drag']);
   });
 
   test('returns the empty record instead of throwing when reading throws', () => {
@@ -101,7 +109,7 @@ describe('falls back to the in-memory mirror when localStorage throws', () => {
     });
     try {
       const record: TourRecord = {
-        learned: ['audio'],
+        learned: ['tap-track'],
         shows: 2,
         dismissed: true,
       };
@@ -122,9 +130,9 @@ describe('through the real localStorage', () => {
     localStorage.clear();
   });
 
-  test('persists under the v2 key', () => {
+  test('persists under the v3 key', () => {
     const record: TourRecord = {
-      learned: ['gesture'],
+      learned: ['drag'],
       shows: 1,
       dismissed: false,
     };
@@ -132,5 +140,58 @@ describe('through the real localStorage', () => {
     writeRecord(record);
 
     expect(localStorage.getItem(KEY)).toBe(JSON.stringify(record));
+  });
+});
+
+describe('markLearned', () => {
+  test('adds a lesson performed outside the tour, keeping the rest of the record', () => {
+    const storage = fakeStorage();
+    writeRecord({ learned: ['list'], shows: 1, dismissed: true }, storage);
+
+    markLearned('drag', storage);
+
+    expect(readRecord(storage)).toEqual({ learned: ['list', 'drag'], shows: 1, dismissed: true });
+  });
+
+  test('writes nothing for a lesson already learned', () => {
+    const storage = fakeStorage();
+    writeRecord({ learned: ['drag'], shows: 1, dismissed: false }, storage);
+    const onChange = vi.fn();
+    const unsubscribe = subscribeRecord(onChange);
+
+    markLearned('drag', storage);
+
+    expect(onChange).not.toHaveBeenCalled();
+    unsubscribe();
+  });
+});
+
+describe('removeAbandonedKeys', () => {
+  afterEach(() => {
+    localStorage.clear();
+  });
+
+  test('removes the retired teaching keys and leaves the live ones', () => {
+    localStorage.setItem('sounds-abroad:tour:v2', '{}');
+    localStorage.setItem('sounds-abroad:edge-tap-hint:v2', '{}');
+    localStorage.setItem(KEY, '{}');
+    localStorage.setItem('sounds-abroad:edge-tap-hint:v3', '{}');
+
+    removeAbandonedKeys();
+
+    expect(localStorage.getItem('sounds-abroad:tour:v2')).toBeNull();
+    expect(localStorage.getItem('sounds-abroad:edge-tap-hint:v2')).toBeNull();
+    expect(localStorage.getItem(KEY)).toBe('{}');
+    expect(localStorage.getItem('sounds-abroad:edge-tap-hint:v3')).toBe('{}');
+  });
+
+  test('swallows storage that throws', () => {
+    const hostile = {
+      removeItem: () => {
+        throw new Error('blocked');
+      },
+    };
+
+    expect(() => removeAbandonedKeys(hostile)).not.toThrow();
   });
 });

@@ -1,12 +1,13 @@
 import { act, fireEvent, render } from '@testing-library/react';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 
-import { globeChartStore } from '@/lib/globe-chart-store';
+import { globeChartStore, type SettleVia } from '@/lib/globe-chart-store';
 import { tourBridge } from '@/lib/tour-bridge';
 
+import type { TourRecord } from './teaching-record';
 import { TourHost, type TourHostProps } from './tour-host';
-import type { TourRecord } from './tour-record';
-import { readRecord, writeRecord } from './tour-record-store';
+import { markLearned, readRecord, writeRecord } from './tour-record-store';
+import { TEACH_ORDER } from './tour-step';
 
 function stubMatchMedia(reduced: boolean) {
   vi.spyOn(window, 'matchMedia').mockImplementation(
@@ -28,7 +29,6 @@ function renderHost(overrides: Partial<TourHostProps> = {}) {
   const props: TourHostProps = {
     snap: 'peek',
     currentTrackKey: null,
-    selectedCode: 'us',
     ...overrides,
   };
   const utils = render(<TourHost {...props} />);
@@ -43,13 +43,34 @@ function makeGlobeReady() {
   });
 }
 
+function settle(via: SettleVia, changed: boolean) {
+  act(() => {
+    globeChartStore.getState().signalSettle(via, changed);
+  });
+}
+
+function setListOpen(open: boolean) {
+  act(() => {
+    tourBridge.getState().setCountryListOpen(open);
+  });
+}
+
+// Performs the drag and list beats, leaving the tour on the sheet beat.
+function passGlobeBeats() {
+  settle('drag', true);
+  setListOpen(true);
+  setListOpen(false);
+}
+
+const beatOf = (getByTestId: (id: string) => HTMLElement) =>
+  getByTestId('tour-overlay').getAttribute('data-beat');
+
 afterEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
-  globeChartStore.setState({ lastSettleViaTap: false });
+  globeChartStore.setState({ lastSettle: { via: 'external', changed: false } });
   act(() => {
-    tourBridge.getState().setGlobeReady(false);
-    tourBridge.getState().setTourActive(false);
+    tourBridge.setState({ globeReady: false, tourDone: false, countryListOpen: false });
   });
 });
 
@@ -66,7 +87,7 @@ describe('TourHost', () => {
 
   test('stays hidden once the appearance cap is reached', () => {
     stubMatchMedia(false);
-    seedRecord({ learned: ['gesture'], shows: 2, dismissed: false });
+    seedRecord({ learned: ['drag'], shows: 2, dismissed: false });
 
     const { queryByTestId } = renderHost();
     makeGlobeReady();
@@ -82,54 +103,98 @@ describe('TourHost', () => {
     expect(queryByTestId('tour-overlay')).toBeNull();
   });
 
-  test('opens on the gesture beat with the flick hint and its badge', () => {
+  test('opens on the drag beat with the demo hand and its badge', () => {
     stubMatchMedia(false);
 
     const { getByTestId } = renderHost();
     makeGlobeReady();
 
-    expect(getByTestId('tour-overlay').getAttribute('data-beat')).toBe('gesture');
+    expect(beatOf(getByTestId)).toBe('drag');
     expect(getByTestId('tour-flick-hint')).toBeTruthy();
     const badge = getByTestId('tour-badge');
     expect(badge.getAttribute('role')).toBe('status');
-    expect(badge.textContent).toMatch(/flick to spin/i);
+    expect(badge.textContent).toMatch(/drag a country to the middle/i);
   });
 
   test('re-teaches only the un-learned beats, opening on the first of them', () => {
     stubMatchMedia(false);
-    seedRecord({ learned: ['gesture'], shows: 1, dismissed: false });
+    seedRecord({ learned: ['drag', 'list'], shows: 1, dismissed: false });
 
     const { getByTestId } = renderHost();
     makeGlobeReady();
 
-    // The gesture is already learned, so the tour opens on the sheet beat.
-    expect(getByTestId('tour-overlay').getAttribute('data-beat')).toBe('sheet');
+    expect(beatOf(getByTestId)).toBe('pull-sheet');
   });
 
-  test("the user's first selection advances to the sheet beat", () => {
+  test('a drag landing on a new country advances to the list beat', () => {
     stubMatchMedia(false);
-    const { getByTestId, rerenderWith } = renderHost();
+    const { getByTestId } = renderHost();
     makeGlobeReady();
 
-    act(() => {
-      rerenderWith({ selectedCode: 'jp' });
-    });
+    settle('drag', true);
 
-    expect(getByTestId('tour-overlay').getAttribute('data-beat')).toBe('sheet');
+    expect(beatOf(getByTestId)).toBe('list');
   });
 
-  test('a tap step does not skip the gesture beat', () => {
+  test.each<[string, SettleVia, boolean]>([
+    ['a tap step', 'step', true],
+    ['a list pick or followed link', 'external', true],
+    ['a drag that settles back where it started', 'drag', false],
+  ])('%s does not perform the drag beat', (_label, via, changed) => {
     stubMatchMedia(false);
-    const { getByTestId, rerenderWith } = renderHost();
+    const { getByTestId } = renderHost();
     makeGlobeReady();
 
+    settle(via, changed);
+
+    expect(beatOf(getByTestId)).toBe('drag');
+  });
+
+  test('opening the country list performs the list beat, and the tour hides under the list', () => {
+    stubMatchMedia(false);
+    const { getByTestId, queryByTestId } = renderHost();
+    makeGlobeReady();
+    settle('drag', true);
+
+    setListOpen(true);
+
+    expect(queryByTestId('tour-overlay')).toBeNull();
+
+    setListOpen(false);
+
+    expect(beatOf(getByTestId)).toBe('pull-sheet');
+  });
+
+  test('the list beat steps aside while the sheet covers the country button', () => {
+    stubMatchMedia(false);
+    const { getByTestId, queryByTestId, rerenderWith } = renderHost();
+    makeGlobeReady();
+    settle('drag', true);
+
     act(() => {
-      // The country changed, but the settle came from a tap, not the flick.
-      globeChartStore.getState().signalSettle(true);
-      rerenderWith({ selectedCode: 'jp' });
+      rerenderWith({ snap: 'full' });
     });
 
-    expect(getByTestId('tour-overlay').getAttribute('data-beat')).toBe('gesture');
+    expect(queryByTestId('tour-overlay')).toBeNull();
+
+    act(() => {
+      rerenderWith({ snap: 'peek' });
+    });
+
+    expect(beatOf(getByTestId)).toBe('list');
+  });
+
+  test('Escape belongs to the open country list, not the tour', () => {
+    stubMatchMedia(false);
+    renderHost();
+    makeGlobeReady();
+    setListOpen(true);
+
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    });
+
+    expect(readRecord().dismissed).toBe(false);
   });
 
   test('the X control ends the tour and latches dismissed permanently', () => {
@@ -156,66 +221,64 @@ describe('TourHost', () => {
     expect(readRecord().dismissed).toBe(true);
   });
 
-  test('advances to the audio beat when the sheet is pulled to full', () => {
+  test('advances to the track beat when the sheet is pulled to full', () => {
     stubMatchMedia(false);
     const { getByTestId, rerenderWith } = renderHost();
     makeGlobeReady();
+    passGlobeBeats();
 
     act(() => {
-      rerenderWith({ selectedCode: 'jp' });
-    });
-    act(() => {
-      rerenderWith({ selectedCode: 'jp', snap: 'full' });
+      rerenderWith({ snap: 'full' });
     });
 
-    expect(getByTestId('tour-overlay').getAttribute('data-beat')).toBe('audio');
+    expect(beatOf(getByTestId)).toBe('tap-track');
   });
 
   test('completes and records every beat as learned when a track previews', () => {
     stubMatchMedia(false);
     const { queryByTestId, rerenderWith } = renderHost();
     makeGlobeReady();
+    passGlobeBeats();
 
     act(() => {
-      rerenderWith({ selectedCode: 'jp' });
+      rerenderWith({ snap: 'full' });
     });
     act(() => {
-      rerenderWith({ selectedCode: 'jp', snap: 'full' });
-    });
-    act(() => {
-      rerenderWith({
-        selectedCode: 'jp',
-        snap: 'full',
-        currentTrackKey: 'kr-1',
-      });
+      rerenderWith({ snap: 'full', currentTrackKey: 'track-1' });
     });
 
     expect(queryByTestId('tour-overlay')).toBeNull();
-    expect(readRecord().learned).toEqual(['gesture', 'sheet', 'audio']);
+    expect(readRecord().learned).toEqual(TEACH_ORDER);
   });
 
-  test('a track already previewing when the audio beat opens does not skip it', () => {
+  test('a track already previewing when the track beat opens does not skip it', () => {
     stubMatchMedia(false);
-    // A track was played earlier (e.g. an accidental tap during beats 1-2).
-    const { getByTestId, rerenderWith } = renderHost({
-      currentTrackKey: 'pre',
+    // A track was played earlier, for instance by an accidental tap in an earlier beat.
+    const { getByTestId, rerenderWith } = renderHost({ currentTrackKey: 'pre' });
+    makeGlobeReady();
+    passGlobeBeats();
+
+    act(() => {
+      rerenderWith({ snap: 'full', currentTrackKey: 'pre' });
     });
+
+    // The track beat baselines the already-playing track, so it keeps teaching
+    // rather than auto-completing on a preview from before the beat.
+    expect(beatOf(getByTestId)).toBe('tap-track');
+  });
+
+  test('a lesson learned outside the tour survives the tour persisting its own progress', () => {
+    stubMatchMedia(false);
+    renderHost();
     makeGlobeReady();
 
     act(() => {
-      rerenderWith({ selectedCode: 'jp', currentTrackKey: 'pre' });
+      markLearned('tap-track');
     });
-    act(() => {
-      rerenderWith({
-        selectedCode: 'jp',
-        snap: 'full',
-        currentTrackKey: 'pre',
-      });
-    });
+    settle('drag', true);
 
-    // The audio beat baselines the already-playing track, so it keeps teaching
-    // rather than auto-completing on a preview from before the beat.
-    expect(getByTestId('tour-overlay').getAttribute('data-beat')).toBe('audio');
+    expect(readRecord().learned).toEqual(expect.arrayContaining(['drag', 'tap-track']));
+    expect(readRecord().shows).toBe(1);
   });
 
   test('keeps the badge and its accessible text under reduced motion', () => {
@@ -228,7 +291,7 @@ describe('TourHost', () => {
     // not evaluate, so that suppression is device-verified, not asserted here.
     const badge = getByTestId('tour-badge');
     expect(badge.getAttribute('aria-hidden')).toBeNull();
-    expect(badge.textContent).toMatch(/flick to spin/i);
+    expect(badge.textContent).toMatch(/drag a country to the middle/i);
   });
 
   test('withholds the track spotlight until the sheet finishes rising', () => {
@@ -240,20 +303,18 @@ describe('TourHost', () => {
 
     const { getByTestId, queryByTestId, rerenderWith } = renderHost();
     makeGlobeReady();
+    passGlobeBeats();
     act(() => {
-      rerenderWith({ selectedCode: 'jp' });
-    });
-    act(() => {
-      rerenderWith({ selectedCode: 'jp', snap: 'full' });
+      rerenderWith({ snap: 'full' });
     });
 
-    expect(getByTestId('tour-overlay').getAttribute('data-beat')).toBe('audio');
+    expect(beatOf(getByTestId)).toBe('tap-track');
     expect(queryByTestId('tour-tap-hint')).toBeNull();
 
     act(() => {
-      const settle = new Event('transitionend', { bubbles: true });
-      Object.defineProperty(settle, 'propertyName', { value: 'transform' });
-      sheet.dispatchEvent(settle);
+      const end = new Event('transitionend', { bubbles: true });
+      Object.defineProperty(end, 'propertyName', { value: 'transform' });
+      sheet.dispatchEvent(end);
     });
 
     expect(queryByTestId('tour-tap-hint')).toBeTruthy();
@@ -261,7 +322,7 @@ describe('TourHost', () => {
     document.body.removeChild(sheet);
   });
 
-  test('hides the flick hand on a globe grab, then re-arms it on a no-op settle', () => {
+  test('hides the demo hand on a globe grab, then re-arms it on a no-op settle', () => {
     stubMatchMedia(false);
     const { getByTestId, queryByTestId } = renderHost();
     makeGlobeReady();
@@ -273,16 +334,14 @@ describe('TourHost', () => {
     });
 
     expect(queryByTestId('tour-flick-hint')).toBeNull();
-    expect(getByTestId('tour-overlay').getAttribute('data-beat')).toBe('gesture');
+    expect(beatOf(getByTestId)).toBe('drag');
 
-    act(() => {
-      globeChartStore.getState().signalSettle();
-    });
+    settle('drag', false);
 
     expect(queryByTestId('tour-flick-hint')).toBeTruthy();
   });
 
-  test('a tap on the chart sheet does not hide the flick hand', () => {
+  test('a tap on the chart sheet does not hide the demo hand', () => {
     stubMatchMedia(false);
     const sheet = document.createElement('div');
     sheet.setAttribute('data-testid', 'chart-sheet');
@@ -291,8 +350,6 @@ describe('TourHost', () => {
     const { getByTestId } = renderHost();
     makeGlobeReady();
 
-    expect(getByTestId('tour-flick-hint')).toBeTruthy();
-
     act(() => {
       fireEvent.pointerDown(sheet);
     });
@@ -300,5 +357,48 @@ describe('TourHost', () => {
     expect(getByTestId('tour-flick-hint')).toBeTruthy();
 
     document.body.removeChild(sheet);
+  });
+});
+
+describe('TourHost gate for the contextual cues', () => {
+  test('opens at once when no tour is owed this visit', () => {
+    stubMatchMedia(false);
+    seedRecord({ learned: [], shows: 2, dismissed: false });
+
+    renderHost();
+
+    expect(tourBridge.getState().tourDone).toBe(true);
+  });
+
+  test('stays shut while the tour waits for the globe and while it is on screen', () => {
+    stubMatchMedia(false);
+
+    renderHost();
+
+    expect(tourBridge.getState().tourDone).toBe(false);
+
+    makeGlobeReady();
+
+    expect(tourBridge.getState().tourDone).toBe(false);
+  });
+
+  test("opens the moment this visit's run ends, though the tour is still owed on a later visit", () => {
+    stubMatchMedia(false);
+    const { getByRole } = renderHost();
+    makeGlobeReady();
+    settle('drag', true);
+
+    fireEvent.click(getByRole('button', { name: 'Dismiss tour' }));
+
+    expect(tourBridge.getState().tourDone).toBe(true);
+  });
+
+  test('removes the abandoned teaching keys on mount', () => {
+    stubMatchMedia(false);
+    localStorage.setItem('sounds-abroad:tour:v2', '{"learned":["gesture"]}');
+
+    renderHost();
+
+    expect(localStorage.getItem('sounds-abroad:tour:v2')).toBeNull();
   });
 });

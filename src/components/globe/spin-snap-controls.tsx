@@ -34,8 +34,8 @@ interface SpinSnapControlsProps {
   readMode: boolean;
   // `changed` is false when the settle re-lands the country already shown, so
   // the caller can fire on every settle but gate country-change side effects.
-  // `viaTap` is true only for a tap step, so the tour can tell a tap from the
-  // flick it teaches. `origin` is "gesture" for a fling or step and "external"
+  // `viaTap` is true only for a tap step, so the teaching cues can tell a step
+  // from a drag. `origin` is "gesture" for a fling or step and "external"
   // for a URL/list/programmatic settle, so the caller can push a history entry
   // for the first and relabel in place for the second.
   onSettle: (code: string, changed: boolean, viaTap: boolean, origin: SettleOrigin) => void;
