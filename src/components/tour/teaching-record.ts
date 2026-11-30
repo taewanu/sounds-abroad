@@ -1,7 +1,10 @@
-// The tour's memory of what a user has actually learned, so a later launch
-// re-teaches only the gestures they haven't performed and never nags. Pure: the
-// host reads the persisted record, asks decideShow what to run, and folds the
-// run's outcome back in. Only the three linear beats are teachable here.
+// What to teach and when, for every teaching cue: the linear tour, the step
+// chevrons and the commentary pulse. Pure: callers read the persisted records,
+// ask what is owed, and fold what the user performed back in.
+//
+// The schedule all cues share: the tour runs first, and a contextual cue waits
+// only for this visit's tour run to end, never for the tour to stop being owed
+// across visits, so no cue arrives visits later with nothing to explain it.
 
 import type { TeachBeat } from './tour-step';
 import { TEACH_ORDER } from './tour-step';
@@ -41,9 +44,9 @@ export function recordShown(record: TourRecord): TourRecord {
   return { ...record, shows: record.shows + 1 };
 }
 
-// Fold a finished run back in: union the gestures the user actually performed
-// into learned, and latch dismissed if they closed the tour with the X. Leaves
-// shows untouched (recordShown owns that).
+// Fold performed gestures back in: union them into learned, and latch dismissed
+// if the user closed the tour with the X. Leaves shows untouched (recordShown
+// owns that).
 export function recordLearned(
   record: TourRecord,
   outcome: { learned: TeachBeat[]; dismissedByX: boolean },
@@ -55,8 +58,22 @@ export function recordLearned(
   };
 }
 
-// The tour will never show again: dismissed, capped, or everything learned. The
-// post-tour cues arm off this, so they wait only while the tour still might run.
-export function hasConcluded(record: TourRecord): boolean {
-  return !decideShow(record).show;
+// The step chevrons teach the one-thumb version of a drag, so they wait until
+// the user has dragged, and retire for good once they have stepped.
+export function stepCueOwed(input: {
+  tourDone: boolean;
+  dragged: boolean;
+  stepUsed: boolean;
+}): boolean {
+  return input.tourDone && input.dragged && !input.stepUsed;
+}
+
+// Whether the record shows the user has dragged, the lesson the step cue waits on.
+export function hasDragged(record: TourRecord): boolean {
+  return record.learned.includes('drag');
+}
+
+// The commentary pulse fires once, as soon as this visit's tour is out of the way.
+export function commentaryCueOwed(input: { tourDone: boolean; seen: boolean }): boolean {
+  return input.tourDone && !input.seen;
 }

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 
+import { commentaryCueOwed } from '@/components/tour/teaching-record';
 import { useTourGateOpen } from '@/components/tour/use-tour-gate-open';
 import { useSeenFlag } from '@/lib/use-seen-flag';
 
@@ -32,9 +33,10 @@ export function useCommentaryHintPulse(): CommentaryHintPulse {
   const chevronRef = useRef<HTMLSpanElement>(null);
   const [pulsing, setPulsing] = useState(false);
 
-  // Arm only once the tour gate is open and the hint hasn't fired. One boolean,
-  // so the effect below keys off a primitive (hintSeen is null during SSR).
-  const armable = tourGateOpen && hintSeen === false;
+  // One boolean, so the effect below keys off a primitive. hintSeen is null
+  // during SSR, which arms nothing.
+  const armable =
+    hintSeen !== null && commentaryCueOwed({ tourDone: tourGateOpen, seen: hintSeen });
 
   useEffect(() => {
     if (!armable) return;

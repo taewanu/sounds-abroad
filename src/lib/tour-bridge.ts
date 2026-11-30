@@ -5,19 +5,25 @@ export interface TourBridgeState {
   // the globe is on screen.
   globeReady: boolean;
   setGlobeReady: (ready: boolean) => void;
-  // The tour is on screen right now. The commentary hint waits on this as well as
-  // the record: a capped final appearance marks the record concluded while the
-  // tour is still up, and the hint must not arm under it.
-  tourActive: boolean;
-  setTourActive: (active: boolean) => void;
+  // This visit's tour run is over, or none was owed. The contextual cues wait on
+  // this, so they never compete with the tour on screen. False until the tour
+  // host decides, which keeps every cue shut before the tour can appear.
+  tourDone: boolean;
+  setTourDone: (done: boolean) => void;
+  // The country list is open. The tour hides under it and counts the opening
+  // as performing the list beat.
+  countryListOpen: boolean;
+  setCountryListOpen: (open: boolean) => void;
 }
 
 export function createTourBridge() {
   return createStore<TourBridgeState>()((set) => ({
     globeReady: false,
     setGlobeReady: (ready) => set({ globeReady: ready }),
-    tourActive: false,
-    setTourActive: (active) => set({ tourActive: active }),
+    tourDone: false,
+    setTourDone: (done) => set({ tourDone: done }),
+    countryListOpen: false,
+    setCountryListOpen: (open) => set({ countryListOpen: open }),
   }));
 }
 

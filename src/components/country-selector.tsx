@@ -9,6 +9,7 @@ import { chartPath } from '@/lib/chart-url';
 import { COUNTRIES } from '@/lib/countries';
 import { countryByCode } from '@/lib/country-code';
 import { globeChartStore, useGlobeChart } from '@/lib/globe-chart-store';
+import { tourBridge } from '@/lib/tour-bridge';
 
 // Group the grid by continent, west-to-east so it mirrors the globe's eastward
 // spin; alphabetical within each region.
@@ -78,6 +79,8 @@ export function CountrySelector() {
       onOpenChange={(next, { reason }) => {
         returnFocusRef.current = reason !== 'outside-press';
         setOpen(next);
+        // The tour, in another tree, hides under the list and teaches its opening.
+        tourBridge.getState().setCountryListOpen(next);
       }}
     >
       <div

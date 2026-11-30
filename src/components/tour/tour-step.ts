@@ -1,14 +1,16 @@
 // Pure step machine for the first-run onboarding tour. No DOM and no timers:
 // the host translates real events (a user selection, the sheet opening, a track
 // preview) into these and renders from the returned state. Staying pure is what
-// makes the three beats unit-testable.
+// makes the beats unit-testable.
 
-export type Beat = 'gesture' | 'sheet' | 'audio' | 'done';
+// Each beat is named after the input it teaches, so changing what a beat teaches
+// changes its identifier and a stored record naming the old one stops matching.
+export type Beat = 'drag' | 'list' | 'pull-sheet' | 'tap-track' | 'done';
 
 // The teachable beats, in the order the tour runs them. "done" is the terminal
 // state, not a beat to teach.
 export type TeachBeat = Exclude<Beat, 'done'>;
-export const TEACH_ORDER: TeachBeat[] = ['gesture', 'sheet', 'audio'];
+export const TEACH_ORDER: TeachBeat[] = ['drag', 'list', 'pull-sheet', 'tap-track'];
 
 // The tour runs an ordered subset of the teachable beats (only the un-learned
 // ones, decided by the record). `index` is how many of `beats` are complete, so
@@ -21,7 +23,8 @@ export interface TourState {
 }
 
 export type TourEvent =
-  | { type: 'USER_SELECTED' } // the user flung or tapped a country
+  | { type: 'DRAGGED' } // a drag or fling landed on a new country
+  | { type: 'LIST_OPENED' } // the user opened the country list
   | { type: 'SHEET_OPENED' } // the user pulled the chart sheet to full
   | { type: 'TRACK_PREVIEWED' } // the user tapped a track to preview it
   | { type: 'SKIP' }; // dismiss (the X) or Escape
@@ -29,9 +32,10 @@ export type TourEvent =
 // The event that completes each beat. A beat advances only when the user
 // performs its real gesture on the live target; there is no tap-to-skip a step.
 const EVENT_FOR: Record<TeachBeat, TourEvent['type']> = {
-  gesture: 'USER_SELECTED',
-  sheet: 'SHEET_OPENED',
-  audio: 'TRACK_PREVIEWED',
+  drag: 'DRAGGED',
+  list: 'LIST_OPENED',
+  'pull-sheet': 'SHEET_OPENED',
+  'tap-track': 'TRACK_PREVIEWED',
 };
 
 // No auto-demo: each beat opens inviting the user to perform the gesture

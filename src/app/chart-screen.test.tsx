@@ -11,7 +11,10 @@ import {
 } from 'vitest';
 
 import { readRecord } from '@/components/globe/edge-hint-record';
-import { writeRecord as writeTourRecord } from '@/components/tour/tour-record-store';
+import {
+  readRecord as readTourRecord,
+  writeRecord as writeTourRecord,
+} from '@/components/tour/tour-record-store';
 import { CHARTS, CODE_BR, CODE_US, COUNTRY_BR, COUNTRY_US } from '@/lib/__fixtures__';
 import { requestUrl } from '@/lib/__fixtures__/request-url';
 import type { AudioEngine } from '@/lib/audio-engine';
@@ -452,7 +455,7 @@ describe('ChartScreen globe coupling', () => {
     expect(sheet.dataset.snap).toBe('closed');
 
     act(() => {
-      globeChartStore.getState().signalSettle();
+      globeChartStore.getState().signalSettle('drag', true);
     });
     expect(sheet.dataset.snap).toBe('peek');
   });
@@ -463,7 +466,7 @@ describe('ChartScreen globe coupling', () => {
 
     expect(sheet.dataset.snap).toBe('peek');
     act(() => {
-      globeChartStore.getState().signalSettle();
+      globeChartStore.getState().signalSettle('drag', true);
     });
     expect(sheet.dataset.snap).toBe('peek');
   });
@@ -483,10 +486,27 @@ describe('ChartScreen globe coupling', () => {
     expect(readRecord().used).toBe(false);
 
     act(() => {
-      globeChartStore.getState().signalSettle(true);
+      globeChartStore.getState().signalSettle('step', true);
     });
 
     expect(readRecord().used).toBe(true);
+  });
+
+  test('a drag landing records the drag lesson, which a list pick does not', () => {
+    localStorage.clear();
+    renderChartScreen(CHARTS, CODE_BR);
+
+    act(() => {
+      globeChartStore.getState().signalSettle('external', true);
+    });
+
+    expect(readTourRecord().learned).not.toContain('drag');
+
+    act(() => {
+      globeChartStore.getState().signalSettle('drag', true);
+    });
+
+    expect(readTourRecord().learned).toContain('drag');
   });
 
   test("a landing that is not a tap step leaves the edge chevrons' flag unset", () => {
@@ -494,7 +514,7 @@ describe('ChartScreen globe coupling', () => {
     renderChartScreen(CHARTS, CODE_BR);
 
     act(() => {
-      globeChartStore.getState().signalSettle(false);
+      globeChartStore.getState().signalSettle('drag', true);
     });
 
     expect(readRecord().used).toBe(false);
@@ -504,7 +524,7 @@ describe('ChartScreen globe coupling', () => {
     renderChartScreen(CHARTS, CODE_BR);
 
     act(() => {
-      globeChartStore.getState().signalSettle();
+      globeChartStore.getState().signalSettle('drag', true);
     });
 
     // The mini player only mounts once a track plays; its absence after a settle
@@ -606,7 +626,8 @@ describe('ChartScreen commentary badge', () => {
 });
 
 describe('ChartScreen edge chevrons', () => {
-  const concludeTour = () => writeTourRecord({ learned: [], shows: 0, dismissed: true });
+  // No tour owed this visit, and the user has dragged: the state the chevrons wait for.
+  const concludeTour = () => writeTourRecord({ learned: ['drag'], shows: 0, dismissed: true });
 
   beforeEach(() => {
     mockPathname.value = `/c/${CODE_US}`;
@@ -636,6 +657,19 @@ describe('ChartScreen edge chevrons', () => {
     expect(screen.queryByTestId('edge-chevrons')).toBeNull();
   });
 
+  test('the chevrons wait for a first drag, even with no tour owed', () => {
+    writeTourRecord({ learned: [], shows: 0, dismissed: true });
+    renderChartScreen(CHARTS, CODE_US);
+
+    expect(screen.queryByTestId('edge-chevrons')).toBeNull();
+
+    act(() => {
+      globeChartStore.getState().signalSettle('drag', true);
+    });
+
+    expect(screen.getByTestId('edge-chevrons')).toBeTruthy();
+  });
+
   test('the chevrons show with nothing playing once the tour has concluded', () => {
     concludeTour();
 
@@ -660,7 +694,7 @@ describe('ChartScreen edge chevrons', () => {
     expect(screen.getByTestId('edge-chevrons')).toBeTruthy();
 
     act(() => {
-      globeChartStore.getState().signalSettle(true);
+      globeChartStore.getState().signalSettle('step', true);
     });
 
     expect(screen.queryByTestId('edge-chevrons')).toBeNull();
@@ -918,7 +952,7 @@ describe('ChartScreen end-of-chart roll', () => {
 
     await advance(() => audioEngine.end());
     act(() => {
-      globeChartStore.getState().signalSettle();
+      globeChartStore.getState().signalSettle('drag', true);
     });
 
     expect(screen.getByText(LANDING_START)).toBeTruthy();
@@ -932,12 +966,12 @@ describe('ChartScreen end-of-chart roll', () => {
 
     await advance(() => audioEngine.end());
     act(() => {
-      globeChartStore.getState().signalSettle();
+      globeChartStore.getState().signalSettle('drag', true);
     });
     expect(sheet.dataset.snap).toBe('closed');
 
     act(() => {
-      globeChartStore.getState().signalSettle();
+      globeChartStore.getState().signalSettle('drag', true);
     });
     expect(sheet.dataset.snap).toBe('peek');
   });

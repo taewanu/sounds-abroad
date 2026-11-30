@@ -27,9 +27,10 @@ describe('globeChartStore', () => {
   });
 
   test('signalSettle increments so a repeat landing still fires subscribers', () => {
-    globeChartStore.getState().signalSettle();
-    globeChartStore.getState().signalSettle();
+    globeChartStore.getState().signalSettle('drag', true);
+    globeChartStore.getState().signalSettle('drag', false);
     expect(globeChartStore.getState().settleSignal).toBe(2);
+    expect(globeChartStore.getState().lastSettle).toEqual({ via: 'drag', changed: false });
   });
 
   test('requestShuffle increments so each press is a distinct landing signal', () => {

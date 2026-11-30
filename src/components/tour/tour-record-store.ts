@@ -1,13 +1,16 @@
 import { createMirroredStorage, type MirroredStorage } from '@/lib/mirrored-storage';
 
-import { emptyRecord, type TourRecord } from './tour-record';
+import { emptyRecord, recordLearned, type TourRecord } from './teaching-record';
 import { TEACH_ORDER, type TeachBeat } from './tour-step';
 
-// Persists the tour record across sessions. A fresh key from the boolean flag's
-// `:v1`, so every existing user starts on the empty record and re-sees the
-// finished tour once. Private-mode resilience (the in-memory mirror) comes from
-// the shared createMirroredStorage, the same one the seen-flags use.
-const KEY = 'sounds-abroad:tour:v2';
+// Persists the tour record across sessions. :v3 because the beats were renamed
+// for the inputs they teach; :v2 learned entries name lessons that no longer
+// exist. Private-mode resilience (the in-memory mirror) comes from the shared
+// createMirroredStorage, the same one the seen-flags use.
+const KEY = 'sounds-abroad:tour:v3';
+
+// Teaching records no running code reads any more.
+const ABANDONED_KEYS = ['sounds-abroad:tour:v2', 'sounds-abroad:edge-tap-hint:v2'];
 
 const store = createMirroredStorage();
 const listeners = new Set<() => void>();
@@ -51,9 +54,27 @@ export function writeRecord(record: TourRecord, storage: MirroredStorage = store
   for (const listener of listeners) listener();
 }
 
-// Same-session subscription, so the commentary hint notices the tour concluding
-// mid-session (a localStorage write fires no storage event in the writing tab).
+// Record a gesture performed outside the tour, so a cue waiting on it notices
+// even after the tour is dismissed or capped.
+export function markLearned(beat: TeachBeat, storage: MirroredStorage = store): void {
+  const record = readRecord(storage);
+  if (record.learned.includes(beat)) return;
+  writeRecord(recordLearned(record, { learned: [beat], dismissedByX: false }), storage);
+}
+
+// Same-session subscription, so a cue notices a lesson learned mid-session (a
+// localStorage write fires no storage event in the writing tab).
 export function subscribeRecord(onChange: () => void): () => void {
   listeners.add(onChange);
   return () => listeners.delete(onChange);
+}
+
+export function removeAbandonedKeys(storage?: Pick<Storage, 'removeItem'>): void {
+  try {
+    // Inside the try: merely touching localStorage can throw.
+    const target = storage ?? localStorage;
+    for (const key of ABANDONED_KEYS) target.removeItem(key);
+  } catch {
+    // Storage can be unreachable (private mode); nothing to clean there.
+  }
 }

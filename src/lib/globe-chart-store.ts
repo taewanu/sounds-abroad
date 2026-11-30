@@ -9,6 +9,10 @@ import { DEFAULT_CHART_MODE, type ChartMode } from './chart-mode';
 // in the URL. A module singleton, not a provider store, because this is app-global
 // client-only UI state with no request scope, and the globe lives outside the
 // audio provider anyway.
+// A drag or fling the user released, a tap step, or anything else: a followed
+// URL, a list pick, a roll, or an interrupted touch snapping back.
+export type SettleVia = 'drag' | 'step' | 'external';
+
 export interface GlobeChartState {
   // The resolved country the globe centers on. The country URL is the shareable
   // mirror, but a layout component's useSearchParams is frozen to its first
@@ -23,12 +27,10 @@ export interface GlobeChartState {
   // raise a dismissed sheet, so re-landing on the same country still raises
   // (a plain country diff would miss that).
   settleSignal: number;
-  // Whether the most recent settle came from a tap step (vs a fling, an
-  // external URL/list pick, or a snap). The onboarding tour's gesture beat
-  // reads this so a step does not count as performing the flick it teaches; a
-  // real fling or a deliberate list pick still advances. The chart reads it to
-  // retire the edge chevrons on the first step.
-  lastSettleViaTap: boolean;
+  // What the most recent settle came from, and whether it moved to a new
+  // country. The teaching cues read it: a drag landing teaches the tour's drag
+  // beat, and a step retires the edge chevrons.
+  lastSettle: { via: SettleVia; changed: boolean };
   // The songs-chart mode (most played / only here) the chart is reading in. The
   // URL is its shareable mirror, but the globe writes that URL on every settle
   // and a layout backdrop can't read the query back, so the chart publishes the
@@ -62,7 +64,7 @@ export interface GlobeChartState {
   setDrawableCodes: (codes: readonly string[]) => void;
   setReadMode: (readMode: boolean) => void;
   setChartMode: (mode: ChartMode) => void;
-  signalSettle: (viaTap?: boolean) => void;
+  signalSettle: (via: SettleVia, changed: boolean) => void;
   requestShuffle: () => void;
   // Land a shuffle draw: move the globe and record the landing to announce.
   shuffleTo: (code: string) => void;
@@ -72,7 +74,7 @@ export const globeChartStore = createStore<GlobeChartState>()((set) => ({
   selectedCountry: null,
   readMode: false,
   settleSignal: 0,
-  lastSettleViaTap: false,
+  lastSettle: { via: 'external', changed: false },
   chartMode: DEFAULT_CHART_MODE,
   visited: new Set<string>(),
   drawableCodes: [],
@@ -83,10 +85,10 @@ export const globeChartStore = createStore<GlobeChartState>()((set) => ({
   setDrawableCodes: (drawableCodes) => set({ drawableCodes }),
   setReadMode: (readMode) => set({ readMode }),
   setChartMode: (chartMode) => set({ chartMode }),
-  signalSettle: (viaTap = false) =>
+  signalSettle: (via, changed) =>
     set((state) => ({
       settleSignal: state.settleSignal + 1,
-      lastSettleViaTap: viaTap,
+      lastSettle: { via, changed },
     })),
   requestShuffle: () => set((state) => ({ shuffleSignal: state.shuffleSignal + 1 })),
   shuffleTo: (code) =>

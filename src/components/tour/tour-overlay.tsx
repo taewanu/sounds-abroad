@@ -12,14 +12,14 @@ export type VisibleBeat = Exclude<Beat, 'done'>;
 
 export interface TourOverlayProps {
   beat: VisibleBeat;
-  // Screen box to spotlight, or null for a full-screen beat (the gesture beat
-  // has no cutout: the whole globe is the target) or before the box is read.
+  // Screen box to spotlight, or null for a full-screen beat (the drag beat has
+  // no cutout: the whole globe is the target) or before the box is read.
   spotlight: DOMRect | null;
   // Corner radius of the spotlit element, so the glow frame matches it. Defaults
   // to 0 (square) when unset.
   spotlightRadius?: number;
-  // Drop the gesture demo hand once the user has grabbed the globe; they're
-  // already flicking, so the "do this" cue is in the way.
+  // Drop the drag demo hand once the user has grabbed the globe; they're
+  // already dragging, so the "do this" cue is in the way.
   hideFlickHint?: boolean;
   onSkip: () => void;
 }
@@ -29,11 +29,13 @@ export interface TourOverlayProps {
 // role below), not as a separate sr-only string.
 function badgeLabel(beat: VisibleBeat): string {
   switch (beat) {
-    case 'gesture':
-      return 'Flick to spin';
-    case 'sheet':
+    case 'drag':
+      return 'Drag a country to the middle';
+    case 'list':
+      return 'Or pick one by name';
+    case 'pull-sheet':
       return 'Pull up the chart';
-    case 'audio':
+    case 'tap-track':
       return 'Tap a track';
   }
 }
@@ -42,22 +44,26 @@ function badgeLabel(beat: VisibleBeat): string {
 // breathe rhythm (matched to that beat's hand hint) plus the aurora glow. It is
 // not aria-hidden: its text is the tour's a11y fallback for the wordless look.
 function NudgeBadge({ beat, spotlight }: { beat: VisibleBeat; spotlight: DOMRect | null }) {
-  // The gesture badge sits on the globe centre, which rises with the globe; the
-  // sheet badge sits above the sheet handle; the tap badge tracks the spotlit
-  // row, below it.
+  // The drag badge sits on the globe centre, which rises with the globe; the
+  // sheet badge sits above the sheet handle; the list and track badges sit
+  // below what they spotlight. The list badge is centred on a button near the
+  // screen edge, so it keeps its own half width plus a margin in from the edge.
   const style: CSSProperties =
-    beat === 'audio' && spotlight
+    (beat === 'list' || beat === 'tap-track') && spotlight
       ? {
-          left: spotlight.left + spotlight.width / 2,
-          top: spotlight.bottom + 24,
+          left:
+            beat === 'list'
+              ? `max(${spotlight.left + spotlight.width / 2}px, 6rem)`
+              : spotlight.left + spotlight.width / 2,
+          top: spotlight.bottom + (beat === 'list' ? 16 : 24),
         }
-      : beat === 'gesture'
+      : beat === 'drag'
         ? { left: '50%', top: 'calc(53% - var(--globe-lift))' }
         : { left: '50%', top: '38%' };
   const rhythm =
-    beat === 'gesture'
+    beat === 'drag'
       ? 'tour-badge-flick'
-      : beat === 'sheet'
+      : beat === 'pull-sheet'
         ? 'tour-badge-sheet'
         : 'tour-badge-tap';
 
@@ -120,7 +126,7 @@ function FlickHint() {
   );
 }
 
-// Beat 2 shows the same hand pressing the sheet handle and dragging upward: the
+// The sheet beat shows the same hand pressing the sheet handle and dragging upward: the
 // "pull up" gesture, so this beat demonstrates the motion instead of only naming
 // it. Anchored to the spotlight's top-centre (the handle) so it tracks the sheet.
 function SheetPullHint({ spotlight }: { spotlight: DOMRect }) {
@@ -138,8 +144,8 @@ function SheetPullHint({ spotlight }: { spotlight: DOMRect }) {
   );
 }
 
-// Beat 3 shows the hand pressing a track row: the "tap to preview" gesture, in
-// place over the row it points at, so this beat demonstrates the tap too.
+// The list and track beats show the hand pressing what they spotlight (the
+// country button, a track row): the tap, in place over the thing it points at.
 function TapHint({ spotlight }: { spotlight: DOMRect }) {
   return (
     <div
@@ -244,7 +250,7 @@ export function TourOverlay({
               // outer glow feathers the dim→bright boundary; for the tall sheet an
               // inset glow bleeds down from the top, filling its rounded corners.
               boxShadow:
-                beat === 'sheet'
+                beat === 'pull-sheet'
                   ? '0 0 30px 6px rgba(107, 229, 197, 0.2), inset 0 16px 28px -12px rgba(107, 229, 197, 0.32)'
                   : '0 0 20px 4px rgba(107, 229, 197, 0.28)',
             }}
@@ -252,7 +258,7 @@ export function TourOverlay({
         </div>
       ) : null}
 
-      {beat === 'gesture' ? (
+      {beat === 'drag' ? (
         <div
           aria-hidden
           data-testid="tour-vignette"
@@ -266,11 +272,13 @@ export function TourOverlay({
         />
       ) : null}
 
-      {beat === 'gesture' && !hideFlickHint ? <FlickHint /> : null}
+      {beat === 'drag' && !hideFlickHint ? <FlickHint /> : null}
 
-      {beat === 'sheet' && spotlight ? <SheetPullHint spotlight={spotlight} /> : null}
+      {beat === 'pull-sheet' && spotlight ? <SheetPullHint spotlight={spotlight} /> : null}
 
-      {beat === 'audio' && spotlight ? <TapHint spotlight={spotlight} /> : null}
+      {(beat === 'list' || beat === 'tap-track') && spotlight ? (
+        <TapHint spotlight={spotlight} />
+      ) : null}
 
       <NudgeBadge beat={beat} spotlight={spotlight} />
 
