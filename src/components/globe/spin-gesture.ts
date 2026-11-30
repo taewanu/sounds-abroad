@@ -242,17 +242,21 @@ function settleTo(
     origin,
   });
 
-  if (cfg.reducedMotion) {
-    // Instant cut: jump to the spring's end state so the next draw shows the
-    // target country with no in-between frames.
-    s.az = s.settleAz;
-    s.el = s.settleEl;
-    s.vAz = 0;
-    s.vEl = 0;
-    s.mode = 'idle';
-  } else {
+  returnToSettle(s, cfg);
+}
+
+// Head for the settle target: the snap spring, or under reduced motion an instant
+// cut to the spring's end state, so the next draw shows no in-between frames.
+function returnToSettle(s: GestureState, cfg: GestureConfig): void {
+  if (!cfg.reducedMotion) {
     s.mode = 'settle';
+    return;
   }
+  s.az = s.settleAz;
+  s.el = s.settleEl;
+  s.vAz = 0;
+  s.vEl = 0;
+  s.mode = 'idle';
 }
 
 // Step one country toward the tapped side, unless read mode holds the globe
@@ -274,14 +278,15 @@ function runStep(
   settleTo(s, commands, cfg, step.code, true);
 }
 
-// Select the country a click names. A click on the selected country, or under read mode,
-// settles back where the globe rests.
+// Select the country a click names. A click on the selected country returns to it
+// without landing; read mode holds the globe still, which settles it in place.
 function runPick(s: GestureState, commands: GestureCommand[], cfg: GestureConfig, code: string) {
-  if (cfg.readMode || code === s.settledCode) {
+  if (cfg.readMode) {
     s.mode = 'settle';
     return;
   }
-  settleTo(s, commands, cfg, code);
+  if (code === s.settledCode) returnToSettle(s, cfg);
+  else settleTo(s, commands, cfg, code);
 }
 
 // A spin that stopped short of a landing rests where it stopped, so the camera

@@ -491,6 +491,18 @@ test('a click on the selected country lands nowhere and settles back onto it', (
   expect(state.settleAz).toBe(azOf(START));
 });
 
+test('under reduced motion a click on the selected country cuts back onto it with no spring', () => {
+  const { state, commands } = run(
+    initGestureState(START),
+    [down(1, 100, 100, 0, { named: START }), move(1, 104, 100, 8), up(1, 104, 100, 16, 'left')],
+    cfg({ reducedMotion: true }),
+  );
+
+  expect(landings(commands)).toEqual([]);
+  expect(state.mode).toBe('idle');
+  expect(state.az).toBe(azOf(START));
+});
+
 test('a mouse click where the hover names nothing steps by the half it lands on', () => {
   const { state } = run(initGestureState(START), tap('left'));
 
