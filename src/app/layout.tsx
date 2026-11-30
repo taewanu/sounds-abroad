@@ -82,7 +82,7 @@ export default function RootLayout({
       className={`${poppins.variable} ${instrumentSerif.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
       <body className="flex min-h-full flex-col bg-void">
-        <div className="fixed inset-0">
+        <div className="fixed inset-0 -translate-y-(--globe-lift)">
           <GlobeMount />
         </div>
         <Suspense fallback={null}>

@@ -120,7 +120,8 @@ const RECEDE_LEAD_PX = 76; // begin fading this far before the edge meets the ba
 const RECEDE_DONE_PX = 16; // finish fading this far above the badge's bottom
 const COVER_START_PX = BADGE_BOTTOM_PX + RECEDE_LEAD_PX; // edge here → fade starts
 const COVER_END_PX = BADGE_BOTTOM_PX - RECEDE_DONE_PX; // edge here → badge gone
-const COVER_TRANSITION = '--sheet-cover 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
+const COVER_TRANSITION =
+  '--sheet-cover 0.34s cubic-bezier(0.22, 1, 0.36, 1), --globe-lift 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
 
 // Mirror MiniPlayer's rendered height: pt-3 (12px) + h-12 artwork (48px)
 // + pb-[max(env(safe-area-inset-bottom), 12px)]. Tracks the iOS safe-area
@@ -450,7 +451,11 @@ export function ChartSheet({
     const el = sheetRef.current;
     if (el) el.style.transform = `translateY(${px}px)`;
     const cover = Math.min(1, Math.max(0, (COVER_START_PX - px) / (COVER_START_PX - COVER_END_PX)));
-    document.documentElement.style.setProperty('--sheet-cover', String(cover));
+    const root = document.documentElement.style;
+    root.setProperty('--sheet-cover', String(cover));
+    // The sheet's top edge sits at `px`, so lifting the globe by half the covered
+    // height centres it in the area the sheet leaves uncovered.
+    root.setProperty('--globe-lift', `${Math.max(0, (window.innerHeight - px) / 2)}px`);
   }, []);
 
   const applySnap = useCallback(
@@ -597,14 +602,15 @@ export function ChartSheet({
     didMountRef.current = true;
   }, [snap, hasMiniPlayer, applySnap]);
 
-  // The badge reads --sheet-cover off :root and outlives this sheet (it's a
-  // layout backdrop). Clear it on unmount so a route change at full doesn't
-  // strand the badge hidden behind a sheet that's no longer there.
+  // The badge and the globe read --sheet-cover and --globe-lift off :root and
+  // outlive this sheet (they're layout backdrops). Clear both on unmount so a
+  // route change at full doesn't strand them placed around a sheet that's gone.
   useEffect(() => {
     return () => {
       const root = document.documentElement;
       root.style.removeProperty('transition');
       root.style.setProperty('--sheet-cover', '0');
+      root.style.setProperty('--globe-lift', '0px');
     };
   }, []);
 

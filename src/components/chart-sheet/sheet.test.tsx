@@ -12,7 +12,7 @@ import type { Country } from '@/lib/chart-schema';
 import { selectGem } from '@/lib/select-gem';
 import { AudioStoreContext, AudioStoreProvider } from '@/providers/audio-store-provider';
 
-import { ChartSheet, type SnapState } from './sheet';
+import { ChartSheet, SNAP_Y_PCT, type SnapState } from './sheet';
 import type { ChartTracksState } from './use-chart-tracks';
 import { ROW_COLLAPSE_MS } from './use-row-transitions';
 
@@ -534,6 +534,26 @@ describe('ChartSheet', () => {
 
     expect(screen.getByTestId('chart-sheet').style.transition).toContain('transform');
     expect(document.documentElement.style.transition).toContain('--sheet-cover');
+  });
+
+  test.each<SnapState>(['peek', 'closed', 'hidden'])(
+    'at %s, the globe lifts to centre in the area above the sheet',
+    (snap) => {
+      renderSheet(snap);
+
+      const sheetTop = (SNAP_Y_PCT[snap] / 100) * window.innerHeight;
+      expect(document.documentElement.style.getPropertyValue('--globe-lift')).toBe(
+        `${(window.innerHeight - sheetTop) / 2}px`,
+      );
+    },
+  );
+
+  test('a snap change slides the globe with the sheet', () => {
+    const { setSnap } = renderSheet('peek');
+
+    setSnap('closed');
+
+    expect(document.documentElement.style.transition).toContain('--globe-lift');
   });
 
   test('under reduced motion a snap change moves the sheet and badge without travel', () => {
