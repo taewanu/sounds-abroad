@@ -6,6 +6,11 @@ export function isHoverMove(e: Pick<PointerEvent, 'pointerType' | 'buttons'>): b
   return e.pointerType !== 'touch' && e.buttons === 0;
 }
 
+// A primary mouse or pen press is a click; a finger is not, since nothing named the land under it.
+export function isPrimaryClick(e: Pick<PointerEvent, 'pointerType' | 'button'>): boolean {
+  return e.pointerType !== 'touch' && e.button === 0;
+}
+
 // After a release that lands where it aimed, a click-step or a drag that kept its promise,
 // the landed country keeps the name until the pointer moves this many screen pixels from
 // the release.
@@ -33,10 +38,8 @@ export type HoverPointerEvent =
 export function nextHoverPointer(state: HoverPointer, event: HoverPointerEvent): HoverPointer {
   switch (event.type) {
     // A press starts a step or a spin, which turns the globe under a still cursor.
-    case 'down': {
-      const clicks = event.pointerType !== 'touch' && event.button === 0;
-      return { cursor: null, pressedAt: clicks ? event.at : null, aimedAt: null };
-    }
+    case 'down':
+      return { cursor: null, pressedAt: isPrimaryClick(event) ? event.at : null, aimedAt: null };
     // A release steps, keeps a drag's promise, or flings; a fling arrives as 'flung' after it.
     case 'up':
       return { ...state, pressedAt: null, aimedAt: state.pressedAt === null ? null : event.at };

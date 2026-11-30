@@ -42,7 +42,7 @@ export function facesCamera(point: Vector3, cameraPosition: Vector3): boolean {
 }
 
 // The globe names one country at a time: a hovered country takes the name over only while
-// no click-step holds it and the hovered label point faces the camera, since a hidden
+// no landing holds it and the hovered label point faces the camera, since a hidden
 // label point would blank the name.
 export function namedCountry(
   hovered: NamedCountry | null,
@@ -53,4 +53,19 @@ export function namedCountry(
   return hovered && !selectedHoldsName && facesCamera(hovered.anchor, cameraPosition)
     ? hovered
     : selected;
+}
+
+// The country a click selects: the hovered one while the hover names it, the selected one
+// included, or null where the name shown is not the hover's, so a click steps instead.
+export function pointedCountry(
+  hovered: NamedCountry | null,
+  selected: NamedCountry | null,
+  cameraPosition: Vector3,
+  selectedHoldsName: boolean,
+): string | null {
+  if (hovered === null) return null;
+  if (hovered.country.code === selected?.country.code) return hovered.country.code;
+  return namedCountry(hovered, selected, cameraPosition, selectedHoldsName) === hovered
+    ? hovered.country.code
+    : null;
 }

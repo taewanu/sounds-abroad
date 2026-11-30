@@ -1,5 +1,6 @@
 import { COUNTRIES } from '@/lib/countries';
 
+import { isPrimaryClick } from './hover-pointer';
 import { flickToSpin } from './spin-feel';
 import { pickSnapCountry, pickStep, rankNearest } from './spin-select';
 import { isTap } from './tap-detect';
@@ -14,7 +15,7 @@ import { isTap } from './tap-detect';
 //
 // Purity contract: `reduce` never touches the DOM, the camera, the chart store,
 // or `Math.random`. Anything impure enters as event payload the shell resolves
-// first (the tap's `side`, the snap draw's `rng`) or leaves as a command the
+// first (the country a press names, the tap's `side`, the snap draw's `rng`) or leaves as a command the
 // shell runs (`settle`, `capturePointer`, `releasePointer`).
 
 const DEG = Math.PI / 180;
@@ -67,6 +68,9 @@ export interface GestureState {
   // Whether the press in progress stopped a fling, which leaves the globe on no landing
   // until the press promises one.
   caughtFling: boolean;
+  // The country the hover named when a primary mouse or pen press went down, which a
+  // click there selects; null for a touch, or where a click steps instead.
+  pointedCode: string | null;
   // The step cursor, a rest direction on the row that taps walk: a step moves
   // it along the row, and any other landing restarts the row on that landing.
   stepAz: number;
@@ -99,7 +103,17 @@ export interface GestureConfig {
 }
 
 export type GestureEvent =
-  | { type: 'pointerDown'; id: number; x: number; y: number; t: number }
+  | {
+      type: 'pointerDown';
+      id: number;
+      x: number;
+      y: number;
+      t: number;
+      pointerType: string;
+      button: number;
+      // The charted country the hover names under the pointer, or null.
+      named: string | null;
+    }
   | { type: 'pointerMove'; id: number; x: number; y: number; t: number }
   | {
       type: 'pointerUp';
@@ -155,6 +169,7 @@ export function initGestureState(code: string): GestureState {
     settledCode: code,
     centredCode: null,
     caughtFling: false,
+    pointedCode: null,
     stepAz: startAz,
     stepEl: startEl,
     activePointerId: null,
@@ -259,6 +274,16 @@ function runStep(
   settleTo(s, commands, cfg, step.code, true);
 }
 
+// Select the country a click names. A click on the selected country, or under read mode,
+// settles back where the globe rests.
+function runPick(s: GestureState, commands: GestureCommand[], cfg: GestureConfig, code: string) {
+  if (cfg.readMode || code === s.settledCode) {
+    s.mode = 'settle';
+    return;
+  }
+  settleTo(s, commands, cfg, code);
+}
+
 // A spin that stopped short of a landing rests where it stopped, so the camera
 // becomes both the settle target and the start of a new row.
 function anchorAtCamera(s: GestureState): void {
@@ -281,6 +306,8 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       if (s.activePointerId !== null) break;
       s.caughtFling = s.mode === 'fling';
       if (s.caughtFling) anchorAtCamera(s);
+      // A flick names nothing, so a click that catches one points at nothing.
+      s.pointedCode = isPrimaryClick(event) && !s.caughtFling ? event.named : null;
       s.mode = 'drag';
       s.vAz = 0;
       s.vEl = 0;
@@ -333,7 +360,8 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       commands.push({ kind: 'releasePointer', id: event.id });
 
       if (isTap({ x: s.downX, y: s.downY }, { x: event.x, y: event.y }, TAP_MAX_PX)) {
-        runStep(s, commands, cfg, event.side);
+        if (s.pointedCode === null) runStep(s, commands, cfg, event.side);
+        else runPick(s, commands, cfg, s.pointedCode);
         break;
       }
 
