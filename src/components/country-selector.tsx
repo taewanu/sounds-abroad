@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { PillButton } from '@/components/ui/pill-button';
 import * as Popover from '@/components/ui/popover';
@@ -56,6 +56,14 @@ export function CountrySelector() {
   // open only when the user opened it AND the badge isn't receded.
   const listOpen = open && !readMode;
 
+  // The tour, in another tree, hides under the list and teaches its opening.
+  // It mirrors what is on screen, so read mode closing the list reaches it too.
+  useEffect(() => {
+    const { setCountryListOpen } = tourBridge.getState();
+    setCountryListOpen(listOpen);
+    return () => setCountryListOpen(false);
+  }, [listOpen]);
+
   const handleSelect = (code: string, name: string) => {
     // A pick is the most deliberate way to choose a country, so it pushes and
     // back returns to the one before it. Re-picking the country already showing
@@ -79,8 +87,6 @@ export function CountrySelector() {
       onOpenChange={(next, { reason }) => {
         returnFocusRef.current = reason !== 'outside-press';
         setOpen(next);
-        // The tour, in another tree, hides under the list and teaches its opening.
-        tourBridge.getState().setCountryListOpen(next);
       }}
     >
       <div

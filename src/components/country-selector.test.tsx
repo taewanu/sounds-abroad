@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } 
 
 import { ESCAPE_LAYER, useEscapeLayer } from '@/components/use-escape-layer';
 import { globeChartStore } from '@/lib/globe-chart-store';
+import { tourBridge } from '@/lib/tour-bridge';
 
 import { CountrySelector } from './country-selector';
 
@@ -263,5 +264,19 @@ describe('CountrySelector', () => {
     const region = screen.getByTestId('country-toggle-region');
     expect(region.getAttribute('inert')).toBeNull();
     expect(region.className).not.toContain('pointer-events-none');
+  });
+
+  test('tells the tour whether the list is on screen, including when read mode closes it', () => {
+    render(<CountrySelector />);
+
+    openList();
+
+    expect(tourBridge.getState().countryListOpen).toBe(true);
+
+    act(() => {
+      globeChartStore.setState({ readMode: true });
+    });
+
+    expect(tourBridge.getState().countryListOpen).toBe(false);
   });
 });
