@@ -32,6 +32,24 @@ export function commentaryKey(lang: string, artist: string, name: string): strin
   return `${lang}:${normalizeForKey(artist)}|${normalizeForKey(name)}`;
 }
 
+/**
+ * How long a `why-charting` card stays baked after its `generatedAt`: a claim
+ * about a moment goes stale once the moment passes (ADR-0026).
+ */
+export const COMMENTARY_EXPIRY_MS = 14 * 24 * 60 * 60 * 1000;
+
+/**
+ * Whether the crawl bakes a card: only a `why-charting` card younger than the
+ * expiry length. Any other stored card stays in the store but shows nowhere, and
+ * its track queues for a redraft (ADR-0026).
+ */
+export function isBakeable(card: Commentary, now: Date): boolean {
+  return (
+    card.claim === 'why-charting' &&
+    now.getTime() - Date.parse(card.generatedAt) < COMMENTARY_EXPIRY_MS
+  );
+}
+
 /** The stored blurb for a track, or null when none is on file. */
 export function commentaryForTrack(
   store: CommentaryStore,

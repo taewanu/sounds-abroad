@@ -3,8 +3,8 @@ import { fetchCommentaryStore } from './fetch-commentary';
 import { loadPreviousCharts } from './previous-charts';
 import { computeWorklist } from './worklist';
 
-// Prints the tracks a refinement pass still needs to write: significant movers
-// without a blurb yet, deduped across countries. See docs/commentary-playbook.md.
+// Prints the tracks a drafting pass still needs to write: the worklist's tracks
+// with no bakeable card, deduped across countries. See docs/commentary-playbook.md.
 
 const chartsUrl = process.env.CHARTS_BLOB_URL;
 if (!chartsUrl) {
@@ -17,23 +17,14 @@ if (!current) {
 }
 
 // Optional prior snapshot (the crawl maintains it next to the live charts).
-// Without it, the worklist falls back to absolute prominence (top-ranked
-// tracks) instead of rank movement; loadPreviousCharts says which on stderr.
+// Without it, the movement triggers are inert and only the top-N and gem
+// triggers fire; loadPreviousCharts says which on stderr.
 const previous = await loadPreviousCharts(process.env.CHARTS_PREV_BLOB_URL);
 
 const commentaryUrl = process.env.COMMENTARY_BLOB_URL;
 const commentary = commentaryUrl ? ((await fetchCommentaryStore(commentaryUrl)) ?? {}) : {};
 
-// Drop thin-market low-confidence positions instead of just down-ranking them,
-// so a focused pass writes only solid stories. See --json for the full list.
-const suppressLowConfidence = process.argv.includes('--suppress-low-confidence');
-
-const worklist = computeWorklist({
-  current,
-  previous,
-  commentary,
-  options: { suppressLowConfidence },
-});
+const worklist = computeWorklist({ current, previous, commentary });
 
 if (process.argv.includes('--json')) {
   console.log(JSON.stringify(worklist, null, 2));

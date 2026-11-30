@@ -14,7 +14,7 @@ export async function loadPreviousCharts(
 ): Promise<ChartFile | null> {
   if (!prevUrl) {
     console.warn(
-      '[worklist] CHARTS_PREV_BLOB_URL not set: movement triggers inert; only top-debut and local-gem fire.',
+      '[worklist] CHARTS_PREV_BLOB_URL not set: movement triggers inert; only the top-N and local-gem triggers fire.',
     );
     return null;
   }

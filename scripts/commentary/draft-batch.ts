@@ -71,14 +71,11 @@ if (droppedKeys.length > 0) {
   );
 }
 
-// Suppress thin-market low-confidence positions: don't spend a drafter call on
-// noise the worklist would rank last anyway (#117).
 const worklist = computeWorklist({
   current,
   previous,
   commentary: validExisting,
   drops: priorDrops,
-  options: { suppressLowConfidence: true },
 });
 
 const matches = (item: WorklistItem): boolean =>
@@ -173,8 +170,8 @@ if (survivors === 0) {
   process.exit(0);
 }
 
-// The worklist excludes keys that already have a blurb, so the merge only adds
-// cards.
+// The worklist excludes keys with a bakeable card, so the merge adds cards and
+// replaces only expired or `what-it-is` ones; the backup keeps those (ADR-0026).
 const { url, backupUrl, publishesUrl, total } = await publishStore(
   published,
   existing,

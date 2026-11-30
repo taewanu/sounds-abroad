@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { COMMENTARY_EXPIRY_MS } from '../../src/lib/commentary-store';
 import type { DropRecord } from './route';
 
 /**
@@ -20,10 +21,10 @@ import type { DropRecord } from './route';
 export const DEFAULT_MAX_ATTEMPTS = 2;
 
 /**
- * How long the worklist holds a key after a no-stated-cause result: ADR-0026's
- * 14-day expiry length, so a track is searched again once press may have caught up.
+ * How long the worklist holds a key after a no-stated-cause result: the card
+ * expiry length, so a track is searched again once press may have caught up (ADR-0026).
  */
-export const NO_STATED_CAUSE_WAIT_MS = 14 * 24 * 60 * 60 * 1000;
+export const NO_STATED_CAUSE_WAIT_MS = COMMENTARY_EXPIRY_MS;
 
 export const DROPS_PATHNAME = 'commentary/v1/drops.json';
 

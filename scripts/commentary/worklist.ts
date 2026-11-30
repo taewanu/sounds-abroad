@@ -1,15 +1,20 @@
 import { EAGER_TRACK_COUNT, type ChartFile, type Country } from '../../src/lib/chart-schema';
-import { DEFAULT_LANG, commentaryKey, type CommentaryStore } from '../../src/lib/commentary-store';
+import {
+  DEFAULT_LANG,
+  commentaryKey,
+  isBakeable,
+  type CommentaryStore,
+} from '../../src/lib/commentary-store';
 import { COUNTRIES, type Region } from '../../src/lib/countries';
 import { countryGem } from '../../src/lib/select-gem';
 import { DEFAULT_MAX_ATTEMPTS, NO_STATED_CAUSE_WAIT_MS, type DropsStore } from './drops';
 
 /**
- * The worklist for a refinement pass: which charting tracks still need a blurb.
- * A track qualifies if its movement is significant, OR it's some country's
- * "today's gem" (ADR-0014), AND no blurb exists yet, so a pass surfaces a
- * tractable, deduped list instead of every charting track (ADR-0007's
- * quantitative gate, an analog to a significance trigger).
+ * The worklist for a drafting pass: which charting tracks still need a card. A
+ * track qualifies if it holds a country's top N, its movement is significant,
+ * or it is some country's gem (ADR-0014), AND it has no bakeable card, so a
+ * pass surfaces a deduped list of the rows people see first instead of every
+ * charting track (ADR-0026).
  */
 
 export type WorklistReason =
@@ -17,6 +22,7 @@ export type WorklistReason =
   | 'rank-jump'
   | 'top-debut'
   | 'local-gem'
+  | 'top-chart'
   | 'no-cause-retry';
 
 export interface WorklistItem {
@@ -26,7 +32,7 @@ export interface WorklistItem {
   bestRank: number;
   reason: WorklistReason;
   confidence: ConfidenceLevel;
-  /** Some country's selected gem (ADR-0014): bypasses the low-confidence penalty below. */
+  /** Some country's selected gem (ADR-0014): sorts as if confident. */
   isGem: boolean;
   countries: { cc: string; rank: number }[];
 }
@@ -35,14 +41,11 @@ export interface WorklistOptions {
   lang?: string;
   /** A climb of at least this many ranks counts as significant. */
   jumpBy?: number;
-  /** Entering this rank or better counts as significant. */
-  topDebutMax?: number;
   /**
-   * Drop low-confidence positions entirely instead of down-ranking them. Default
-   * false: they stay on the list but sort after every confident item, so a pass
-   * spends effort on solid stories first and reaches thin-market noise last.
+   * The upper chart: every track holding this rank or better queues, and
+   * entering it counts as significant.
    */
-  suppressLowConfidence?: boolean;
+  topN?: number;
   /**
    * Re-attempts a gate-dropped track gets before it falls off the list. Defaults
    * to DEFAULT_MAX_ATTEMPTS so a track that keeps dropping stops re-spending a
@@ -52,7 +55,7 @@ export interface WorklistOptions {
 }
 
 const DEFAULT_JUMP_BY = 10;
-const DEFAULT_TOP_DEBUT_MAX = 10;
+const DEFAULT_TOP_N = 10;
 
 interface Aggregate {
   artist: string;
@@ -90,11 +93,11 @@ function aggregateByKey(chart: ChartFile, lang: string): Map<string, Aggregate> 
 }
 
 /**
- * Whether a track's chart footprint is solid enough to be worth writing about,
- * orthogonal to how far it moved. The artifact this guards against: an album
- * deep cut sitting near the top of one or two small storefronts and nowhere
- * else, with no broad reach. Such a position is most likely a thin-market quirk,
- * not a real story.
+ * How broad a track's chart footprint is, orthogonal to how far it moved. It
+ * only orders the queue: a broad track drafts first because one card shows in
+ * every country that charts it. It keeps no track off the queue, since a song
+ * popular in one country is the app's premise, and a position with no stated
+ * cause already gets no card (ADR-0026).
  *
  * Confidence is "ok" only on genuine breadth, since we hold no artist-home-market
  * data and, by default, no day-over-day volatility. Two signals stand in for it:
@@ -169,17 +172,14 @@ function classify(
   prev: number | undefined,
   hasHistory: boolean,
   jumpBy: number,
-  topDebutMax: number,
+  topN: number,
 ): WorklistReason | null {
-  if (!hasHistory) {
-    // No prior snapshot to diff against (e.g. a first pass): fall back to
-    // absolute prominence so the list stays tractable instead of surfacing the
-    // whole long tail.
-    return cur <= topDebutMax ? 'top-debut' : null;
-  }
+  // With no prior snapshot nothing has measurably moved; the top-N rule still
+  // queues the upper chart.
+  if (!hasHistory) return null;
   if (prev === undefined) return 'new-entry';
   if (prev - cur >= jumpBy) return 'rank-jump';
-  if (cur <= topDebutMax && prev > topDebutMax) return 'top-debut';
+  if (cur <= topN && prev > topN) return 'top-debut';
   return null;
 }
 
@@ -192,17 +192,17 @@ export function computeWorklist(input: {
    * no-stated-cause wait, are skipped.
    */
   drops?: DropsStore;
-  /** The clock the no-stated-cause wait is measured against. */
+  /** The clock card expiry and the no-stated-cause wait are measured against. */
   now?: Date;
   options?: WorklistOptions;
 }): WorklistItem[] {
   const lang = input.options?.lang ?? DEFAULT_LANG;
   const jumpBy = input.options?.jumpBy ?? DEFAULT_JUMP_BY;
-  const topDebutMax = input.options?.topDebutMax ?? DEFAULT_TOP_DEBUT_MAX;
-  const suppressLowConfidence = input.options?.suppressLowConfidence ?? false;
+  const topN = input.options?.topN ?? DEFAULT_TOP_N;
   const maxAttempts = input.options?.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
   const drops = input.drops ?? {};
-  const now = (input.now ?? new Date()).getTime();
+  const nowDate = input.now ?? new Date();
+  const now = nowDate.getTime();
 
   const current = aggregateByKey(input.current, lang);
   const previousBest = bestRankByKey(input.previous, lang);
@@ -211,7 +211,9 @@ export function computeWorklist(input: {
 
   const items: WorklistItem[] = [];
   for (const [key, agg] of current) {
-    if (key in input.commentary) continue; // cache hit: never regenerate
+    const card = input.commentary[key];
+    // An expired or `what-it-is` card counts as none, so its track redrafts.
+    if (card && isBakeable(card, nowDate)) continue;
     if ((drops[key]?.attempts ?? 0) >= maxAttempts) continue; // tombstoned: retries spent
     // An absent or unparseable time is NaN, which never compares as inside the wait.
     const noStatedCauseAt = Date.parse(drops[key]?.noStatedCauseAt ?? '');
@@ -221,38 +223,33 @@ export function computeWorklist(input: {
     // them has no earlier rank to have moved from.
     const movementReason =
       agg.bestRank <= EAGER_TRACK_COUNT
-        ? classify(agg.bestRank, previousBest.get(key), hasHistory, jumpBy, topDebutMax)
+        ? classify(agg.bestRank, previousBest.get(key), hasHistory, jumpBy, topN)
         : null;
-    // A gem queues even with no rank movement (e.g. a stable local #1 that
-    // would otherwise never re-trigger), and so does an upper-chart track whose
-    // no-stated-cause wait has ended, since press may now state a cause
-    // (ADR-0026). A real movement reason still wins, as the more specific story.
-    const dueRetry = !Number.isNaN(noStatedCauseAt) && agg.bestRank <= topDebutMax;
+    // A gem and a top-N track queue with no rank movement, since a stable hit
+    // never moves (ADR-0026). A top-N track whose no-stated-cause wait has ended
+    // is labelled a retry. A movement reason still wins, as the more specific story.
+    const topChartReason = Number.isNaN(noStatedCauseAt) ? 'top-chart' : 'no-cause-retry';
     const reason =
-      movementReason ?? (isGem ? 'local-gem' : null) ?? (dueRetry ? 'no-cause-retry' : null);
+      movementReason ??
+      (isGem ? 'local-gem' : null) ??
+      (agg.bestRank <= topN ? topChartReason : null);
     if (!reason) continue;
-    const confidence = chartConfidence(agg.countries);
-    // A gem is single-market by construction (that's what makes it a gem),
-    // which is exactly what chartConfidence reads as a thin-market quirk.
-    // Being selected as a gem is itself evidence the position is a real
-    // local story, so it bypasses that penalty (ADR-0014).
-    if (confidence === 'low' && suppressLowConfidence && !isGem) continue;
     items.push({
       key,
       artist: agg.artist,
       name: agg.name,
       bestRank: agg.bestRank,
       reason,
-      confidence,
+      confidence: chartConfidence(agg.countries),
       isGem,
       countries: [...agg.countries].sort((a, b) => a.rank - b.rank),
     });
   }
 
-  // Confident items first so a pass spends effort on them before any retained
-  // low-confidence ones; a gem always sorts as if confident, for the same
-  // reason it bypasses suppression above. Within a tier, by best rank then
-  // key for stability.
+  // Confident items first, since one card shows wherever its track charts
+  // (ADR-0026). A gem sorts as if confident: it is single-market by
+  // construction, and its selection is itself evidence of a local story
+  // (ADR-0014). Within a tier, by best rank then key for stability.
   const confidenceWeight = (item: WorklistItem) =>
     item.confidence === 'low' && !item.isGem ? 1 : 0;
   return items.sort(
