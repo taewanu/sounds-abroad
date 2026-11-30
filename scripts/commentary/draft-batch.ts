@@ -170,8 +170,8 @@ if (survivors === 0) {
   process.exit(0);
 }
 
-// The worklist excludes keys with a bakeable card, so the merge adds cards and
-// replaces only expired or `what-it-is` ones; the backup keeps those (ADR-0026).
+// The worklist excludes keys with a bakeable card, so a survivor replaces only an
+// expired, `what-it-is` or schema-invalid card; the backup keeps it (ADR-0026).
 const { url, backupUrl, publishesUrl, total } = await publishStore(
   published,
   existing,

@@ -83,7 +83,7 @@ The owner set both numbers on 2026-11-26. Both are estimates, not measurements, 
 
 ### Top N: 10
 
-- **It reuses the worklist's existing line for the upper chart:** `DEFAULT_TOP_DEBUT_MAX` is 10 in `scripts/commentary/worklist.ts`.
+- **It reuses the worklist's existing line for the upper chart:** `DEFAULT_TOP_DEBUT_MAX` was 10 in `scripts/commentary/worklist.ts`, and the top N now shares that line as `DEFAULT_TOP_N`.
 - **It sizes the first backlog at 382 drafts.** On the crawl of 2026-11-27 01:45 UTC, the 65 top 10s hold 382 distinct tracks. A track keys once however many countries chart it, so 382 is the drafts a full backlog costs, each with one judge call: 77 runs at today's default batch of 5.
 - **It starts at the top of the chart, because quota is unmeasured.** A top 5 holds 188 distinct tracks and a top 25 holds 951, so a top 10 keeps the backlog to two fifths of what covering every eager row would cost.
 - **It keeps the Justice song in reach:** "Flower in a Hurricane" is in 34 of the 65 top 10s.
