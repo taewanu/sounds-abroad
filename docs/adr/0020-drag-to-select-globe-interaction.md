@@ -342,6 +342,8 @@ delivers what the name says.
   point sits past the horizon. Repeated clicks without moving therefore keep
   stepping, as repeated taps do (owner decision, 2026-11-29).
 - A click that stops a flick steps, because a flick names nothing.
+- A selecting click is a chosen landing, like a list pick: it pushes history and
+  moves the tour on from its flick lesson (owner decision, 2026-11-30).
 - A touch tap always steps. A finger cannot hover, so nothing named the land
   under it before it pressed.
 

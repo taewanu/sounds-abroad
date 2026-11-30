@@ -41,8 +41,13 @@ export function nextHoverPointer(state: HoverPointer, event: HoverPointerEvent):
     case 'down':
       return { cursor: null, pressedAt: isPrimaryClick(event) ? event.at : null, aimedAt: null };
     // A release steps, keeps a drag's promise, or flings; a fling arrives as 'flung' after it.
+    // A mouse or pen still points where it let go, so the next click there reads that land.
     case 'up':
-      return { ...state, pressedAt: null, aimedAt: state.pressedAt === null ? null : event.at };
+      return {
+        cursor: event.pointerType === 'touch' ? state.cursor : event.at,
+        pressedAt: null,
+        aimedAt: state.pressedAt === null ? null : event.at,
+      };
     case 'flung':
       return { ...state, aimedAt: null };
     case 'leave':
