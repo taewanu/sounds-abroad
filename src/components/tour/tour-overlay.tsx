@@ -42,8 +42,9 @@ function badgeLabel(beat: VisibleBeat): string {
 // breathe rhythm (matched to that beat's hand hint) plus the aurora glow. It is
 // not aria-hidden: its text is the tour's a11y fallback for the wordless look.
 function NudgeBadge({ beat, spotlight }: { beat: VisibleBeat; spotlight: DOMRect | null }) {
-  // Gesture and sheet badges sit at a fixed screen fraction (globe centre, and
-  // above the sheet handle); the tap badge tracks the spotlit row, below it.
+  // The gesture badge sits on the globe centre, which rises with the globe; the
+  // sheet badge sits above the sheet handle; the tap badge tracks the spotlit
+  // row, below it.
   const style: CSSProperties =
     beat === 'audio' && spotlight
       ? {
@@ -51,7 +52,7 @@ function NudgeBadge({ beat, spotlight }: { beat: VisibleBeat; spotlight: DOMRect
           top: spotlight.bottom + 24,
         }
       : beat === 'gesture'
-        ? { left: '50%', top: '53%' }
+        ? { left: '50%', top: 'calc(53% - var(--globe-lift))' }
         : { left: '50%', top: '38%' };
   const rhythm =
     beat === 'gesture'
@@ -87,7 +88,7 @@ function FlickHint() {
     <div
       aria-hidden
       data-testid="tour-flick-hint"
-      className="pointer-events-none fixed top-[46%] left-1/2 -translate-x-1/2 -translate-y-1/2"
+      className="pointer-events-none fixed top-[calc(46%-var(--globe-lift))] left-1/2 -translate-x-1/2 -translate-y-1/2"
     >
       <div className="tour-swipe-stage">
         <div className="tour-swipe-trail">
@@ -260,7 +261,7 @@ export function TourOverlay({
             // Soft vignette: peak 0.82 at the edges through a half-strength
             // midpoint, settling with the scrim to the shared 0.5 residual.
             background:
-              'radial-gradient(ellipse 46% 26% at 50% 44%, transparent 40%, rgba(5, 6, 8, 0.41) 70%, rgba(5, 6, 8, 0.82) 100%)',
+              'radial-gradient(ellipse 46% 26% at 50% calc(44% - var(--globe-lift)), transparent 40%, rgba(5, 6, 8, 0.41) 70%, rgba(5, 6, 8, 0.82) 100%)',
           }}
         />
       ) : null}

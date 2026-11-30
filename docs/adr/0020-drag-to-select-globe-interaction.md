@@ -2,7 +2,7 @@
 
 **Status:** Accepted (2026-07-30). Supersedes ADR-0011 (globe-as-output gesture
 model). ADR-0011's fairness draw is narrowed, not retired; see "What carries
-over" below. Progress as of 2026-11-27: the list pick pushes (#371), the shuffle landing plays (#374), a tap on either half steps one country west or east (#530), the pins are removed (#366), and hover names the charted country whose outline lies under the cursor (#367). The shuffle autoplay was checked on the live site from Brave on iOS on 2026-10-29 and played.
+over" below. Progress as of 2026-11-29: the list pick pushes (#371), the shuffle landing plays (#374), a tap on either half steps one country west or east (#530), the pins are removed (#366), and hover names the charted country whose outline lies under the cursor (#367). A drag names and fills the country it will land on, keeps that promise on a slow release and draws the landing on a fast flick (#364). The release-speed threshold ships at a provisional value until the device tuning pass. The shuffle autoplay was checked on the live site from Brave on iOS on 2026-10-29 and played.
 
 ## Context
 
@@ -39,6 +39,10 @@ it is about to do before it does it.
 Dragging spins the globe as before, and the country passing through the centre
 is enlarged, highlighted, and named. That indication is a promise: release now
 and you land there.
+
+The centre is the middle of the globe the user can see, not of the screen: the
+globe rises to centre itself in the area the chart sheet leaves uncovered, so
+the promised country never sits low against the sheet's edge.
 
 ADR-0011 rejected a preview-then-confirm step for taxing the spin-and-discover
 loop, and that rejection stands: this adds no step. The indication rides the
@@ -308,8 +312,13 @@ country's label point faces the camera; otherwise, and once the cursor leaves
 land or the globe, the selected country keeps the name. Two labels at once would
 collide wherever the selected country's neighbours are small.
 
-After a desktop click-step, the selected country keeps the name until the pointer
-moves `STEP_NAME_HOLD_PX` (24 screen pixels as of 2026-11-29) from the click or
+After a desktop release that lands where it aimed, a click-step or a drag that kept
+its promise (#364), the landed country keeps the name until the pointer moves
+`LANDING_NAME_HOLD_PX` (24 screen pixels as of 2026-11-29) from the release or
 leaves the globe, because the cursor rests on other land and the next small move
-would otherwise name that land instead of the country just stepped to. Hover keeps
+would otherwise name that land instead of the country just landed on. A flick
+holds nothing: it aimed at no country, and its landing is drawn. While a flick
+spins, nothing is named and hover names nothing either, and the "selected
+country" of this rule is the emphasised one: the country a drag promises, or
+otherwise the selected one. Hover keeps
 no pixel tolerance for tiny countries; the magnify lens for them (#365) covers that.

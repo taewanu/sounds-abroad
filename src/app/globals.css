@@ -118,6 +118,15 @@
   initial-value: 0;
 }
 
+/* How far the globe rises so it centres in the area the chart sheet leaves
+   uncovered. The sheet writes it beside --sheet-cover, and it is registered for
+   the same reason: the globe glides in step with a settling sheet. */
+@property --globe-lift {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 0px;
+}
+
 /* The height the mode row occupies above the track list, which the peek clamp
    subtracts. Registered so it interpolates: the row leaves by collapsing, and a
    clamp that jumped to the new height would snap the list while the row above it

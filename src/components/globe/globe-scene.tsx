@@ -26,7 +26,7 @@ import {
   nextHoverPointer,
 } from './hover-pointer';
 import { triggerLandingHaptic } from './landing-haptic';
-import type { SettleOrigin } from './spin-gesture';
+import { type Emphasis, REST, type SettleOrigin } from './spin-gesture';
 import { pickHoverCountry } from './spin-select';
 import { SpinSnapControls } from './spin-snap-controls';
 import { StarBackdrop } from './star-backdrop';
@@ -41,51 +41,46 @@ const SPIN_HORIZONTAL_LOCK = false;
 const SPIN_FAIR = true;
 const FALLBACK_CODE = 'us';
 
-function CountryLayers({
-  selectedCode,
-  selectedIsoNum,
-}: {
-  selectedCode: string | null;
-  selectedIsoNum: number | null;
-}) {
+interface EmphasisedLayersProps {
+  // The one country named and filled: the one a drag promises, none during a flick,
+  // and otherwise the selected one.
+  emphasisedCode: string | null;
+  emphasisedIsoNum: number | null;
+  // False during a flick, when nothing is named, so a cursor cannot name a country either.
+  hoverable: boolean;
+}
+
+function CountryLayers(props: EmphasisedLayersProps) {
   const outlines = use(getCountryOutlinesPromise());
   if (!outlines) return null;
-  return (
-    <LoadedCountryLayers
-      outlines={outlines}
-      selectedCode={selectedCode}
-      selectedIsoNum={selectedIsoNum}
-    />
-  );
+  return <LoadedCountryLayers outlines={outlines} {...props} />;
 }
 
 function LoadedCountryLayers({
   outlines,
-  selectedCode,
-  selectedIsoNum,
-}: {
-  outlines: CountryOutlines;
-  selectedCode: string | null;
-  selectedIsoNum: number | null;
-}) {
+  emphasisedCode,
+  emphasisedIsoNum,
+  hoverable,
+}: EmphasisedLayersProps & { outlines: CountryOutlines }) {
   const index = useMemo(() => indexCountryRings(outlines.byIsoRings), [outlines.byIsoRings]);
-  const [{ hoveredCode, selectedHoldsName }, setHover] = useState<Hover>(NO_HOVER);
+  const [hover, setHover] = useState<Hover>(NO_HOVER);
+  const hoveredCode = hoverable ? hover.hoveredCode : null;
   const hoveredIsoNum =
-    hoveredCode !== null && hoveredCode !== selectedCode
+    hoveredCode !== null && hoveredCode !== emphasisedCode
       ? (ISO_BY_CODE.get(hoveredCode) ?? null)
       : null;
   return (
     <>
       <CountryOutlinesLayer data={outlines} hoveredIsoNum={hoveredIsoNum} />
       <ChartedCountryFill byIsoRings={outlines.byIsoRings} />
-      <SelectedCountryFill selectedIsoNum={selectedIsoNum} byIsoRings={outlines.byIsoRings} />
+      <SelectedCountryFill selectedIsoNum={emphasisedIsoNum} byIsoRings={outlines.byIsoRings} />
       <CountryNameLabel
         hoveredCode={hoveredCode}
-        selectedCode={selectedCode}
-        selectedHoldsName={selectedHoldsName}
+        selectedCode={emphasisedCode}
+        selectedHoldsName={hover.selectedHoldsName}
         byIsoRings={outlines.byIsoRings}
       />
-      <PointerHover index={index} onHoverChange={setHover} />
+      <PointerHover index={index} flinging={!hoverable} onHoverChange={setHover} />
     </>
   );
 }
@@ -99,7 +94,11 @@ function SceneContent() {
   const readMode = useGlobeChart((s) => s.readMode);
   const shuffleSignal = useGlobeChart((s) => s.shuffleSignal);
 
-  const selectedIsoNum = selectedCode !== null ? (ISO_BY_CODE.get(selectedCode) ?? null) : null;
+  const [emphasis, setEmphasis] = useState<Emphasis>(REST);
+  const emphasisedCode =
+    emphasis.kind === 'promise' ? emphasis.code : emphasis.kind === 'rest' ? selectedCode : null;
+  const emphasisedIsoNum =
+    emphasisedCode !== null ? (ISO_BY_CODE.get(emphasisedCode) ?? null) : null;
 
   // The anti-repeat memory lives in the globe-chart store (the chart draws
   // from it too); the globe owns the writes. Seed it once with whatever the
@@ -171,7 +170,11 @@ function SceneContent() {
         <meshStandardMaterial color="#0a1a2a" roughness={0.95} metalness={0.05} />
       </mesh>
       <Suspense fallback={null}>
-        <CountryLayers selectedCode={selectedCode} selectedIsoNum={selectedIsoNum} />
+        <CountryLayers
+          emphasisedCode={emphasisedCode}
+          emphasisedIsoNum={emphasisedIsoNum}
+          hoverable={emphasis.kind !== 'off'}
+        />
       </Suspense>
       <SpinSnapControls
         initialCode={initialCode}
@@ -185,6 +188,7 @@ function SceneContent() {
         visited={visited}
         readMode={readMode}
         onSettle={handleSettle}
+        onEmphasisChange={setEmphasis}
       />
     </>
   );
@@ -201,9 +205,12 @@ const NO_HOVER: Hover = { hoveredCode: null, selectedHoldsName: false };
 // per pointer event, so it also follows the land as the globe turns under a still cursor.
 function PointerHover({
   index,
+  flinging,
   onHoverChange,
 }: {
   index: readonly IndexedCountry[];
+  // True while a flick spins, which means the last release aimed at nothing.
+  flinging: boolean;
   onHoverChange: (hover: Hover) => void;
 }) {
   const gl = useThree((s) => s.gl);
@@ -237,11 +244,14 @@ function PointerHover({
   }, [gl]);
 
   useFrame(({ camera, size }) => {
-    const { cursor, stepClickAt } = pointer.current;
+    if (flinging && pointer.current.aimedAt !== null) {
+      pointer.current = nextHoverPointer(pointer.current, { type: 'flung' });
+    }
+    const { cursor, aimedAt } = pointer.current;
     const hoveredCode = cursor
       ? pickHoverCountry(camera, size.width, size.height, cursor.x, cursor.y, index)
       : null;
-    const selectedHoldsName = stepClickAt !== null;
+    const selectedHoldsName = aimedAt !== null;
     const last = reported.current;
     if (hoveredCode === last.hoveredCode && selectedHoldsName === last.selectedHoldsName) return;
     reported.current = { hoveredCode, selectedHoldsName };
