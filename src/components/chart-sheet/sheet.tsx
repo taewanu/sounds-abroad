@@ -107,7 +107,8 @@ const DRAG_THRESHOLD_PX = 4;
 // Release velocity (px/ms) projected this many ms ahead to pick the settle
 // target, so a fast flick carries past the nearest stop.
 const VELOCITY_PROJECTION_MS = 120;
-const SETTLE_TRANSITION = 'transform 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
+const SETTLE_EASING = '0.34s cubic-bezier(0.22, 1, 0.36, 1)';
+const SETTLE_TRANSITION = `transform ${SETTLE_EASING}`;
 // The sheet is bottom-anchored at full height, so its top edge sits at its
 // translateY in px (0 at full). The badge is fixed near the screen top (see
 // country-selector.tsx: ~16px inset, ~48px tall), so the recede is keyed to that
@@ -120,8 +121,7 @@ const RECEDE_LEAD_PX = 76; // begin fading this far before the edge meets the ba
 const RECEDE_DONE_PX = 16; // finish fading this far above the badge's bottom
 const COVER_START_PX = BADGE_BOTTOM_PX + RECEDE_LEAD_PX; // edge here → fade starts
 const COVER_END_PX = BADGE_BOTTOM_PX - RECEDE_DONE_PX; // edge here → badge gone
-const COVER_TRANSITION =
-  '--sheet-cover 0.34s cubic-bezier(0.22, 1, 0.36, 1), --globe-lift 0.34s cubic-bezier(0.22, 1, 0.36, 1)';
+const ROOT_SETTLE_TRANSITION = `--sheet-cover ${SETTLE_EASING}, --globe-lift ${SETTLE_EASING}`;
 
 // Mirror MiniPlayer's rendered height: pt-3 (12px) + h-12 artwork (48px)
 // + pb-[max(env(safe-area-inset-bottom), 12px)]. Tracks the iOS safe-area
@@ -455,7 +455,8 @@ export function ChartSheet({
     root.setProperty('--sheet-cover', String(cover));
     // The sheet's top edge sits at `px`, so lifting the globe by half the covered
     // height centres it in the area the sheet leaves uncovered.
-    root.setProperty('--globe-lift', `${Math.max(0, (window.innerHeight - px) / 2)}px`);
+    const covered = Math.min(window.innerHeight, Math.max(0, window.innerHeight - px));
+    root.setProperty('--globe-lift', `${covered / 2}px`);
   }, []);
 
   const applySnap = useCallback(
@@ -463,8 +464,8 @@ export function ChartSheet({
       const animate = settle && !prefersReducedMotion();
       const el = sheetRef.current;
       if (el) el.style.transition = animate ? SETTLE_TRANSITION : 'none';
-      // Drive the badge's recede with the same easing, so it settles in step.
-      document.documentElement.style.transition = animate ? COVER_TRANSITION : 'none';
+      // Ease the badge's recede and the globe's lift the same way, so they settle in step.
+      document.documentElement.style.transition = animate ? ROOT_SETTLE_TRANSITION : 'none';
       setY(snapPx(s));
     },
     [setY, snapPx],
@@ -513,7 +514,7 @@ export function ChartSheet({
       const el = sheetRef.current;
       const currentY = readCurrentY();
       if (el) el.style.transition = 'none';
-      // Drop the badge's settle easing too, so it tracks the finger 1:1.
+      // Drop the badge's and the globe's settle easing too, so they track the finger 1:1.
       document.documentElement.style.transition = 'none';
       heightRef.current = el?.offsetHeight || window.innerHeight;
       baseYRef.current = pointerY;

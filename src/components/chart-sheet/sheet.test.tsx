@@ -548,6 +548,28 @@ describe('ChartSheet', () => {
     },
   );
 
+  test('a drag past the top lifts the globe no further than the sheet at full does', () => {
+    renderSheet('full');
+    const grip = screen.getByRole('button', { name: /collapse chart/i });
+
+    fireEvent.pointerDown(grip, { clientY: 300, pointerType: 'mouse' });
+    fireEvent.pointerMove(window, { clientY: 294 });
+    fireEvent.pointerMove(window, { clientY: 100 });
+
+    expect(document.documentElement.style.getPropertyValue('--globe-lift')).toBe(
+      `${window.innerHeight / 2}px`,
+    );
+    fireEvent.pointerUp(window);
+  });
+
+  test('the globe drops back to the middle of the screen when the sheet unmounts', () => {
+    const { unmount } = renderSheet('peek');
+
+    unmount();
+
+    expect(document.documentElement.style.getPropertyValue('--globe-lift')).toBe('0px');
+  });
+
   test('a snap change slides the globe with the sheet', () => {
     const { setSnap } = renderSheet('peek');
 
