@@ -312,6 +312,14 @@ export const COUNTRIES: readonly CountryEntry[] = [
     isoNum: 344,
   },
   {
+    code: 'cn',
+    name: 'China',
+    region: 'Asia',
+    lat: 39.9042,
+    lon: 116.4074,
+    isoNum: 156,
+  },
+  {
     code: 'sg',
     name: 'Singapore',
     region: 'Asia',
