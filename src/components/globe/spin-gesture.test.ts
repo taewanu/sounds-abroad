@@ -55,12 +55,29 @@ function run(state: GestureState, events: GestureEvent[], config: GestureConfig 
   return { state: s, commands };
 }
 
-const down = (id: number, x: number, y: number, t = 0): GestureEvent => ({
+interface Press {
+  pointerType: string;
+  button: number;
+  named: string | null;
+}
+
+// A primary mouse press over land the hover names nothing on, unless `press` says otherwise.
+const down = (
+  id: number,
+  x: number,
+  y: number,
+  t = 0,
+  press: Partial<Press> = {},
+): GestureEvent => ({
   type: 'pointerDown',
   id,
   x,
   y,
   t,
+  pointerType: 'mouse',
+  button: 0,
+  named: null,
+  ...press,
 });
 
 const move = (id: number, x: number, y: number, t: number): GestureEvent => ({
@@ -84,6 +101,12 @@ const up = (id: number, x: number, y: number, t: number, side: 'left' | 'right')
 const tap = (side: 'left' | 'right', t = 0): GestureEvent[] => [
   down(1, 100, 100, t),
   up(1, 100, 100, t, side),
+];
+
+// A press and a release on the same spot, where the hover names `named`.
+const click = (named: string, side: 'left' | 'right', press: Partial<Press> = {}) => [
+  down(1, 100, 100, 0, { named, ...press }),
+  up(1, 100, 100, 0, side),
 ];
 
 const landings = (commands: GestureCommand[]) =>
@@ -425,6 +448,118 @@ test('a step lands as a gesture, so its landing pushes a history entry', () => {
   expect(commands.filter((c) => c.kind === 'settle')).toEqual([
     expect.objectContaining({ origin: 'gesture' }),
   ]);
+});
+
+// East of the resting country, so a click on the left half that stepped would land elsewhere.
+const pointedEast = () => ringOf(START, 1)[0];
+
+test('a mouse click on a country the hover names selects it as a gesture landing', () => {
+  const pointed = pointedEast();
+
+  const { state, commands } = run(initGestureState(START), click(pointed, 'left'));
+
+  expect(state.mode).toBe('settle');
+  expect(state.settleAz).toBe(azOf(pointed));
+  expect(state.settleEl).toBe(elOf(pointed));
+  expect(commands).toContainEqual({
+    kind: 'settle',
+    code: pointed,
+    changed: true,
+    viaTap: false,
+    origin: 'gesture',
+  });
+});
+
+test('a pen click selects the named country as a mouse click does', () => {
+  const pointed = pointedEast();
+
+  const { state } = run(initGestureState(START), click(pointed, 'left', { pointerType: 'pen' }));
+
+  expect(state.settledCode).toBe(pointed);
+});
+
+test('a click on the selected country lands nowhere and settles back onto it', () => {
+  const { state, commands } = run(initGestureState(START), [
+    down(1, 100, 100, 0, { named: START }),
+    move(1, 104, 100, 8),
+    up(1, 104, 100, 16, 'left'),
+  ]);
+
+  expect(landings(commands)).toEqual([]);
+  expect(state.mode).toBe('settle');
+  expect(state.settledCode).toBe(START);
+  expect(state.settleAz).toBe(azOf(START));
+});
+
+test('under reduced motion a click on the selected country cuts back onto it with no spring', () => {
+  const { state, commands } = run(
+    initGestureState(START),
+    [down(1, 100, 100, 0, { named: START }), move(1, 104, 100, 8), up(1, 104, 100, 16, 'left')],
+    cfg({ reducedMotion: true }),
+  );
+
+  expect(landings(commands)).toEqual([]);
+  expect(state.mode).toBe('idle');
+  expect(state.az).toBe(azOf(START));
+});
+
+test('a mouse click where the hover names nothing steps by the half it lands on', () => {
+  const { state } = run(initGestureState(START), tap('left'));
+
+  expect(state.settledCode).toBe(ringOf(START, -1)[0]);
+});
+
+test('a touch tap steps by its half even where a mouse hovered a country before', () => {
+  const { state } = run(
+    initGestureState(START),
+    click(pointedEast(), 'left', { pointerType: 'touch' }),
+  );
+
+  expect(state.settledCode).toBe(ringOf(START, -1)[0]);
+});
+
+test('a secondary-button click steps by its half rather than selecting', () => {
+  const { state } = run(initGestureState(START), click(pointedEast(), 'left', { button: 2 }));
+
+  expect(state.settledCode).toBe(ringOf(START, -1)[0]);
+});
+
+test('a click that stops a fling steps, since a flick names nothing', () => {
+  const stoppedAt = 'de';
+  const flinging: GestureState = {
+    ...initGestureState(START),
+    mode: 'fling',
+    vAz: 5,
+    az: azOf(stoppedAt),
+    el: elOf(stoppedAt),
+  };
+
+  const { state } = run(flinging, click(START, 'right'));
+
+  expect(state.settledCode).not.toBe(START);
+  expect(turn(azOf(stoppedAt), state.settleAz)).toBeGreaterThan(0);
+});
+
+test('a named click released under read mode lands nowhere', () => {
+  const { state, commands } = run(initGestureState(START), [
+    down(1, 100, 100, 0, { named: pointedEast() }),
+  ]);
+
+  const released = reduce(state, up(1, 100, 100, 0, 'left'), cfg({ readMode: true }));
+
+  expect(landings([...commands, ...released.commands])).toEqual([]);
+  expect(released.state.settledCode).toBe(START);
+});
+
+test('a drag that starts on a named country keeps its promise rather than selecting', () => {
+  const { state } = run(initGestureState(START), [
+    down(1, 100, 100, 0, { named: pointedEast() }),
+    move(1, 140, 100, 16),
+    up(1, 140, 100, 200, 'left'),
+  ]);
+
+  expect(state.settledCode).toBe(nearestAt(state.el, state.az));
+  expect(state.settledCode).not.toBe(pointedEast());
 });
 
 test('repeated taps each step one country further, with no wait between them', () => {

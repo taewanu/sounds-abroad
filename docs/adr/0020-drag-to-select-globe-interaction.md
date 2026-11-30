@@ -2,7 +2,7 @@
 
 **Status:** Accepted (2026-07-30). Supersedes ADR-0011 (globe-as-output gesture
 model). ADR-0011's fairness draw is narrowed, not retired; see "What carries
-over" below. Progress as of 2026-11-29: the list pick pushes (#371), the shuffle landing plays (#374), a tap on either half steps one country west or east (#530), the pins are removed (#366), and hover names the charted country whose outline lies under the cursor (#367). A drag names and fills the country it will land on, keeps that promise on a slow release and draws the landing on a fast flick (#364). The centred country swells through a magnifying lens, strongly while a drag promises it and slightly at rest, and hover reads the land through the same lens (#365). The release-speed threshold and the lens values ship at provisional values until the device tuning pass. The shuffle autoplay was checked on the live site from Brave on iOS on 2026-10-29 and played.
+over" below. Progress as of 2026-11-29: the list pick pushes (#371), the shuffle landing plays (#374), a tap on either half steps one country west or east (#530), the pins are removed (#366), and hover names the charted country whose outline lies under the cursor (#367). A drag names and fills the country it will land on, keeps that promise on a slow release and draws the landing on a fast flick (#364). The centred country swells through a magnifying lens, strongly while a drag promises it and slightly at rest, and hover reads the land through the same lens (#365). A mouse or pen click on a country the hover names selects it (#550). The release-speed threshold and the lens values ship at provisional values until the device tuning pass. The shuffle autoplay was checked on the live site from Brave on iOS on 2026-10-29 and played.
 
 ## Context
 
@@ -322,3 +322,33 @@ spins, nothing is named and hover names nothing either, and the "selected
 country" of this rule is the emphasised one: the country a drag promises, or
 otherwise the selected one. Hover keeps
 no pixel tolerance for tiny countries; the magnify lens for them (#365) covers that.
+
+## Amendment (2026-11-29): a mouse click selects the country hover names
+
+A primary mouse or pen click on a charted country the hover names selects that
+country, and the globe turns to it; elsewhere a click still steps west or east by
+the half it lands on. The Decision above has every click step, and keeps a cursor
+from enlarging land because a click "steps rather than selects". Once hover named
+the country under the cursor (#367), the name made the promise the enlargement
+would have made: hovering the far edge of a large selected country on the left
+half named that country, and the click stepped west to a neighbour. The click now
+delivers what the name says.
+
+- A click on the selected country does nothing, since the name already says the
+  globe rests there.
+- A click steps wherever the name shown is not the hover's: over ocean, uncharted
+  land or off the globe; while a landing holds the name (the 24 px hold above),
+  even with other land lit under the cursor; and while a hovered country's label
+  point sits past the horizon. Repeated clicks without moving therefore keep
+  stepping, as repeated taps do (owner decision, 2026-11-29).
+- A click that stops a flick steps, because a flick names nothing.
+- A selecting click is a chosen landing, like a list pick: it pushes history and
+  moves the tour on from its flick lesson (owner decision, 2026-11-30).
+- A touch tap always steps. A finger cannot hover, so nothing named the land
+  under it before it pressed.
+
+This is the first input that differs between a desktop click and a touch tap.
+The split follows what each pointer can promise: a cursor's name is a promise a
+click can keep, and a finger makes none until it drags. Whether hover should now
+enlarge the country, which the Decision ruled out only because a click stepped,
+is left to a desktop preview.

@@ -124,3 +124,7 @@ test('nextHoverPointer never hovers or holds a name for touch', () => {
 
   expect(state).toEqual(NO_HOVER_POINTER);
 });
+
+test('nextHoverPointer points again where a mouse click let go, without waiting for a move', () => {
+  expect(replay(clickStep(CLICK)).cursor).toEqual(CLICK);
+});

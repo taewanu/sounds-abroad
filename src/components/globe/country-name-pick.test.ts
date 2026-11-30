@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 
 import { COUNTRIES } from '@/lib/countries';
 
-import { namedCountry } from './country-name-pick';
+import { namedCountry, pointedCountry } from './country-name-pick';
 
 const CAMERA = new Vector3(0, 0, 3.5);
 const [selectedCountry, hoveredCountry] = COUNTRIES;
@@ -29,4 +29,26 @@ test('namedCountry gives the name back to the selected country when nothing is h
 
 test('namedCountry names nothing when nothing is hovered or selected', () => {
   expect(namedCountry(null, null, CAMERA, false)).toBeNull();
+});
+
+test('pointedCountry points at a hovered country while the hover names it', () => {
+  expect(pointedCountry(facingHover, selected, CAMERA, false)).toBe(hoveredCountry.code);
+});
+
+test('pointedCountry points at nothing while a landing holds the name, so a click steps', () => {
+  expect(pointedCountry(facingHover, selected, CAMERA, true)).toBeNull();
+});
+
+test('pointedCountry points at nothing when the hovered label point is past the horizon', () => {
+  expect(pointedCountry(hiddenHover, selected, CAMERA, false)).toBeNull();
+});
+
+test('pointedCountry points at the selected country under the cursor, even while it holds the name', () => {
+  const hoverOnSelected = { country: selectedCountry, anchor: selected.anchor };
+
+  expect(pointedCountry(hoverOnSelected, selected, CAMERA, true)).toBe(selectedCountry.code);
+});
+
+test('pointedCountry points at nothing when nothing is hovered', () => {
+  expect(pointedCountry(null, selected, CAMERA, false)).toBeNull();
 });

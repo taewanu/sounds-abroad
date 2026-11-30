@@ -1,7 +1,16 @@
 'use client';
 
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
-import { Suspense, use, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type RefObject,
+  Suspense,
+  use,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { PerspectiveCamera } from 'three';
 
 import { SONGS_CHART } from '@/lib/chart-ref';
@@ -19,6 +28,7 @@ import { cameraForViewport } from './camera-fit';
 import { ChartedCountryFill, SelectedCountryFill } from './country-fill';
 import { lensUniforms } from './country-lens';
 import { CountryNameLabel } from './country-name-label';
+import { namedEntry, pointedCountry } from './country-name-pick';
 import { CountryOutlinesLayer } from './country-outlines';
 import {
   type HoverPointer,
@@ -50,6 +60,8 @@ interface EmphasisedLayersProps {
   emphasisedIsoNum: number | null;
   // False during a flick, when nothing is named, so a cursor cannot name a country either.
   hoverable: boolean;
+  // Written each frame with the country a click would select, for the spin controls to read.
+  pointedRef: RefObject<string | null>;
 }
 
 function CountryLayers(props: EmphasisedLayersProps) {
@@ -63,10 +75,20 @@ function LoadedCountryLayers({
   emphasisedCode,
   emphasisedIsoNum,
   hoverable,
+  pointedRef,
 }: EmphasisedLayersProps & { outlines: CountryOutlines }) {
   const index = useMemo(() => indexCountryRings(outlines.byIsoRings), [outlines.byIsoRings]);
   const [hover, setHover] = useState<Hover>(NO_HOVER);
   const hoveredCode = hoverable ? hover.hoveredCode : null;
+  // Which country the name shows depends on the camera, so the click target is read each frame.
+  useFrame(({ camera }) => {
+    pointedRef.current = pointedCountry(
+      namedEntry(hoveredCode, outlines.byIsoRings),
+      namedEntry(emphasisedCode, outlines.byIsoRings),
+      camera.position,
+      hover.selectedHoldsName,
+    );
+  });
   const hoveredIsoNum =
     hoveredCode !== null && hoveredCode !== emphasisedCode
       ? (ISO_BY_CODE.get(hoveredCode) ?? null)
@@ -97,6 +119,7 @@ function SceneContent() {
   const shuffleSignal = useGlobeChart((s) => s.shuffleSignal);
 
   const [emphasis, setEmphasis] = useState<Emphasis>(REST);
+  const pointedRef = useRef<string | null>(null);
   const emphasisedCode =
     emphasis.kind === 'promise' ? emphasis.code : emphasis.kind === 'rest' ? selectedCode : null;
   const emphasisedIsoNum =
@@ -177,6 +200,7 @@ function SceneContent() {
           emphasisedCode={emphasisedCode}
           emphasisedIsoNum={emphasisedIsoNum}
           hoverable={emphasis.kind !== 'off'}
+          pointedRef={pointedRef}
         />
       </Suspense>
       <SpinSnapControls
@@ -192,6 +216,7 @@ function SceneContent() {
         readMode={readMode}
         onSettle={handleSettle}
         onEmphasisChange={setEmphasis}
+        pointedRef={pointedRef}
       />
       <LensDriver emphasis={emphasis.kind} reducedMotion={reducedMotion} />
     </>

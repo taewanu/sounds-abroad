@@ -1,7 +1,7 @@
 'use client';
 
 import { useFrame, useThree } from '@react-three/fiber';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 
 import {
   type Emphasis,
@@ -42,12 +42,15 @@ interface SpinSnapControlsProps {
   // Called only when the emphasis changes, so a drag re-renders once per country
   // it crosses rather than once per frame.
   onEmphasisChange: (emphasis: Emphasis) => void;
+  // The charted country the hover names under the cursor, or null; a click on it selects it.
+  pointedRef: RefObject<string | null>;
 }
 
 // Drives the camera as a spun globe: drag to rotate, release to fling with
 // momentum, and on coming to rest snap to a country: the centred one after a
-// release slow enough to read, a fair draw after a faster one. A tap on either
-// half steps one country west or east. There is no free-rotate; it never rests
+// release slow enough to read, a fair draw after a faster one. A mouse or pen
+// click on a country the hover names selects it; any other tap steps one country
+// west or east by the half it lands on. There is no free-rotate; it never rests
 // on open ocean. The gesture machine itself lives in the pure `spin-gesture`
 // reducer; this component owns only the impure edges: DOM pointer events in,
 // commands and the camera draw out.
@@ -64,6 +67,7 @@ export function SpinSnapControls({
   readMode,
   onSettle,
   onEmphasisChange,
+  pointedRef,
 }: SpinSnapControlsProps) {
   const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
@@ -167,6 +171,9 @@ export function SpinSnapControls({
         x: e.clientX,
         y: e.clientY,
         t: e.timeStamp,
+        pointerType: e.pointerType,
+        button: e.button,
+        named: pointedRef.current,
       });
     };
 
@@ -206,7 +213,7 @@ export function SpinSnapControls({
       el.removeEventListener('pointerup', onUp);
       el.removeEventListener('pointercancel', onCancel);
     };
-  }, [gl, dispatch]);
+  }, [gl, dispatch, pointedRef]);
 
   useFrame((_, dt) => {
     dispatch({ type: 'frame', dt, rng: Math.random });
