@@ -1,10 +1,14 @@
 import { fetchPublishedCharts } from '../crawl/published-charts';
+import { assertObjectStoreEnv } from '../lib/object-store';
 import { fetchCommentaryStore } from './fetch-commentary';
+import { readDrops } from './fetch-drops';
 import { loadPreviousCharts } from './previous-charts';
 import { computeWorklist } from './worklist';
 
 // Prints the tracks a drafting pass still needs to write: the worklist's tracks
 // with no bakeable card, deduped across countries. See docs/commentary-playbook.md.
+
+assertObjectStoreEnv('Run via: pnpm commentary:todo.');
 
 const chartsUrl = process.env.CHARTS_BLOB_URL;
 if (!chartsUrl) {
@@ -24,7 +28,11 @@ const previous = await loadPreviousCharts(process.env.CHARTS_PREV_BLOB_URL);
 const commentaryUrl = process.env.COMMENTARY_BLOB_URL;
 const commentary = commentaryUrl ? ((await fetchCommentaryStore(commentaryUrl)) ?? {}) : {};
 
-const worklist = computeWorklist({ current, previous, commentary });
+// The same ledger the drafting pass reads, so the list leaves out tracks that
+// spent their gate attempts or are inside a no-stated-cause wait.
+const drops = await readDrops();
+
+const worklist = computeWorklist({ current, previous, commentary, drops });
 
 if (process.argv.includes('--json')) {
   console.log(JSON.stringify(worklist, null, 2));
