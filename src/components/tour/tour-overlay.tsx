@@ -42,8 +42,9 @@ function badgeLabel(beat: VisibleBeat): string {
 // breathe rhythm (matched to that beat's hand hint) plus the aurora glow. It is
 // not aria-hidden: its text is the tour's a11y fallback for the wordless look.
 function NudgeBadge({ beat, spotlight }: { beat: VisibleBeat; spotlight: DOMRect | null }) {
-  // Gesture and sheet badges sit at a fixed screen fraction (globe centre, and
-  // above the sheet handle); the tap badge tracks the spotlit row, below it.
+  // Gesture and sheet badges sit at a fixed screen fraction (globe centre, raised
+  // with the globe, and above the sheet handle); the tap badge tracks the
+  // spotlit row, below it.
   const style: CSSProperties =
     beat === 'audio' && spotlight
       ? {
@@ -51,7 +52,7 @@ function NudgeBadge({ beat, spotlight }: { beat: VisibleBeat; spotlight: DOMRect
           top: spotlight.bottom + 24,
         }
       : beat === 'gesture'
-        ? { left: '50%', top: '53%' }
+        ? { left: '50%', top: 'calc(53% - var(--globe-lift))' }
         : { left: '50%', top: '38%' };
   const rhythm =
     beat === 'gesture'
@@ -87,7 +88,7 @@ function FlickHint() {
     <div
       aria-hidden
       data-testid="tour-flick-hint"
-      className="pointer-events-none fixed top-[46%] left-1/2 -translate-x-1/2 -translate-y-1/2"
+      className="pointer-events-none fixed top-[calc(46%-var(--globe-lift))] left-1/2 -translate-x-1/2 -translate-y-1/2"
     >
       <div className="tour-swipe-stage">
         <div className="tour-swipe-trail">

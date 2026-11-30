@@ -40,6 +40,10 @@ Dragging spins the globe as before, and the country passing through the centre
 is enlarged, highlighted, and named. That indication is a promise: release now
 and you land there.
 
+The centre is the middle of the globe the user can see, not of the screen: the
+globe rises to centre itself in the area the chart sheet leaves uncovered, so
+the promised country never sits low against the sheet's edge.
+
 ADR-0011 rejected a preview-then-confirm step for taxing the spin-and-discover
 loop, and that rejection stands: this adds no step. The indication rides the
 drag the user is already performing, and the release is the commit.
