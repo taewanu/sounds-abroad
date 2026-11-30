@@ -1,5 +1,7 @@
 import type { CountryOutlines } from '@/lib/country-outlines';
 
+import { patchLensRef } from './country-lens';
+
 const TIER1_COLOR = '#5a6e82';
 const TIER1_OPACITY = 0.9;
 export const TIER2_COLOR = '#88aacc';
@@ -26,7 +28,12 @@ export function CountryOutlinesLayer({ data, hoveredIsoNum }: CountryOutlinesLay
             count={data.tier1Positions.length / 3}
           />
         </bufferGeometry>
-        <lineBasicMaterial color={TIER1_COLOR} transparent opacity={TIER1_OPACITY} />
+        <lineBasicMaterial
+          color={TIER1_COLOR}
+          transparent
+          opacity={TIER1_OPACITY}
+          ref={patchLensRef}
+        />
       </lineSegments>
       <lineSegments>
         <bufferGeometry>
@@ -36,7 +43,12 @@ export function CountryOutlinesLayer({ data, hoveredIsoNum }: CountryOutlinesLay
             count={data.tier2Positions.length / 3}
           />
         </bufferGeometry>
-        <lineBasicMaterial color={TIER2_COLOR} transparent opacity={TIER2_OPACITY} />
+        <lineBasicMaterial
+          color={TIER2_COLOR}
+          transparent
+          opacity={TIER2_OPACITY}
+          ref={patchLensRef}
+        />
       </lineSegments>
       {hoveredPositions && (
         <group scale={[LINE_R_HOVER, LINE_R_HOVER, LINE_R_HOVER]}>
@@ -48,7 +60,7 @@ export function CountryOutlinesLayer({ data, hoveredIsoNum }: CountryOutlinesLay
                 count={hoveredPositions.length / 3}
               />
             </bufferGeometry>
-            <lineBasicMaterial color={HOVER_OUTLINE_COLOR} />
+            <lineBasicMaterial color={HOVER_OUTLINE_COLOR} ref={patchLensRef} />
           </lineSegments>
         </group>
       )}

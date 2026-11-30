@@ -5,11 +5,14 @@ import { COUNTRIES } from '@/lib/countries';
 import { countryAt, type IndexedCountry } from '@/lib/country-at-point';
 import { weightedDraw } from '@/lib/fairness-draw';
 
+import { unlensPoint } from './country-lens';
+
 const DEG = Math.PI / 180;
 const GLOBE = new Sphere(new Vector3(), 1);
 
 // The charted country whose outline lies under a cursor at canvas point (x, y),
 // or null when the cursor is off the globe, over ocean, or over uncharted land.
+// `magnification` is the lens gain drawn now, so the pick reads the land the cursor sees.
 export function pickHoverCountry(
   camera: Camera,
   width: number,
@@ -17,11 +20,15 @@ export function pickHoverCountry(
   x: number,
   y: number,
   index: readonly IndexedCountry[],
+  magnification = 1,
 ): string | null {
   const raycaster = new Raycaster();
   raycaster.setFromCamera(new Vector2((x / width) * 2 - 1, 1 - (y / height) * 2), camera);
   const hit = raycaster.ray.intersectSphere(GLOBE, new Vector3());
   if (!hit) return null;
+  // The cursor sits over land the lens moved, so read the land from before it moved.
+  const axis = camera.position.clone().normalize();
+  unlensPoint(hit, hit, axis, magnification);
   // Inverts latLonToVec3; the clamp guards asin against a hit a rounding error off the unit sphere.
   return countryAt(index, {
     lat: Math.asin(Math.min(1, Math.max(-1, hit.y))) / DEG,

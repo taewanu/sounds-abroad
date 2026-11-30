@@ -17,6 +17,7 @@ import { tourBridge } from '@/lib/tour-bridge';
 import { usePrefersReducedMotion } from '../use-prefers-reduced-motion';
 import { cameraForViewport } from './camera-fit';
 import { ChartedCountryFill, SelectedCountryFill } from './country-fill';
+import { lensUniforms } from './country-lens';
 import { CountryNameLabel } from './country-name-label';
 import { CountryOutlinesLayer } from './country-outlines';
 import {
@@ -26,6 +27,7 @@ import {
   nextHoverPointer,
 } from './hover-pointer';
 import { triggerLandingHaptic } from './landing-haptic';
+import { LensDriver } from './lens-driver';
 import { type Emphasis, REST, type SettleOrigin } from './spin-gesture';
 import { pickHoverCountry } from './spin-select';
 import { SpinSnapControls } from './spin-snap-controls';
@@ -190,6 +192,7 @@ function SceneContent() {
         onSettle={handleSettle}
         onEmphasisChange={setEmphasis}
       />
+      <LensDriver emphasis={emphasis.kind} reducedMotion={reducedMotion} />
     </>
   );
 }
@@ -249,7 +252,15 @@ function PointerHover({
     }
     const { cursor, aimedAt } = pointer.current;
     const hoveredCode = cursor
-      ? pickHoverCountry(camera, size.width, size.height, cursor.x, cursor.y, index)
+      ? pickHoverCountry(
+          camera,
+          size.width,
+          size.height,
+          cursor.x,
+          cursor.y,
+          index,
+          lensUniforms.uLensMagnify.value,
+        )
       : null;
     const selectedHoldsName = aimedAt !== null;
     const last = reported.current;

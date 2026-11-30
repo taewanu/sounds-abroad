@@ -2,7 +2,7 @@
 
 **Status:** Accepted (2026-07-30). Supersedes ADR-0011 (globe-as-output gesture
 model). ADR-0011's fairness draw is narrowed, not retired; see "What carries
-over" below. Progress as of 2026-11-29: the list pick pushes (#371), the shuffle landing plays (#374), a tap on either half steps one country west or east (#530), the pins are removed (#366), and hover names the charted country whose outline lies under the cursor (#367). A drag names and fills the country it will land on, keeps that promise on a slow release and draws the landing on a fast flick (#364). The release-speed threshold ships at a provisional value until the device tuning pass. The shuffle autoplay was checked on the live site from Brave on iOS on 2026-10-29 and played.
+over" below. Progress as of 2026-11-29: the list pick pushes (#371), the shuffle landing plays (#374), a tap on either half steps one country west or east (#530), the pins are removed (#366), and hover names the charted country whose outline lies under the cursor (#367). A drag names and fills the country it will land on, keeps that promise on a slow release and draws the landing on a fast flick (#364). The centred country swells through a magnifying lens, strongly while a drag promises it and slightly at rest, and hover reads the land through the same lens (#365). The release-speed threshold and the lens values ship at provisional values until the device tuning pass. The shuffle autoplay was checked on the live site from Brave on iOS on 2026-10-29 and played.
 
 ## Context
 

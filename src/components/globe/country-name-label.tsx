@@ -1,10 +1,29 @@
 import { Html } from '@react-three/drei';
 import { useFrame } from '@react-three/fiber';
 import { useRef, type RefObject } from 'react';
+import { type Camera, type Object3D, Vector3 } from 'three';
 
 import type { CountryRings } from '@/lib/country-outlines';
 
+import { lensPoint, lensUniforms } from './country-lens';
 import { facesCamera, namedCountry, namedEntry, type NamedCountry } from './country-name-pick';
+
+const anchorAt = new Vector3();
+const lensedAt = new Vector3();
+const lensAxis = new Vector3();
+
+// Projects a tag where the lens draws its land. It runs as drei projects the tag, with
+// that frame's camera, so the name never trails the magnified land.
+function lensedScreenPosition(
+  el: Object3D,
+  camera: Camera,
+  size: { width: number; height: number },
+): [number, number] {
+  anchorAt.setFromMatrixPosition(el.matrixWorld);
+  lensAxis.copy(camera.position).normalize();
+  lensPoint(lensedAt, anchorAt, lensAxis, lensUniforms.uLensMagnify.value).project(camera);
+  return [((lensedAt.x + 1) / 2) * size.width, ((1 - lensedAt.y) / 2) * size.height];
+}
 
 interface CountryNameLabelProps {
   hoveredCode: string | null;
@@ -61,7 +80,11 @@ function NameTag({ entry, tagRef }: NameTagProps) {
   return (
     // drei applies its pointerEvents prop only in transform mode, so the wrapper
     // class keeps a press on the label falling through to the globe canvas.
-    <Html position={entry.anchor} wrapperClass="pointer-events-none">
+    <Html
+      position={entry.anchor}
+      calculatePosition={lensedScreenPosition}
+      wrapperClass="pointer-events-none"
+    >
       <span
         ref={tagRef}
         data-testid="country-name-label"

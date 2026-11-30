@@ -11,6 +11,7 @@ import { countryLabelPoint } from '@/lib/country-label-point';
 import { buildCountryOutlines } from '@/lib/country-outlines';
 import { latLonToVec3 } from '@/lib/lat-lon-to-vec3';
 
+import { LENS_DRAG_MAGNIFY, LENS_RADIUS, lensPoint } from './country-lens';
 import { pickHoverCountry, pickSnapCountry, pickStep, rankNearest } from './spin-select';
 
 const GLOBE_RADIUS = 3.5;
@@ -62,6 +63,31 @@ test.each(COUNTRIES.map((c) => [c.code, c] as const))(
     const camera = cameraFacing(latLonToVec3(point.lat, point.lon));
 
     expect(pickHoverCountry(camera, SIZE, SIZE, SIZE / 2, SIZE / 2, index)).toBe(country.code);
+  },
+);
+
+test.each(COUNTRIES.map((c) => [c.code, c] as const))(
+  'pickHoverCountry names the country whose magnified land is under the cursor (%s)',
+  (_, country) => {
+    const point = countryLabelPoint(byIsoRings.get(country.isoNum)!, country);
+    const label = latLonToVec3(point.lat, point.lon);
+    // Aim the lens a third of its radius off the label point, where the lens moves land most.
+    const tilt = new Vector3().crossVectors(label, new Vector3(0, 1, 0)).normalize();
+    const camera = cameraFacing(label.clone().applyAxisAngle(tilt, LENS_RADIUS / 3));
+    const axis = camera.position.clone().normalize();
+    const drawn = lensPoint(new Vector3(), label, axis, LENS_DRAG_MAGNIFY).project(camera);
+
+    expect(
+      pickHoverCountry(
+        camera,
+        SIZE,
+        SIZE,
+        ((drawn.x + 1) / 2) * SIZE,
+        ((1 - drawn.y) / 2) * SIZE,
+        index,
+        LENS_DRAG_MAGNIFY,
+      ),
+    ).toBe(country.code);
   },
 );
 
