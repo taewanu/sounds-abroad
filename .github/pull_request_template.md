@@ -29,7 +29,10 @@ Closes #
 
 ## Test plan
 
-<!-- Check each acceptance criterion from the linked issue, plus any extra verification commands -->
+<!--
+Check each acceptance criterion and list the verification commands.
+For UI changes, name the browser path and viewport you exercised. For data changes, name the fixture and the failure or boundary it covers.
+-->
 
 - [ ]
 

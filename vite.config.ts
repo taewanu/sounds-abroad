@@ -17,7 +17,7 @@ export default defineConfig({
     plugins: ['typescript', 'unicorn', 'oxc', 'react', 'jsx-a11y', 'nextjs', 'import', 'vitest'],
     categories: { correctness: 'error' },
     jsPlugins: ['./scripts/lint-plugin.ts'],
-    options: { typeAware: true },
+    options: { typeAware: true, reportUnusedDisableDirectives: 'error' },
     rules: {
       // eslint-plugin-react-hooks 7.1.1 `recommended-latest`
       'react/rules-of-hooks': 'error',
