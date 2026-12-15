@@ -46,6 +46,7 @@ pnpm format
 pnpm typecheck
 pnpm test
 pnpm health     # the commit production is serving
+pnpm crawl:capacity <local-charts.json> 166  # estimate the Next.js cache entry from a local snapshot
 ```
 
 The pre-commit hook (Vite+ `vp staged`) formats and lints the staged files, then typechecks the whole project. Lint and format rules live in `vite.config.ts`.
