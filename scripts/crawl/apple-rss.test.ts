@@ -137,8 +137,6 @@ test('throws AppleRssError when fetch itself rejects', async () => {
   await expect(fetchAppleRss('kr', { fetch: failingFetch })).rejects.toBeInstanceOf(AppleRssError);
 });
 
-// The URL rules are wired into this schema, so a feed carrying a value they
-// refuse must fail the storefront rather than reach the store.
 test.each([
   { field: 'url', value: 'javascript:alert(1)' },
   { field: 'url', value: 'https://evil.test/kr/song/1' },

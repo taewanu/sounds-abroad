@@ -198,7 +198,6 @@ test('createSpotifyResolver re-fetches the token and retries once on a cached-to
       return new Response(JSON.stringify(TOKEN_BODY), { status: 200 });
     }
     searchCalls += 1;
-    // First search 401s (token invalidated early); the retry succeeds.
     if (searchCalls === 1) return new Response('{}', { status: 401 });
     return new Response(JSON.stringify(searchBody('https://open.spotify.com/track/abc123')), {
       status: 200,
