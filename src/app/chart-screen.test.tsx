@@ -10,7 +10,9 @@ import {
   type MockInstance,
 } from 'vitest';
 
+import { CountrySelector } from '@/components/country-selector';
 import { readRecord } from '@/components/globe/edge-hint-record';
+import { GlobeMount } from '@/components/globe/globe-mount';
 import {
   readRecord as readTourRecord,
   writeRecord as writeTourRecord,
@@ -101,7 +103,64 @@ vi.mock('@/lib/audio-engine', () => ({
   createBrowserAudioEngine: () => audioEngine.create(),
 }));
 
+const { captureGlobeError, renderer } = vi.hoisted(() => ({
+  captureGlobeError: vi.fn(),
+  renderer: { error: null as Error | null },
+}));
+vi.mock('@sentry/nextjs', () => ({ captureException: captureGlobeError }));
+vi.mock('next/dynamic', () => ({
+  default: () =>
+    function MockGlobe() {
+      if (renderer.error) throw renderer.error;
+      return <canvas aria-label="Globe" />;
+    },
+}));
+
 import { ChartScreen } from './chart-screen';
+
+test('a WebGL initialization failure leaves the linked chart, picker and playback usable', () => {
+  const error = new Error('Error creating WebGL context.');
+  renderer.error = error;
+  onTestFinished(() => {
+    renderer.error = null;
+    captureGlobeError.mockClear();
+  });
+  mockPathname.value = countryPath(CODE_BR);
+  render(
+    <>
+      <GlobeMount />
+      <CountrySelector />
+      <ChartScreen charts={CHARTS} />
+    </>,
+    { onCaughtError: () => {} },
+  );
+
+  expect(captureGlobeError).toHaveBeenCalledExactlyOnceWith(error);
+  expect(screen.queryByLabelText('Globe')).toBeNull();
+  expect(screen.queryByRole('button', { name: /surprise me/i })).toBeNull();
+  expect(screen.getByRole('heading', { name: 'Brazil' })).toBeTruthy();
+
+  const preview = screen.getAllByRole('button', { name: /^play preview of .+ by /i })[0];
+  const label = preview.getAttribute('aria-label');
+  fireEvent.click(preview);
+  expect(screen.getByRole('button', { name: label?.replace(/^Play/, 'Pause') })).toBeTruthy();
+
+  const pushState = vi.spyOn(window.history, 'pushState');
+  onTestFinished(() => {
+    pushState.mockRestore();
+  });
+  fireEvent.click(screen.getByRole('button', { name: /choose a country/i }));
+  fireEvent.click(screen.getByRole('button', { name: 'United States' }));
+  expect(pushState).toHaveBeenCalledExactlyOnceWith(null, '', countryPath(CODE_US));
+  expect(globeChartStore.getState().selectedCountry).toBe(CODE_US);
+});
+
+test('keeps the globe and its shuffle control when the renderer initializes', () => {
+  render(<GlobeMount />);
+  expect(screen.getByLabelText('Globe')).toBeTruthy();
+  expect(screen.getByRole('button', { name: /surprise me/i })).toBeTruthy();
+  expect(captureGlobeError).not.toHaveBeenCalled();
+});
 
 // Plumbing only: pin the landing roll, then render without a ?cc= dependency.
 function renderChartScreen(charts: ChartFile, landing: string) {
