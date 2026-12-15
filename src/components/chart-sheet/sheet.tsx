@@ -849,6 +849,7 @@ export function ChartSheet({
       ref={sheetRef}
       aria-labelledby="chart-sheet-title"
       data-snap={snap}
+      data-chart-sheet
       data-testid="chart-sheet"
       inert={snap === 'hidden'}
       onPointerDown={handlePointerDown}

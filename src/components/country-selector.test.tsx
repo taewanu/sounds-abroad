@@ -7,7 +7,12 @@ import { tourBridge } from '@/lib/tour-bridge';
 
 import { CountrySelector } from './country-selector';
 
-const openList = () => fireEvent.click(screen.getByRole('button', { name: /choose a country/i }));
+const openDrawer = () => fireEvent.click(screen.getByRole('button', { name: /choose a country/i }));
+const openList = () => {
+  openDrawer();
+  fireEvent.click(screen.getByRole('button', { name: 'All countries' }));
+};
+const searchBox = () => screen.getByRole('searchbox', { name: 'Search countries' });
 
 // Lets queued focus and dismissal work run, so a check that nothing moved is not premature.
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
@@ -39,13 +44,13 @@ describe('CountrySelector', () => {
   let replaceState: MockInstance<History['replaceState']>;
 
   beforeEach(() => {
-    globeChartStore.setState({ selectedCountry: 'br', readMode: false });
+    globeChartStore.setState({ selectedCountry: 'br', readMode: false, drawableCodes: [] });
     pushState = vi.spyOn(window.history, 'pushState').mockImplementation(() => {});
     replaceState = vi.spyOn(window.history, 'replaceState').mockImplementation(() => {});
   });
 
   afterEach(() => {
-    globeChartStore.setState({ selectedCountry: null, readMode: false });
+    globeChartStore.setState({ selectedCountry: null, readMode: false, drawableCodes: [] });
     pushState.mockRestore();
     replaceState.mockRestore();
   });
@@ -70,6 +75,74 @@ describe('CountrySelector', () => {
 
     const controlled = document.getElementById(toggle.getAttribute('aria-controls') ?? '');
     expect(controlled).toBe(screen.getByRole('navigation', { name: 'Countries' }));
+  });
+
+  test('opens on the map and a region reveals its own country choices', () => {
+    render(<CountrySelector />);
+    openDrawer();
+
+    const map = screen.getByRole('group', { name: 'Regions on the world map' });
+    expect(
+      within(map)
+        .getAllByRole('button')
+        .map((button) => button.textContent),
+    ).toEqual(['Americas', 'Europe', 'Africa', 'Asia', 'Oceania']);
+    expect(screen.queryByRole('button', { name: 'France' })).toBeNull();
+
+    fireEvent.click(within(map).getByRole('button', { name: 'Europe' }));
+
+    expect(within(map).getByRole('button', { name: 'Europe' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    expect(screen.getByRole('button', { name: 'France' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Japan' })).toBeNull();
+  });
+
+  test('searches across regions and Enter opens the only matching country', async () => {
+    render(<CountrySelector />);
+    openDrawer();
+    fireEvent.click(screen.getByRole('button', { name: 'Europe' }));
+
+    fireEvent.change(searchBox(), { target: { value: 'COTE D’IVOIRE' } });
+    expect(screen.getByRole('button', { name: /Côte d.Ivoire/i })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'France' })).toBeNull();
+
+    fireEvent.keyDown(searchBox(), { key: 'Enter' });
+
+    expect(pushState).toHaveBeenCalledExactlyOnceWith(null, '', '/c/ci');
+    await waitFor(() => expect(queryList()).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: /choose a country/i }),
+      ),
+    );
+  });
+
+  test('no matches can be cleared back to the map while keeping search focus', () => {
+    render(<CountrySelector />);
+    openDrawer();
+    fireEvent.change(searchBox(), { target: { value: 'no such place' } });
+    expect(screen.getByText('No matching countries')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear country search' }));
+
+    expect(screen.queryByText('No matching countries')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Regions on the world map' })).toBeDefined();
+    expect(document.activeElement).toBe(searchBox());
+  });
+
+  test('shows all countries until chart data arrives, then keeps listed chart markets and the current country', () => {
+    render(<CountrySelector />);
+    openList();
+    expect(screen.getByRole('button', { name: 'France' })).toBeDefined();
+
+    act(() => globeChartStore.getState().setDrawableCodes(['jp']));
+
+    expect(screen.queryByRole('button', { name: 'France' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Japan' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Brazil' }).getAttribute('aria-current')).toBe(
+      'true',
+    );
   });
 
   test('opens a Countries landmark of named country buttons', () => {
@@ -108,6 +181,7 @@ describe('CountrySelector', () => {
     openList();
 
     fireEvent.click(screen.getByRole('button', { name: 'France' }));
+    openList();
     fireEvent.click(screen.getByRole('button', { name: 'Japan' }));
 
     expect(pushState).toHaveBeenNthCalledWith(1, null, '', '/c/fr');
@@ -126,14 +200,12 @@ describe('CountrySelector', () => {
     expect(screen.getByRole('status').textContent).toContain('Brazil');
   });
 
-  test('stays open after selecting so exploration can continue', async () => {
+  test('closes after selecting so the new chart is not covered', async () => {
     render(<CountrySelector />);
     openList();
 
     fireEvent.click(screen.getByRole('button', { name: 'France' }));
-    await settle();
-
-    expect(screen.getByRole('navigation', { name: 'Countries' })).toBeDefined();
+    await waitFor(() => expect(queryList()).toBeNull());
   });
 
   test('opening leaves focus on the toggle', async () => {
@@ -151,8 +223,8 @@ describe('CountrySelector', () => {
   test('Escape closes the list and returns focus to the toggle', async () => {
     render(<CountrySelector />);
     const toggle = screen.getByRole('button', { name: /choose a country/i });
-    fireEvent.click(toggle);
-    act(() => screen.getByRole('button', { name: 'France' }).focus());
+    openList();
+    act(() => searchBox().focus());
 
     pressEscape();
 
@@ -222,28 +294,26 @@ describe('CountrySelector', () => {
     after.remove();
   });
 
-  test('tapping the scrim closes the list without moving focus to the toggle', async () => {
-    // Browsers read `preventScroll` from focus options; the test DOM ignores
-    // them, which would hide a focus return that only runs where it is read.
-    const focus = HTMLElement.prototype.focus;
-    const focusSpy = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (
-      this: HTMLElement,
-      options?: FocusOptions,
-    ) {
-      void options?.preventScroll;
-      focus.call(this);
-    });
-    render(<CountrySelector />);
-    const toggle = screen.getByRole('button', { name: /choose a country/i });
-    fireEvent.click(toggle);
-    act(() => screen.getByRole('button', { name: 'France' }).focus());
-
-    fireEvent.click(screen.getByTestId('country-scrim'));
+  test('interacting outside dismisses the drawer without blocking the outside action', async () => {
+    const outside = vi.fn();
+    render(
+      <>
+        <CountrySelector />
+        <button type="button" onClick={outside}>
+          Outside drawer
+        </button>
+      </>,
+    );
+    openList();
+    const target = screen.getByRole('button', { name: 'Outside drawer' });
+    act(() => target.focus());
+    fireEvent.pointerDown(target);
+    fireEvent.mouseDown(target);
+    fireEvent.click(target);
 
     await waitFor(() => expect(queryList()).toBeNull());
-    await settle();
-    expect(document.activeElement).not.toBe(toggle);
-    focusSpy.mockRestore();
+    expect(outside).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(target);
   });
 
   test("in read mode the badge is inert and non-interactive, off the sheet's grip", () => {

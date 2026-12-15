@@ -150,7 +150,10 @@ test('a WebGL initialization failure leaves the linked chart, picker and playbac
     pushState.mockRestore();
   });
   fireEvent.click(screen.getByRole('button', { name: /choose a country/i }));
+  expect(screen.getByRole('button', { name: label?.replace(/^Play/, 'Pause') })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Americas' }));
   fireEvent.click(screen.getByRole('button', { name: 'United States' }));
+  expect(screen.getByRole('button', { name: label?.replace(/^Play/, 'Pause') })).toBeTruthy();
   expect(pushState).toHaveBeenCalledExactlyOnceWith(null, '', countryPath(CODE_US));
   expect(globeChartStore.getState().selectedCountry).toBe(CODE_US);
 });
