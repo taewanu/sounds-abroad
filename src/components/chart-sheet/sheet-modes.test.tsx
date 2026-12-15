@@ -56,8 +56,6 @@ function song(rank: number, spread?: number): Track {
 
 const PLAYLIST_ID: ChartRef = 'pl.everywhere';
 
-// One track per spread case: shared with several countries, shared with one
-// other, and carried nowhere else.
 const EAGER = [song(1, 9), song(2, 2), song(3, 1)];
 const TAIL = [song(4, 1), song(5, 6)];
 
@@ -126,8 +124,6 @@ function renderSheet(over: Partial<ChartTracksState> = {}, country: Country = CO
     </AudioStoreContext.Provider>
   );
   const utils = render(tree(chartState(over), 'tl', country));
-  // Re-renders the same tree with another chart or country, so a switch the
-  // screen would drive can be driven here without remounting the mode above it.
   const swap = (next: Partial<ChartTracksState> = {}, code = 'tl', data: Country = country) =>
     utils.rerender(tree(chartState(next), code, data));
   return { ...utils, store, swap };
@@ -294,7 +290,6 @@ describe('ChartSheet chart modes', () => {
   });
 
   test('an empty only here says so rather than looking unloaded', () => {
-    // Nothing on this chart is exclusive, so the mode has a real answer: none.
     const shared = [song(1, 4), song(2, 9)];
     renderSheet({ tracks: shared, tail: [] }, { ...COUNTRY, tracks: shared });
 
@@ -391,8 +386,6 @@ describe('ChartSheet chart modes', () => {
   });
 
   test('claims nothing about only here from a chart it could not finish reading', () => {
-    // Every eager row is carried elsewhere, so only here holds nothing of the
-    // twenty five in hand. It cannot speak for the rows it never got.
     const shared = [song(1, 4), song(2, 9)];
     renderSheet({ tracks: shared, tailFailed: true }, { ...COUNTRY, tracks: shared });
 
@@ -416,8 +409,6 @@ describe('ChartSheet chart modes', () => {
         vi.advanceTimersByTime(ROW_COLLAPSE_MS);
       });
 
-      // The rows the mode dropped are held only through their collapse, then
-      // removed, so the list settles to the tracks the mode keeps.
       expect(container.querySelector('[data-row-transition="leaving"]')).toBeNull();
     } finally {
       vi.useRealTimers();
