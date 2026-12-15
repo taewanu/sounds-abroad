@@ -37,9 +37,6 @@ function TierDots({ tier }: { tier: GemTier }) {
   );
 }
 
-// The "local gem" hero card: the play row mirrors TrackRow's (same store
-// reads, same toggle call) so a tap here behaves identically to tapping a
-// ranked row, with the tier label standing in for the rank number.
 export function GemCard({ track, tier, countryCode }: GemCardProps) {
   // The hero stands only on the songs chart, so that is the chart a tap here
   // plays from (ADR-0017).
