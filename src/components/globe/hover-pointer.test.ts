@@ -7,14 +7,21 @@ import {
   NO_HOVER_POINTER,
   nextHoverPointer,
   LANDING_NAME_HOLD_PX,
+  targetForPointer,
 } from './hover-pointer';
 import type { Point } from './tap-detect';
 
 const CLICK = { x: 300, y: 200 };
 
-function pointer(type: 'down' | 'up' | 'move', at: Point, pointerType = 'mouse', button = 0) {
+function pointer(
+  type: 'down' | 'up' | 'move',
+  at: Point,
+  pointerType = 'mouse',
+  button = 0,
+  pointerId = 1,
+) {
   const buttons = type === 'move' ? 0 : 1;
-  return { type, at, pointerType, button, buttons } satisfies HoverPointerEvent;
+  return { type, at, pointerId, pointerType, button, buttons } satisfies HoverPointerEvent;
 }
 
 function clickStep(at: Point): HoverPointerEvent[] {
@@ -127,4 +134,19 @@ test('nextHoverPointer never hovers or holds a name for touch', () => {
 
 test('nextHoverPointer points again where a mouse click let go, without waiting for a move', () => {
   expect(replay(clickStep(CLICK)).cursor).toEqual(CLICK);
+});
+
+test('a pen cannot inherit a mouse target or landing hold', () => {
+  const mouse = replay(clickStep(CLICK));
+  if (!mouse.owner) throw new Error('Expected a mouse owner');
+  const target = { ...mouse.owner, code: 'us' };
+  const pen = pointer('move', CLICK, 'pen', 0, 2);
+
+  expect(targetForPointer(target, pointer('down', CLICK))).toBe('us');
+  expect(targetForPointer(target, pointer('down', CLICK, 'pen', 0, 2))).toBeNull();
+  expect(targetForPointer(target, pointer('down', CLICK, 'pen'))).toBeNull();
+  expect(nextHoverPointer(mouse, pen)).toMatchObject({
+    owner: { pointerId: 2, pointerType: 'pen' },
+    aimedAt: null,
+  });
 });

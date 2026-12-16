@@ -55,17 +55,31 @@ export function namedCountry(
     : selected;
 }
 
-// The country a click selects: the hovered one while the hover names it, the selected one
-// included, or null where the name shown is not the hover's, so a click steps instead.
-export function pointedCountry(
+// A click selects only when the visible name belongs to the hovered country.
+export function visibleCountryName(
   hovered: NamedCountry | null,
   selected: NamedCountry | null,
   cameraPosition: Vector3,
   selectedHoldsName: boolean,
-): string | null {
-  if (hovered === null) return null;
-  if (hovered.country.code === selected?.country.code) return hovered.country.code;
-  return namedCountry(hovered, selected, cameraPosition, selectedHoldsName) === hovered
-    ? hovered.country.code
-    : null;
+  mounted: { hovered: boolean; selected: boolean },
+) {
+  const sameCountry = hovered?.country.code === selected?.country.code;
+  const picked = namedCountry(
+    sameCountry ? null : hovered,
+    selected,
+    cameraPosition,
+    selectedHoldsName,
+  );
+  const shown = picked === hovered && !mounted.hovered ? selected : picked;
+  const visible =
+    shown &&
+    (shown === selected ? mounted.selected : mounted.hovered) &&
+    facesCamera(shown.anchor, cameraPosition)
+      ? shown
+      : null;
+  return {
+    visible,
+    pointedCode:
+      visible && visible.country.code === hovered?.country.code ? hovered.country.code : null,
+  };
 }

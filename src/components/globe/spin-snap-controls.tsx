@@ -3,6 +3,7 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 
+import { type HoverTarget, targetForPointer } from './hover-pointer';
 import {
   type Emphasis,
   emphasisOf,
@@ -43,7 +44,7 @@ interface SpinSnapControlsProps {
   // it crosses rather than once per frame.
   onEmphasisChange: (emphasis: Emphasis) => void;
   // The charted country the hover names under the cursor, or null; a click on it selects it.
-  pointedRef: RefObject<string | null>;
+  pointedRef: RefObject<HoverTarget | null>;
 }
 
 // Drives the camera as a spun globe: drag to rotate, release to fling with
@@ -173,7 +174,7 @@ export function SpinSnapControls({
         t: e.timeStamp,
         pointerType: e.pointerType,
         button: e.button,
-        named: pointedRef.current,
+        named: targetForPointer(pointedRef.current, e),
       });
     };
 

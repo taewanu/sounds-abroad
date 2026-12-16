@@ -3,12 +3,30 @@ import type { Point } from './tap-detect';
 // Only a mouse or pen moving with no button held hovers: a finger cannot point
 // without pressing, and a held button is a drag.
 export function isHoverMove(e: Pick<PointerEvent, 'pointerType' | 'buttons'>): boolean {
-  return e.pointerType !== 'touch' && e.buttons === 0;
+  return canHover(e) && e.buttons === 0;
 }
 
 // A primary mouse or pen press is a click; a finger is not, since nothing named the land under it.
 export function isPrimaryClick(e: Pick<PointerEvent, 'pointerType' | 'button'>): boolean {
-  return e.pointerType !== 'touch' && e.button === 0;
+  return canHover(e) && e.button === 0;
+}
+
+function canHover(e: Pick<PointerEvent, 'pointerType'>): boolean {
+  return e.pointerType === 'mouse' || e.pointerType === 'pen';
+}
+
+export type PointerIdentity = Pick<PointerEvent, 'pointerId' | 'pointerType'>;
+export type HoverTarget = PointerIdentity & { code: string };
+
+function samePointer(a: PointerIdentity | null, b: PointerIdentity): boolean {
+  return a?.pointerId === b.pointerId && a.pointerType === b.pointerType;
+}
+
+export function targetForPointer(
+  target: HoverTarget | null,
+  pointer: PointerIdentity,
+): string | null {
+  return target && samePointer(target, pointer) ? target.code : null;
 }
 
 // After a release that lands where it aimed, a click-step or a drag that kept its promise,
@@ -24,11 +42,17 @@ export interface HoverPointer {
   // Canvas point of the last release that landed where it aimed, kept only while the
   // landed country holds the name.
   aimedAt: Point | null;
+  owner: PointerIdentity | null;
 }
 
-export const NO_HOVER_POINTER: HoverPointer = { cursor: null, pressedAt: null, aimedAt: null };
+export const NO_HOVER_POINTER: HoverPointer = {
+  cursor: null,
+  pressedAt: null,
+  aimedAt: null,
+  owner: null,
+};
 
-type PointerFields = Pick<PointerEvent, 'pointerType' | 'button' | 'buttons'>;
+type PointerFields = PointerIdentity & Pick<PointerEvent, 'button' | 'buttons'>;
 
 export type HoverPointerEvent =
   | ({ type: 'down' | 'up' | 'move'; at: Point } & PointerFields)
@@ -39,29 +63,44 @@ export function nextHoverPointer(state: HoverPointer, event: HoverPointerEvent):
   switch (event.type) {
     // A press starts a step or a spin, which turns the globe under a still cursor.
     case 'down':
-      return { cursor: null, pressedAt: isPrimaryClick(event) ? event.at : null, aimedAt: null };
+      return modeForPress(event);
     // A release steps, keeps a drag's promise, or flings; a fling arrives as 'flung' after it.
     // A mouse or pen still points where it let go, so the next click there reads that land.
     case 'up':
+      if (!canHover(event)) return state;
       return {
-        cursor: event.pointerType === 'touch' ? state.cursor : event.at,
+        cursor: event.at,
         pressedAt: null,
-        aimedAt: state.pressedAt === null ? null : event.at,
+        aimedAt: state.pressedAt !== null && samePointer(state.owner, event) ? event.at : null,
+        owner: identityOf(event),
       };
     case 'flung':
       return { ...state, aimedAt: null };
     case 'leave':
       return NO_HOVER_POINTER;
     case 'move': {
+      if (!isHoverMove(event)) return state;
       const { aimedAt } = state;
       const held =
         aimedAt !== null &&
+        samePointer(state.owner, event) &&
         Math.hypot(event.at.x - aimedAt.x, event.at.y - aimedAt.y) <= LANDING_NAME_HOLD_PX;
       return {
         ...state,
-        cursor: isHoverMove(event) ? event.at : state.cursor,
+        cursor: event.at,
         aimedAt: held ? aimedAt : null,
+        owner: identityOf(event),
       };
     }
   }
+}
+
+function identityOf({ pointerId, pointerType }: PointerIdentity): PointerIdentity {
+  return { pointerId, pointerType };
+}
+
+function modeForPress(event: PointerFields & { at: Point }): HoverPointer {
+  return isPrimaryClick(event)
+    ? { ...NO_HOVER_POINTER, pressedAt: event.at, owner: identityOf(event) }
+    : NO_HOVER_POINTER;
 }

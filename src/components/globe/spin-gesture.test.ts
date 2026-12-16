@@ -491,6 +491,18 @@ test('a click on the selected country lands nowhere and settles back onto it', (
   expect(state.settleAz).toBe(azOf(START));
 });
 
+test('repeated clicks on the named selected country never step', () => {
+  const { state, commands } = run(initGestureState(START), [
+    down(1, 100, 100, 0, { named: START }),
+    up(1, 100, 100, 16, 'left'),
+    down(1, 100, 100, 24, { named: START }),
+    up(1, 100, 100, 32, 'left'),
+  ]);
+
+  expect(landings(commands)).toEqual([]);
+  expect(state.settledCode).toBe(START);
+});
+
 test('under reduced motion a click on the selected country cuts back onto it with no spring', () => {
   const { state, commands } = run(
     initGestureState(START),

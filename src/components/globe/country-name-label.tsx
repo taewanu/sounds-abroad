@@ -6,7 +6,8 @@ import { type Camera, type Object3D, Vector3 } from 'three';
 import type { CountryRings } from '@/lib/country-outlines';
 
 import { lensPoint, lensUniforms } from './country-lens';
-import { facesCamera, namedCountry, namedEntry, type NamedCountry } from './country-name-pick';
+import { namedEntry, type NamedCountry, visibleCountryName } from './country-name-pick';
+import type { HoverTarget, PointerIdentity } from './hover-pointer';
 
 const anchorAt = new Vector3();
 const lensedAt = new Vector3();
@@ -30,6 +31,8 @@ interface CountryNameLabelProps {
   selectedCode: string | null;
   selectedHoldsName: boolean;
   byIsoRings: Map<number, CountryRings>;
+  hoverOwner: PointerIdentity | null;
+  pointedRef: RefObject<HoverTarget | null>;
 }
 
 // Names a country on its land, away from its borders, rather than at the capital
@@ -39,6 +42,8 @@ export function CountryNameLabel({
   selectedCode,
   selectedHoldsName,
   byIsoRings,
+  hoverOwner,
+  pointedRef,
 }: CountryNameLabelProps) {
   const selected = namedEntry(selectedCode, byIsoRings);
   const hoveredEntry = namedEntry(hoveredCode, byIsoRings);
@@ -50,13 +55,17 @@ export function CountryNameLabel({
   // Which name shows depends on the camera, so each frame toggles the two labels
   // directly rather than re-rendering.
   useFrame(({ camera }) => {
-    const picked = namedCountry(hovered, selected, camera.position, selectedHoldsName);
     // drei mounts a new tag's text in a later task, so the selected name stays until it lands.
-    const shown = picked === hovered && !hoveredRef.current ? selected : picked;
-    const visible = (entry: NamedCountry | null) =>
-      entry !== null && entry === shown && facesCamera(entry.anchor, camera.position);
-    setVisible(selectedRef, visible(selected));
-    setVisible(hoveredRef, visible(hovered));
+    const { visible, pointedCode } = visibleCountryName(
+      hoveredEntry,
+      selected,
+      camera.position,
+      selectedHoldsName,
+      { hovered: hoveredRef.current !== null, selected: selectedRef.current !== null },
+    );
+    setVisible(selectedRef, visible !== null && visible === selected);
+    setVisible(hoveredRef, visible !== null && visible === hovered);
+    pointedRef.current = hoverOwner && pointedCode ? { ...hoverOwner, code: pointedCode } : null;
   });
 
   return (

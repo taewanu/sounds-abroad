@@ -3,13 +3,20 @@ import { expect, test } from 'vitest';
 
 import { COUNTRIES } from '@/lib/countries';
 
-import { namedCountry, pointedCountry } from './country-name-pick';
+import { namedCountry, type NamedCountry, visibleCountryName } from './country-name-pick';
 
 const CAMERA = new Vector3(0, 0, 3.5);
 const [selectedCountry, hoveredCountry] = COUNTRIES;
 const selected = { country: selectedCountry, anchor: new Vector3(0, 0, 1) };
 const facingHover = { country: hoveredCountry, anchor: new Vector3(0, 0.6, 0.8) };
 const hiddenHover = { country: hoveredCountry, anchor: new Vector3(0, 1, 0) };
+const mounted = { hovered: true, selected: true };
+const pointedCountry = (
+  hovered: NamedCountry | null,
+  selected: NamedCountry,
+  camera: Vector3,
+  held: boolean,
+) => visibleCountryName(hovered, selected, camera, held, mounted).pointedCode;
 
 test('namedCountry names a hovered country whose label point faces the camera', () => {
   expect(namedCountry(facingHover, selected, CAMERA, false)).toBe(facingHover);
@@ -51,4 +58,14 @@ test('pointedCountry points at the selected country under the cursor, even while
 
 test('pointedCountry points at nothing when nothing is hovered', () => {
   expect(pointedCountry(null, selected, CAMERA, false)).toBeNull();
+});
+
+test('clicks step until the new hover label is mounted and visible', () => {
+  expect(
+    visibleCountryName(facingHover, selected, CAMERA, false, { ...mounted, hovered: false }),
+  ).toEqual({ visible: selected, pointedCode: null });
+  expect(visibleCountryName(facingHover, selected, CAMERA, false, mounted)).toEqual({
+    visible: facingHover,
+    pointedCode: hoveredCountry.code,
+  });
 });
