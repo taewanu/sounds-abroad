@@ -46,7 +46,13 @@ pnpm format
 pnpm typecheck
 pnpm test
 pnpm health     # the commit production is serving
+pnpm crawl:capacity <local-charts.json> 166  # estimate the Next.js cache entry from a local snapshot
 ```
+
+`crawl:capacity` counts country entries, including empty or failed entries. The current
+body size is measured after parsing and compacting the local JSON, not from an HTTP
+response. Both cache entry sizes are estimates; the projection scales the snapshot's
+average and does not predict the size or availability of new charts.
 
 The pre-commit hook (Vite+ `vp staged`) formats and lints the staged files, then typechecks the whole project. Lint and format rules live in `vite.config.ts`.
 
