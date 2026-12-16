@@ -35,7 +35,7 @@ export interface TourHostProps {
 // Gate only. Runs once the globe is live and the record says there is still
 // something to teach, then hands off to the runner, which owns the step machine.
 export function TourHost({ snap, currentTrackKey }: TourHostProps) {
-  const globeReady = useStore(tourBridge, (s) => s.globeReady);
+  const globeStatus = useStore(tourBridge, (s) => s.globeStatus);
   const setTourDone = useStore(tourBridge, (s) => s.setTourDone);
   // Decided once, from the record as it stood at mount (before this appearance is
   // counted): which un-learned beats to run this launch, or nothing.
@@ -49,15 +49,13 @@ export function TourHost({ snap, currentTrackKey }: TourHostProps) {
   }, []);
 
   // Opens the contextual cues' gate the moment this visit's run ends, or at
-  // once when none is owed, so no cue waits on a later visit's tour.
-  const visitDone = !decision.show || done;
+  // once when none can run, so no cue waits on a later visit's tour.
+  const visitDone = !decision.show || done || globeStatus === 'unavailable';
   useEffect(() => {
     setTourDone(visitDone);
   }, [visitDone, setTourDone]);
 
-  // Derived, not latched in an effect. globeReady only ever turns true here, so
-  // this won't flicker; once done it stays gone.
-  const active = globeReady && decision.show && !done;
+  const active = globeStatus === 'ready' && !visitDone;
   if (!active) return null;
   return (
     <TourRunner
