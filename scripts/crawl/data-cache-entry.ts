@@ -28,5 +28,9 @@ export const DATA_CACHE_TARGET_SIZE = DATA_CACHE_ENTRY_CAP - DATA_CACHE_HEADROOM
  * which it stores base64-encoded: four characters for every three bytes.
  */
 export function dataCacheEntrySize(body: string): number {
-  return 4 * Math.ceil(Buffer.byteLength(body) / 3) + DATA_CACHE_ENTRY_OVERHEAD;
+  return dataCacheEntrySizeFromBytes(Buffer.byteLength(body));
+}
+
+export function dataCacheEntrySizeFromBytes(bodyBytes: number): number {
+  return 4 * Math.ceil(bodyBytes / 3) + DATA_CACHE_ENTRY_OVERHEAD;
 }
