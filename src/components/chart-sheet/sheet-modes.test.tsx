@@ -124,6 +124,7 @@ function renderSheet(over: Partial<ChartTracksState> = {}, country: Country = CO
     </AudioStoreContext.Provider>
   );
   const utils = render(tree(chartState(over), 'tl', country));
+  // Switch charts or countries without remounting the mode above the sheet.
   const swap = (next: Partial<ChartTracksState> = {}, code = 'tl', data: Country = country) =>
     utils.rerender(tree(chartState(next), code, data));
   return { ...utils, store, swap };
@@ -386,6 +387,7 @@ describe('ChartSheet chart modes', () => {
   });
 
   test('claims nothing about only here from a chart it could not finish reading', () => {
+    // No eager row is exclusive, but the unavailable tail could still contain one.
     const shared = [song(1, 4), song(2, 9)];
     renderSheet({ tracks: shared, tailFailed: true }, { ...COUNTRY, tracks: shared });
 
