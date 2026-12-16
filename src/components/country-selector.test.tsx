@@ -77,7 +77,7 @@ describe('CountrySelector', () => {
     expect(controlled).toBe(screen.getByRole('navigation', { name: 'Countries' }));
   });
 
-  test('opens on the map and a region reveals its own country choices', () => {
+  test('shows the current country on the map and toggles a continent filter on the full list', () => {
     render(<CountrySelector />);
     openDrawer();
 
@@ -85,9 +85,11 @@ describe('CountrySelector', () => {
     expect(
       within(map)
         .getAllByRole('button')
+        .filter((button) => button.hasAttribute('aria-pressed'))
         .map((button) => button.textContent),
     ).toEqual(['Americas', 'Europe', 'Africa', 'Asia', 'Oceania']);
-    expect(screen.queryByRole('button', { name: 'France' })).toBeNull();
+    expect(within(map).getByRole('img', { name: 'Current country on map: Brazil' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'France' })).toBeDefined();
 
     fireEvent.click(within(map).getByRole('button', { name: 'Europe' }));
 
@@ -96,14 +98,91 @@ describe('CountrySelector', () => {
     );
     expect(screen.getByRole('button', { name: 'France' })).toBeDefined();
     expect(screen.queryByRole('button', { name: 'Japan' })).toBeNull();
+
+    fireEvent.click(within(map).getByRole('button', { name: 'Europe' }));
+    expect(screen.getByRole('button', { name: 'Japan' })).toBeDefined();
   });
 
-  test('searches across regions and Enter opens the only matching country', async () => {
+  test('random country picks a different chart market even when the globe is unavailable', () => {
+    globeChartStore.setState({ drawableCodes: ['br', 'jp'] });
+    tourBridge.getState().setGlobeStatus('unavailable');
+    try {
+      render(<CountrySelector />);
+      openDrawer();
+      fireEvent.click(screen.getByRole('button', { name: 'Random country' }));
+      expect(pushState).toHaveBeenCalledExactlyOnceWith(null, '', '/c/jp');
+      expect(globeChartStore.getState().selectedCountry).toBe('jp');
+    } finally {
+      tourBridge.getState().setGlobeStatus('loading');
+    }
+  });
+
+  test('random country is disabled when there is no other chart market', () => {
+    globeChartStore.setState({ drawableCodes: ['br'] });
+    render(<CountrySelector />);
+    openDrawer();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Random country' }).disabled).toBe(
+      true,
+    );
+  });
+
+  test('hover previews only with a ready globe and restores the selected country on leave', () => {
+    const media = window.matchMedia.bind(window);
+    let reducedMotion = false;
+    const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
+      Object.defineProperty(media(query), 'matches', {
+        value:
+          query === '(any-hover: hover)' ||
+          (query === '(prefers-reduced-motion: reduce)' && reducedMotion),
+      }),
+    );
+    try {
+      render(<CountrySelector />);
+      openDrawer();
+      const france = screen.getByRole('button', { name: 'France' });
+      const hover = () => fireEvent.pointerOver(france, { pointerType: 'mouse', buttons: 0 });
+      tourBridge.getState().setGlobeStatus('unavailable');
+      hover();
+      expect(globeChartStore.getState().previewCountry).toBeNull();
+      fireEvent.pointerOut(france, { pointerType: 'mouse' });
+      tourBridge.getState().setGlobeStatus('ready');
+      fireEvent.pointerOver(france, { pointerType: 'touch', buttons: 0 });
+      expect(globeChartStore.getState().previewCountry).toBeNull();
+      fireEvent.pointerOut(france, { pointerType: 'touch' });
+      reducedMotion = true;
+      hover();
+      expect(globeChartStore.getState().previewCountry).toBeNull();
+      fireEvent.pointerOut(france, { pointerType: 'mouse' });
+      reducedMotion = false;
+      hover();
+      expect(globeChartStore.getState().previewCountry).toBe('fr');
+      expect(globeChartStore.getState().selectedCountry).toBe('br');
+      expect(pushState).not.toHaveBeenCalled();
+      fireEvent.pointerOut(france, { pointerType: 'mouse' });
+      expect(globeChartStore.getState().previewCountry).toBeNull();
+    } finally {
+      matchMedia.mockRestore();
+      tourBridge.getState().setGlobeStatus('loading');
+    }
+  });
+
+  test('positions the country panel below the start of its trigger', async () => {
+    render(<CountrySelector />);
+    openDrawer();
+
+    const panel = await screen.findByRole('navigation', { name: 'Countries' });
+    expect(panel.getAttribute('data-side')).toBe('bottom');
+    expect(panel.getAttribute('data-align')).toBe('start');
+  });
+
+  test('search combines with the continent filter and Enter opens the only matching country', async () => {
     render(<CountrySelector />);
     openDrawer();
     fireEvent.click(screen.getByRole('button', { name: 'Europe' }));
 
     fireEvent.change(searchBox(), { target: { value: 'COTE D’IVOIRE' } });
+    expect(screen.queryByRole('button', { name: /Côte d.Ivoire/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Europe' }));
     expect(screen.getByRole('button', { name: /Côte d.Ivoire/i })).toBeDefined();
     expect(screen.queryByRole('button', { name: 'France' })).toBeNull();
 
@@ -218,7 +297,7 @@ describe('CountrySelector', () => {
     await waitFor(() => expect(queryList()).toBeNull());
   });
 
-  test('opening leaves focus on the toggle', async () => {
+  test('opening moves focus into the panel', async () => {
     render(<CountrySelector />);
     const toggle = screen.getByRole('button', { name: /choose a country/i });
     act(() => toggle.focus());
@@ -227,7 +306,7 @@ describe('CountrySelector', () => {
 
     await screen.findByRole('navigation', { name: 'Countries' });
     await settle();
-    expect(document.activeElement).toBe(toggle);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close country list' }));
   });
 
   test('Escape closes the list and returns focus to the toggle', async () => {
@@ -286,7 +365,7 @@ describe('CountrySelector', () => {
     await waitFor(() => expect(document.activeElement).toBe(toggle));
   });
 
-  test('tabbing out of the list closes it and leaves focus where Tab sent it', async () => {
+  test('tabbing past the last country keeps focus in the panel', async () => {
     render(<CountrySelector />);
     openList();
     const pills = within(await screen.findByRole('navigation', { name: 'Countries' })).getAllByRole(
@@ -298,9 +377,9 @@ describe('CountrySelector', () => {
 
     pressTab();
 
-    await waitFor(() => expect(queryList()).toBeNull());
+    await waitFor(() => expect(queryList()?.contains(document.activeElement)).toBe(true));
     await settle();
-    expect(document.activeElement).toBe(after);
+    expect(document.activeElement).not.toBe(after);
     after.remove();
   });
 
@@ -314,11 +393,11 @@ describe('CountrySelector', () => {
         </button>
       </>,
     );
-    openList();
     const target = screen.getByRole('button', { name: 'Outside drawer' });
-    act(() => target.focus());
-    fireEvent.pointerDown(target);
+    openList();
+    fireEvent.pointerDown(target, { pointerType: 'mouse' });
     fireEvent.mouseDown(target);
+    act(() => target.focus());
     fireEvent.click(target);
 
     await waitFor(() => expect(queryList()).toBeNull());

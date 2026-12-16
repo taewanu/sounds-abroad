@@ -61,6 +61,7 @@ export interface GestureState {
   settleAz: number;
   settleEl: number;
   settledCode: string;
+  previewCode: string | null;
   // The country a drag promises: the one nearest the centre while the press is
   // outside the tap distance, and null otherwise, including outside a drag.
   centredCode: string | null;
@@ -113,6 +114,7 @@ export type GestureEvent =
   | { type: 'pointerCancel'; id: number }
   // The URL country changed: the a11y list or a shared link drives the globe.
   | { type: 'externalSelect'; code: string | null }
+  | { type: 'cameraPreview'; code: string | null }
   | { type: 'frame'; dt: number; rng: () => number };
 
 // Whether the listener chose this settle as a destination. A gesture (a
@@ -153,6 +155,7 @@ export function initGestureState(code: string): GestureState {
     settleAz: startAz,
     settleEl: startEl,
     settledCode: code,
+    previewCode: null,
     centredCode: null,
     caughtFling: false,
     stepAz: startAz,
@@ -181,6 +184,7 @@ export const REST: Emphasis = { kind: 'rest' };
 const OFF: Emphasis = { kind: 'off' };
 
 export function emphasisOf(s: GestureState): Emphasis {
+  if (s.previewCode !== null) return { kind: 'promise', code: s.previewCode };
   if (s.centredCode !== null) return { kind: 'promise', code: s.centredCode };
   return s.mode === 'fling' || (s.mode === 'drag' && s.caughtFling) ? OFF : REST;
 }
@@ -208,8 +212,7 @@ function settleTo(
     s.mode = 'idle';
     return;
   }
-  s.settleAz = country.lon * DEG;
-  s.settleEl = country.lat * DEG;
+  aimCamera(s, country, cfg.reducedMotion);
   if (!viaTap) {
     s.stepAz = s.settleAz;
     s.stepEl = s.settleEl;
@@ -226,8 +229,12 @@ function settleTo(
     viaTap,
     origin,
   });
+}
 
-  if (cfg.reducedMotion) {
+function aimCamera(s: GestureState, country: { lon: number; lat: number }, reducedMotion: boolean) {
+  s.settleAz = country.lon * DEG;
+  s.settleEl = country.lat * DEG;
+  if (reducedMotion) {
     // Instant cut: jump to the spring's end state so the next draw shows the
     // target country with no in-between frames.
     s.az = s.settleAz;
@@ -279,6 +286,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       // A gesture already owns a pointer: ignore a second finger rather than let
       // it reset the drag anchor and hurl the globe on the next move.
       if (s.activePointerId !== null) break;
+      s.previewCode = null;
       s.caughtFling = s.mode === 'fling';
       if (s.caughtFling) anchorAtCamera(s);
       s.mode = 'drag';
@@ -380,7 +388,19 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
         s.activePointerId = null;
         s.centredCode = null;
       }
+      s.previewCode = null;
       settleTo(s, commands, cfg, event.code, false, 'external');
+      break;
+    }
+
+    case 'cameraPreview': {
+      const code =
+        cfg.reducedMotion || cfg.readMode || event.code === s.settledCode ? null : event.code;
+      if (s.activePointerId !== null || s.previewCode === code) break;
+      const country = COUNTRY_BY_CODE.get(code ?? s.settledCode);
+      if (!country) break;
+      s.previewCode = code;
+      aimCamera(s, country, cfg.reducedMotion);
       break;
     }
 

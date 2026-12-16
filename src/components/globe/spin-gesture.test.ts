@@ -42,6 +42,36 @@ const cfg = (over: Partial<GestureConfig> = {}): GestureConfig => ({
 
 const half = () => 0.5; // deterministic rng stub for the snap draw
 
+test('preview and return use the snap spring without changing the landing or step cursor', () => {
+  const start = initGestureState(START);
+  const preview = reduce(start, { type: 'cameraPreview', code: 'jp' }, CFG);
+  expect(preview.commands).toEqual([]);
+  expect(preview.state).toMatchObject({
+    mode: 'settle',
+    settledCode: START,
+    stepAz: start.stepAz,
+    settleAz: azOf('jp'),
+    settleEl: elOf('jp'),
+  });
+  expect(emphasisOf(preview.state)).toEqual({ kind: 'promise', code: 'jp' });
+  const frame = reduce(preview.state, { type: 'frame', dt: 1 / 60, rng: half }, CFG);
+  expect(frame.state.az).not.toBe(start.az);
+  const back = reduce(frame.state, { type: 'cameraPreview', code: null }, CFG);
+  expect(back.commands).toEqual([]);
+  expect(back.state).toMatchObject({ settledCode: START, settleAz: start.az, settleEl: start.el });
+  expect(emphasisOf(back.state)).toEqual(REST);
+});
+
+test('a reduced-motion camera ignores hover preview', () => {
+  const start = initGestureState(START);
+  expect(
+    reduce(start, { type: 'cameraPreview', code: 'jp' }, cfg({ reducedMotion: true })),
+  ).toEqual({
+    commands: [],
+    state: start,
+  });
+});
+
 // Fold a sequence of events through the reducer, returning the final state and
 // every command emitted along the way.
 function run(state: GestureState, events: GestureEvent[], config: GestureConfig = CFG) {

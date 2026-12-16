@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 
 import { expect, test } from 'vitest';
 
+import positions from '../src/lib/country-picker-positions.json';
 import { generateCountryPickerMap } from './generate-country-picker-map';
 
 test('the published drawer map matches the generator', () => {
@@ -11,5 +12,7 @@ test('the published drawer map matches the generator', () => {
     new URL('../public/data/country-picker-world.svg', import.meta.url),
     'utf8',
   );
-  expect(asset === generateCountryPickerMap()).toBe(true);
+  const generated = generateCountryPickerMap();
+  expect(asset === generated.svg).toBe(true);
+  expect(positions).toEqual(generated.positions);
 });

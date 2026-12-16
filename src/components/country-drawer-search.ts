@@ -17,10 +17,8 @@ const COUNTRIES_BY_REGION = REGION_ORDER.map((region) => ({
     .map((country) => ({ ...country, searchName: searchableName(country.name) })),
 }));
 
-export type Browse = Region | 'all' | null;
-
 export function findDrawerCountries(
-  browse: Browse,
+  regionFilter: Region | null,
   query: string,
   drawableCodes: readonly string[],
   currentCode: string | null,
@@ -31,7 +29,7 @@ export function findDrawerCountries(
   const search = searchableName(query).trim();
   const words = search.split(/\s+/);
   const groups = COUNTRIES_BY_REGION.filter(
-    ({ region }) => Boolean(search) || browse === 'all' || browse === region,
+    ({ region }) => !regionFilter || region === regionFilter,
   )
     .map(({ region, countries }) => ({
       region,
@@ -43,7 +41,5 @@ export function findDrawerCountries(
     }))
     .filter(({ countries }) => countries.length > 0);
   const results = groups.flatMap(({ countries }) => countries);
-  const showResults = Boolean(search) || browse !== null;
-
-  return { search, groups, results, showResults };
+  return { search, groups, results };
 }

@@ -20,6 +20,7 @@ export interface GlobeChartState {
   // can't read the URL back. The chart, a page child, resolves the country (URL or the
   // landing roll) and publishes it here; the globe reads it across the layout seam.
   selectedCountry: string | null;
+  previewCountry: string | null;
   // The sheet is at full, covering the globe: the controller suspends its spin
   // so a leftover fling can't settle a new country out from under the reader.
   readMode: boolean;
@@ -60,6 +61,7 @@ export interface GlobeChartState {
   // shuffle repeats the country.
   shuffleLanded: { code: string; nonce: number } | null;
   setSelectedCountry: (code: string | null) => void;
+  setPreviewCountry: (code: string | null) => void;
   setVisited: (visited: ReadonlySet<string>) => void;
   setDrawableCodes: (codes: readonly string[]) => void;
   setReadMode: (readMode: boolean) => void;
@@ -72,6 +74,7 @@ export interface GlobeChartState {
 
 export const globeChartStore = createStore<GlobeChartState>()((set) => ({
   selectedCountry: null,
+  previewCountry: null,
   readMode: false,
   settleSignal: 0,
   lastSettle: { via: 'external', changed: false },
@@ -81,6 +84,7 @@ export const globeChartStore = createStore<GlobeChartState>()((set) => ({
   shuffleSignal: 0,
   shuffleLanded: null,
   setSelectedCountry: (selectedCountry) => set({ selectedCountry }),
+  setPreviewCountry: (previewCountry) => set({ previewCountry }),
   setVisited: (visited) => set({ visited }),
   setDrawableCodes: (drawableCodes) => set({ drawableCodes }),
   setReadMode: (readMode) => set({ readMode }),

@@ -152,14 +152,15 @@ test('a WebGL initialization failure leaves the linked chart, picker and playbac
   const preview = screen.getAllByRole('button', { name: /^play preview of .+ by /i })[0];
   const label = preview.getAttribute('aria-label');
   fireEvent.click(preview);
-  expect(screen.getByRole('button', { name: label?.replace(/^Play/, 'Pause') })).toBeTruthy();
+  const pause = screen.getByRole('button', { name: label?.replace(/^Play/, 'Pause') });
+  expect(pause).toBeTruthy();
 
   const pushState = vi.spyOn(window.history, 'pushState');
   onTestFinished(() => {
     pushState.mockRestore();
   });
   fireEvent.click(screen.getByRole('button', { name: /choose a country/i }));
-  expect(screen.getByRole('button', { name: label?.replace(/^Play/, 'Pause') })).toBeTruthy();
+  expect(pause.getAttribute('aria-label')).toBe(label?.replace(/^Play/, 'Pause'));
   fireEvent.click(screen.getByRole('button', { name: 'Americas' }));
   fireEvent.click(screen.getByRole('button', { name: 'United States' }));
   expect(screen.getByRole('button', { name: label?.replace(/^Play/, 'Pause') })).toBeTruthy();

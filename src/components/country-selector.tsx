@@ -7,21 +7,24 @@ import { PillButton } from '@/components/ui/pill-button';
 import * as Popover from '@/components/ui/popover';
 import { SONGS_CHART } from '@/lib/chart-ref';
 import { chartPath } from '@/lib/chart-url';
+import type { Region } from '@/lib/countries';
 import { countryByCode } from '@/lib/country-code';
+import { pickShuffleCountry } from '@/lib/fairness-draw';
 import { flagEmoji } from '@/lib/flag-emoji';
 import { globeChartStore, useGlobeChart } from '@/lib/globe-chart-store';
 import { tourBridge } from '@/lib/tour-bridge';
 
 import { CountryDrawerResults } from './country-drawer-results';
-import { type Browse, findDrawerCountries } from './country-drawer-search';
+import { findDrawerCountries } from './country-drawer-search';
+import { prefersReducedMotion } from './use-prefers-reduced-motion';
 
 export function CountrySelector() {
   const currentCode = useGlobeChart((state) => state.selectedCountry);
-  const current = currentCode ? countryByCode(currentCode) : null;
+  const current = currentCode ? (countryByCode(currentCode) ?? null) : null;
   const drawableCodes = useGlobeChart((state) => state.drawableCodes);
   const readMode = useGlobeChart((state) => state.readMode);
   const [open, setOpen] = useState(false);
-  const [browse, setBrowse] = useState<Browse>(null);
+  const [regionFilter, setRegionFilter] = useState<Region | null>(null);
   const [query, setQuery] = useState('');
   const [announcement, setAnnouncement] = useState('');
   const returnFocusRef = useRef(true);
@@ -33,15 +36,34 @@ export function CountrySelector() {
   useEffect(() => {
     const { setCountryListOpen } = tourBridge.getState();
     setCountryListOpen(listOpen);
-    return () => setCountryListOpen(false);
+    return () => {
+      setCountryListOpen(false);
+      globeChartStore.getState().setPreviewCountry(null);
+    };
   }, [listOpen]);
 
-  const data = findDrawerCountries(browse, query, drawableCodes, currentCode);
+  const data = findDrawerCountries(regionFilter, query, drawableCodes, currentCode);
   const { search, results } = data;
+  const randomAvailable = drawableCodes.some((code) => code !== currentCode);
+
+  const handlePreview = (code: string | null) => {
+    if (
+      code &&
+      (!listOpen || prefersReducedMotion() || tourBridge.getState().globeStatus !== 'ready')
+    ) {
+      return;
+    }
+    globeChartStore.getState().setPreviewCountry(code);
+  };
+
+  const updateQuery = (next: string) => {
+    handlePreview(null);
+    setQuery(next);
+  };
 
   const reset = () => {
-    setBrowse(null);
-    setQuery('');
+    setRegionFilter(null);
+    updateQuery('');
   };
 
   const dismiss = () => {
@@ -61,14 +83,23 @@ export function CountrySelector() {
     dismiss();
   };
 
-  const handleBrowse = (next: Browse) => {
-    setQuery('');
-    setBrowse(next);
+  const handleBrowse = (next: Region | null) => {
+    handlePreview(null);
+    setRegionFilter((previous) => (previous === next ? null : next));
+  };
+
+  const handleRandom = () => {
+    const { selectedCountry, drawableCodes, visited } = globeChartStore.getState();
+    if (!drawableCodes.some((code) => code !== selectedCountry)) return;
+    const country = countryByCode(
+      pickShuffleCountry(visited, selectedCountry ? [selectedCountry] : [], drawableCodes),
+    );
+    if (country) handleSelect(country.code, country.name);
   };
 
   return (
     <Popover.Root
-      modal={false}
+      modal="trap-focus"
       open={listOpen}
       onOpenChange={(next, { reason }) => {
         returnFocusRef.current = reason !== 'outside-press';
@@ -111,24 +142,18 @@ export function CountrySelector() {
       <Popover.Portal>
         <Popover.Positioner
           positionMethod="fixed"
-          style={{
-            top: 'var(--country-drawer-top)',
-            right: 'var(--country-drawer-right)',
-            bottom: 'var(--country-drawer-bottom)',
-            left: 'var(--country-drawer-left)',
-            translate: 'none',
-            transform: 'none',
-            width: 'var(--country-drawer-width)',
-          }}
-          className="country-drawer-positioner z-[45]"
+          side="bottom"
+          align="start"
+          sideOffset={8}
+          collisionPadding={16}
+          collisionAvoidance={{ side: 'none', align: 'none' }}
+          className="z-[45] w-[calc(100vw-2rem)] md:w-[min(27rem,44vw)]"
         >
           <Popover.Popup
             render={<nav aria-label="Countries" />}
             role={undefined}
-            data-country-drawer-open={listOpen || undefined}
-            initialFocus={false}
             finalFocus={() => returnFocusRef.current}
-            className="country-drawer flex min-h-0 flex-col overflow-hidden rounded-t-2xl border border-fg-1/15 bg-night text-fg-1 transition-[translate,opacity] duration-(--dur-base) data-ending-style:translate-y-full data-starting-style:translate-y-full motion-reduce:transition-none md:h-full md:rounded-2xl md:data-ending-style:-translate-x-full md:data-ending-style:translate-y-0 md:data-starting-style:-translate-x-full md:data-starting-style:translate-y-0"
+            className="country-panel flex min-h-0 flex-col overflow-hidden rounded-2xl border border-fg-1/15 bg-night text-fg-1 shadow-sheet transition-[translate,opacity] duration-(--dur-base) data-ending-style:-translate-y-1 data-ending-style:opacity-0 data-starting-style:-translate-y-1 data-starting-style:opacity-0 motion-reduce:transition-none"
           >
             <div className="flex flex-none items-center justify-between gap-3 border-b border-fg-1/10 px-4 py-3">
               <div>
@@ -147,8 +172,11 @@ export function CountrySelector() {
 
             <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-3 pb-[max(env(safe-area-inset-bottom),16px)]">
               <CountryDrawerMap
-                region={search || browse === 'all' ? null : browse}
+                region={regionFilter}
+                current={current}
                 onChoose={handleBrowse}
+                onRandom={handleRandom}
+                randomAvailable={randomAvailable}
               />
               <div className="mt-3 flex flex-wrap items-center gap-2">
                 <div className="flex min-w-40 flex-1 items-center gap-1 rounded-xl border border-fg-1/15 bg-dusk px-2 focus-within:border-aurora">
@@ -173,7 +201,7 @@ export function CountrySelector() {
                     aria-controls={resultsId}
                     placeholder="Find a country"
                     value={query}
-                    onChange={(event) => setQuery(event.currentTarget.value)}
+                    onChange={(event) => updateQuery(event.currentTarget.value)}
                     onKeyDown={(event) => {
                       if (
                         event.key === 'Enter' &&
@@ -192,7 +220,7 @@ export function CountrySelector() {
                     <button
                       type="button"
                       onClick={() => {
-                        setQuery('');
+                        updateQuery('');
                         searchRef.current?.focus();
                       }}
                       aria-label="Clear country search"
@@ -204,8 +232,11 @@ export function CountrySelector() {
                 </div>
                 <button
                   type="button"
-                  aria-pressed={browse === 'all' && !search}
-                  onClick={() => handleBrowse('all')}
+                  aria-pressed={!regionFilter && !search}
+                  onClick={() => {
+                    handleBrowse(null);
+                    updateQuery('');
+                  }}
                   className="min-h-11 shrink-0 rounded-xl border border-fg-1/15 px-2.5 text-small text-fg-2 focus-ring hover:text-fg-1 aria-pressed:border-aurora aria-pressed:text-aurora"
                 >
                   All countries
@@ -217,6 +248,7 @@ export function CountrySelector() {
                 currentCode={currentCode}
                 data={data}
                 onSelect={handleSelect}
+                onPreview={handlePreview}
               />
             </div>
           </Popover.Popup>
