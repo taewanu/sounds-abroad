@@ -2,6 +2,7 @@ import { useStore } from 'zustand';
 import { createStore } from 'zustand/vanilla';
 
 import { DEFAULT_CHART_MODE, type ChartMode } from './chart-mode';
+import type { ChartRef } from './chart-ref';
 
 // Couples the two independent client trees that the URL can't: the globe
 // (a fixed backdrop in the layout) and the chart sheet (page children). Read
@@ -53,6 +54,7 @@ export interface GlobeChartState {
   // chart publishes it because the chart file never reaches the layout-backdrop
   // globe. Empty until the charts load, which a draw reads as every country.
   drawableCodes: readonly string[];
+  pickerCharts: ReadonlyMap<string, ChartRef> | null;
   // The country a shuffle just drew, set by the globe when it lands one. The
   // screen-reader announcement and the landing's playback both key on this
   // rather than on the next selectedCountry change, so a selection from another
@@ -64,6 +66,7 @@ export interface GlobeChartState {
   setPreviewCountry: (code: string | null) => void;
   setVisited: (visited: ReadonlySet<string>) => void;
   setDrawableCodes: (codes: readonly string[]) => void;
+  setPickerCharts: (charts: ReadonlyMap<string, ChartRef>) => void;
   setReadMode: (readMode: boolean) => void;
   setChartMode: (mode: ChartMode) => void;
   signalSettle: (via: SettleVia, changed: boolean) => void;
@@ -81,12 +84,14 @@ export const globeChartStore = createStore<GlobeChartState>()((set) => ({
   chartMode: DEFAULT_CHART_MODE,
   visited: new Set<string>(),
   drawableCodes: [],
+  pickerCharts: null,
   shuffleSignal: 0,
   shuffleLanded: null,
   setSelectedCountry: (selectedCountry) => set({ selectedCountry }),
   setPreviewCountry: (previewCountry) => set({ previewCountry }),
   setVisited: (visited) => set({ visited }),
   setDrawableCodes: (drawableCodes) => set({ drawableCodes }),
+  setPickerCharts: (pickerCharts) => set({ pickerCharts }),
   setReadMode: (readMode) => set({ readMode }),
   setChartMode: (chartMode) => set({ chartMode }),
   signalSettle: (via, changed) =>

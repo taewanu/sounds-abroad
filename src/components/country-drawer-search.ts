@@ -1,3 +1,4 @@
+import type { ChartRef } from '@/lib/chart-ref';
 import { COUNTRIES, type Region } from '@/lib/countries';
 
 const REGION_ORDER: readonly Region[] = ['Americas', 'Europe', 'Africa', 'Asia', 'Oceania'];
@@ -20,12 +21,11 @@ const COUNTRIES_BY_REGION = REGION_ORDER.map((region) => ({
 export function findDrawerCountries(
   regionFilter: Region | null,
   query: string,
-  drawableCodes: readonly string[],
+  pickerCharts: ReadonlyMap<string, ChartRef> | null,
   currentCode: string | null,
 ) {
-  // An empty set is also the store's loading state. Keep navigation available
+  // A null map is the store's loading state. Keep navigation available
   // until the chart publishes its markets, and never remove the current one.
-  const available = new Set(drawableCodes);
   const search = searchableName(query).trim();
   const words = search.split(/\s+/);
   const groups = COUNTRIES_BY_REGION.filter(
@@ -35,7 +35,7 @@ export function findDrawerCountries(
       region,
       countries: countries.filter(
         (country) =>
-          (available.size === 0 || country.code === currentCode || available.has(country.code)) &&
+          (!pickerCharts || country.code === currentCode || pickerCharts.has(country.code)) &&
           (country.code === search || words.every((word) => country.searchName.includes(word))),
       ),
     }))

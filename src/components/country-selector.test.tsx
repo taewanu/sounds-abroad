@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from 'vitest';
 
 import { ESCAPE_LAYER, useEscapeLayer } from '@/components/use-escape-layer';
+import { SONGS_CHART } from '@/lib/chart-ref';
 import { globeChartStore } from '@/lib/globe-chart-store';
 import { tourBridge } from '@/lib/tour-bridge';
 
@@ -13,6 +14,7 @@ const openList = () => {
   fireEvent.click(screen.getByRole('button', { name: 'All countries' }));
 };
 const searchBox = () => screen.getByRole('searchbox', { name: 'Search countries' });
+const songsCharts = (...codes: string[]) => new Map(codes.map((code) => [code, SONGS_CHART]));
 
 // Lets queued focus and dismissal work run, so a check that nothing moved is not premature.
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
@@ -44,13 +46,13 @@ describe('CountrySelector', () => {
   let replaceState: MockInstance<History['replaceState']>;
 
   beforeEach(() => {
-    globeChartStore.setState({ selectedCountry: 'br', readMode: false, drawableCodes: [] });
+    globeChartStore.setState({ selectedCountry: 'br', readMode: false, pickerCharts: null });
     pushState = vi.spyOn(window.history, 'pushState').mockImplementation(() => {});
     replaceState = vi.spyOn(window.history, 'replaceState').mockImplementation(() => {});
   });
 
   afterEach(() => {
-    globeChartStore.setState({ selectedCountry: null, readMode: false, drawableCodes: [] });
+    globeChartStore.setState({ selectedCountry: null, readMode: false, pickerCharts: null });
     pushState.mockRestore();
     replaceState.mockRestore();
   });
@@ -104,7 +106,7 @@ describe('CountrySelector', () => {
   });
 
   test('random country picks a different chart market even when the globe is unavailable', () => {
-    globeChartStore.setState({ drawableCodes: ['br', 'jp'] });
+    globeChartStore.setState({ pickerCharts: songsCharts('br', 'jp') });
     tourBridge.getState().setGlobeStatus('unavailable');
     try {
       render(<CountrySelector />);
@@ -117,8 +119,21 @@ describe('CountrySelector', () => {
     }
   });
 
+  test('keeps the France map marker in an inset separate from the Europe button', () => {
+    globeChartStore.setState({ selectedCountry: 'fr' });
+    render(<CountrySelector />);
+    openDrawer();
+
+    const map = screen.getByRole('group', { name: 'Regions on the world map' });
+    const marker = within(map).getByRole('img', { name: 'Current country on map: France' });
+    const europe = within(map).getByRole('button', { name: 'Europe' });
+    expect(marker.parentElement?.nextElementSibling?.contains(europe)).toBe(true);
+    fireEvent.click(europe);
+    expect(europe.getAttribute('aria-pressed')).toBe('true');
+  });
+
   test('random country is disabled when there is no other chart market', () => {
-    globeChartStore.setState({ drawableCodes: ['br'] });
+    globeChartStore.setState({ pickerCharts: songsCharts('br') });
     render(<CountrySelector />);
     openDrawer();
     expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Random country' }).disabled).toBe(
@@ -198,7 +213,7 @@ describe('CountrySelector', () => {
   });
 
   test('distinguishes an unavailable region from an empty search', () => {
-    globeChartStore.setState({ drawableCodes: ['jp'] });
+    globeChartStore.setState({ pickerCharts: songsCharts('jp') });
     render(<CountrySelector />);
     openDrawer();
     fireEvent.click(screen.getByRole('button', { name: 'Europe' }));
@@ -225,7 +240,7 @@ describe('CountrySelector', () => {
     openList();
     expect(screen.getByRole('button', { name: 'France' })).toBeDefined();
 
-    act(() => globeChartStore.getState().setDrawableCodes(['jp']));
+    act(() => globeChartStore.getState().setPickerCharts(songsCharts('jp')));
 
     expect(screen.queryByRole('button', { name: 'France' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Japan' })).toBeDefined();

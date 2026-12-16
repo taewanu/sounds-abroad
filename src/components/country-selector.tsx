@@ -21,7 +21,7 @@ import { prefersReducedMotion } from './use-prefers-reduced-motion';
 export function CountrySelector() {
   const currentCode = useGlobeChart((state) => state.selectedCountry);
   const current = currentCode ? (countryByCode(currentCode) ?? null) : null;
-  const drawableCodes = useGlobeChart((state) => state.drawableCodes);
+  const pickerCharts = useGlobeChart((state) => state.pickerCharts);
   const readMode = useGlobeChart((state) => state.readMode);
   const [open, setOpen] = useState(false);
   const [regionFilter, setRegionFilter] = useState<Region | null>(null);
@@ -42,9 +42,10 @@ export function CountrySelector() {
     };
   }, [listOpen]);
 
-  const data = findDrawerCountries(regionFilter, query, drawableCodes, currentCode);
+  const data = findDrawerCountries(regionFilter, query, pickerCharts, currentCode);
   const { search, results } = data;
-  const randomAvailable = drawableCodes.some((code) => code !== currentCode);
+  const randomCodes = pickerCharts ? [...pickerCharts.keys()] : [];
+  const randomAvailable = randomCodes.some((code) => code !== currentCode);
 
   const handlePreview = (code: string | null) => {
     if (
@@ -76,7 +77,11 @@ export function CountrySelector() {
     if (code !== currentCode) {
       // Preserve both the chart mode and the previous country as a Back entry.
       const { chartMode } = globeChartStore.getState();
-      window.history.pushState(null, '', chartPath(code, SONGS_CHART, chartMode));
+      window.history.pushState(
+        null,
+        '',
+        chartPath(code, pickerCharts?.get(code) ?? SONGS_CHART, chartMode),
+      );
     }
     globeChartStore.getState().setSelectedCountry(code);
     setAnnouncement(`Now showing ${name}`);
@@ -89,10 +94,10 @@ export function CountrySelector() {
   };
 
   const handleRandom = () => {
-    const { selectedCountry, drawableCodes, visited } = globeChartStore.getState();
-    if (!drawableCodes.some((code) => code !== selectedCountry)) return;
+    if (!randomAvailable) return;
+    const { visited } = globeChartStore.getState();
     const country = countryByCode(
-      pickShuffleCountry(visited, selectedCountry ? [selectedCountry] : [], drawableCodes),
+      pickShuffleCountry(visited, currentCode ? [currentCode] : [], randomCodes),
     );
     if (country) handleSelect(country.code, country.name);
   };

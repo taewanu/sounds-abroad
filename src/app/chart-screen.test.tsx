@@ -175,6 +175,42 @@ test('keeps the globe and its shuffle control when the renderer initializes', ()
   expect(captureGlobeError).not.toHaveBeenCalled();
 });
 
+test('the picker finds and opens a playlist-only country without adding it to the songs shuffle', () => {
+  mockPathname.value = countryPath(CODE_BR);
+  const pushState = vi.spyOn(window.history, 'pushState').mockImplementation(() => {});
+  onTestFinished(() => {
+    pushState.mockRestore();
+  });
+  render(
+    <>
+      <CountrySelector />
+      <ChartScreen
+        charts={{
+          ...CHARTS,
+          countries: {
+            ...CHARTS.countries,
+            fr: {
+              ...emptyCountry('France'),
+              playlistsValid: true,
+              playlists: [{ id: 'pl.france', name: 'Top France' }],
+            },
+            jp: emptyCountry('Japan'),
+          },
+        }}
+      />
+    </>,
+  );
+
+  expect(globeChartStore.getState().drawableCodes).not.toContain('fr');
+  fireEvent.click(screen.getByRole('button', { name: /choose a country/i }));
+  expect(screen.queryByRole('button', { name: 'Japan' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Europe' }));
+  const search = screen.getByRole('searchbox', { name: 'Search countries' });
+  fireEvent.change(search, { target: { value: 'france' } });
+  fireEvent.click(screen.getByRole('button', { name: 'France' }));
+  expect(pushState).toHaveBeenCalledExactlyOnceWith(null, '', '/c/fr?chart=pl.france');
+});
+
 // Plumbing only: pin the landing roll, then render without a ?cc= dependency.
 function renderChartScreen(charts: ChartFile, landing: string) {
   landingPick.value = landing;
