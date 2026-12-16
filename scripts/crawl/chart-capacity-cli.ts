@@ -2,10 +2,10 @@ import { readFileSync } from 'node:fs';
 
 import { compareChartCapacity } from './chart-capacity';
 
-const [snapshotPath, targetMarkets] = process.argv.slice(2);
-if (!snapshotPath || !targetMarkets) {
-  throw new Error('Usage: pnpm crawl:capacity <local-charts.json> <target-markets>');
+const [snapshotPath, targetCountries] = process.argv.slice(2);
+if (!snapshotPath || !targetCountries) {
+  throw new Error('Usage: pnpm crawl:capacity <local-charts.json> <target-country-entries>');
 }
 
-const report = compareChartCapacity(readFileSync(snapshotPath, 'utf8'), Number(targetMarkets));
+const report = compareChartCapacity(readFileSync(snapshotPath, 'utf8'), Number(targetCountries));
 console.log(JSON.stringify(report, null, 2));

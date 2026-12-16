@@ -5,10 +5,10 @@ import {
   dataCacheEntrySizeFromBytes,
 } from './data-cache-entry';
 
-function estimateEntry(bodyBytes: number, markets: number) {
+function estimateEntry(bodyBytes: number, countryEntries: number) {
   const cacheEntrySize = dataCacheEntrySizeFromBytes(bodyBytes);
   return {
-    markets,
+    countryEntries,
     bodyBytes,
     cacheEntrySize,
     fitsHeadroomTarget: cacheEntrySize <= DATA_CACHE_TARGET_SIZE,
@@ -16,21 +16,23 @@ function estimateEntry(bodyBytes: number, markets: number) {
   };
 }
 
-export function compareChartCapacity(chartJson: string, targetMarkets: number) {
-  if (!Number.isSafeInteger(targetMarkets) || targetMarkets < 1) {
-    throw new Error('Target markets must be a positive integer.');
+export function compareChartCapacity(chartJson: string, targetCountryEntries: number) {
+  if (!Number.isSafeInteger(targetCountryEntries) || targetCountryEntries < 1) {
+    throw new Error('Target country entries must be a positive integer.');
   }
 
   const raw: unknown = JSON.parse(chartJson);
   const chart = ChartFileSchema.parse(raw);
-  const currentMarkets = Object.keys(chart.countries).length;
+  const currentCountryEntries = Object.keys(chart.countries).length;
   const currentBodyBytes = Buffer.byteLength(JSON.stringify(raw));
-  const projectedBodyBytes = Math.ceil((currentBodyBytes * targetMarkets) / currentMarkets);
+  const projectedBodyBytes = Math.ceil(
+    (currentBodyBytes * targetCountryEntries) / currentCountryEntries,
+  );
 
   return {
     cacheEntryLimit: DATA_CACHE_ENTRY_CAP,
     cacheEntryHeadroomTarget: DATA_CACHE_TARGET_SIZE,
-    current: estimateEntry(currentBodyBytes, currentMarkets),
-    linearProjection: estimateEntry(projectedBodyBytes, targetMarkets),
+    current: estimateEntry(currentBodyBytes, currentCountryEntries),
+    linearProjection: estimateEntry(projectedBodyBytes, targetCountryEntries),
   };
 }

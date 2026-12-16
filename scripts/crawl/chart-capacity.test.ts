@@ -12,16 +12,16 @@ const snapshot = {
   lastUpdated: '2026-12-15T08:00:00Z',
   countries: {
     ci: { name: 'Côte d’Ivoire', valid: true, tracks: [] },
-    kr: { name: '대한민국', valid: true, tracks: [] },
+    kr: { name: '대한민국', valid: false, tracks: [] },
   },
 };
 
-test('sizes the compact snapshot using UTF-8 bytes and the publisher’s cache sizing', () => {
+test('sizes the compact UTF-8 snapshot and counts failed country entries', () => {
   const compact = JSON.stringify(snapshot);
   const report = compareChartCapacity(JSON.stringify(snapshot, null, 2), 2);
 
   expect(report.current).toEqual({
-    markets: 2,
+    countryEntries: 2,
     bodyBytes: Buffer.byteLength(compact),
     cacheEntrySize: dataCacheEntrySize(compact),
     fitsHeadroomTarget: true,
@@ -35,9 +35,9 @@ test('labels a scaled estimate separately from the measured snapshot', () => {
   const report = compareChartCapacity(compact, 166);
   const estimatedBodyBytes = Math.ceil((Buffer.byteLength(compact) * 166) / 2);
 
-  expect(report.current.markets).toBe(2);
+  expect(report.current.countryEntries).toBe(2);
   expect(report.linearProjection).toEqual({
-    markets: 166,
+    countryEntries: 166,
     bodyBytes: estimatedBodyBytes,
     cacheEntrySize: 4 * Math.ceil(estimatedBodyBytes / 3) + DATA_CACHE_ENTRY_OVERHEAD,
     fitsHeadroomTarget: true,
@@ -74,6 +74,6 @@ test('refuses an empty country set or an invalid target', () => {
     'countries must have at least one entry',
   );
   expect(() => compareChartCapacity(compact, 1.5)).toThrow(
-    'Target markets must be a positive integer.',
+    'Target country entries must be a positive integer.',
   );
 });
