@@ -5,13 +5,18 @@ import { type Camera, type Object3D, Vector3 } from 'three';
 
 import type { CountryRings } from '@/lib/country-outlines';
 
-import { lensPoint, lensUniforms } from './country-lens';
-import { namedEntry, type NamedCountry, visibleCountryName } from './country-name-pick';
+import { lensUniforms } from './country-lens';
+import {
+  inScreenBounds,
+  namedEntry,
+  type NamedCountry,
+  projectLabelPoint,
+  type ScreenBounds,
+  visibleCountryName,
+} from './country-name-pick';
 import type { HoverTarget, PointerIdentity } from './hover-pointer';
 
 const anchorAt = new Vector3();
-const lensedAt = new Vector3();
-const lensAxis = new Vector3();
 
 // Projects a tag where the lens draws its land. It runs as drei projects the tag, with
 // that frame's camera, so the name never trails the magnified land.
@@ -21,9 +26,20 @@ function lensedScreenPosition(
   size: { width: number; height: number },
 ): [number, number] {
   anchorAt.setFromMatrixPosition(el.matrixWorld);
-  lensAxis.copy(camera.position).normalize();
-  lensPoint(lensedAt, anchorAt, lensAxis, lensUniforms.uLensMagnify.value).project(camera);
-  return [((lensedAt.x + 1) / 2) * size.width, ((1 - lensedAt.y) / 2) * size.height];
+  return projectLabelPoint(anchorAt, camera, size, lensUniforms.uLensMagnify.value);
+}
+
+// The uncovered part of the viewport in canvas-local pixels: the canvas rises with
+// --globe-lift while the opaque chart sheet covers its bottom edge.
+function visibleGlobeBounds(canvas: HTMLCanvasElement, sheet: Element | null): ScreenBounds {
+  const canvasRect = canvas.getBoundingClientRect();
+  const sheetTop = sheet ? sheet.getBoundingClientRect().top : window.innerHeight;
+  return {
+    left: -canvasRect.left,
+    top: -canvasRect.top,
+    right: window.innerWidth - canvasRect.left,
+    bottom: Math.min(window.innerHeight, sheetTop) - canvasRect.top,
+  };
 }
 
 interface CountryNameLabelProps {
@@ -51,10 +67,21 @@ export function CountryNameLabel({
   const hovered = hoveredEntry?.country.code === selectedCode ? null : hoveredEntry;
   const selectedRef = useRef<HTMLSpanElement>(null);
   const hoveredRef = useRef<HTMLSpanElement>(null);
+  const sheetRef = useRef<Element | null>(null);
 
-  // Which name shows depends on the camera, so each frame toggles the two labels
-  // directly rather than re-rendering.
-  useFrame(({ camera }) => {
+  // Which name shows depends on the camera and sheet position, so each frame toggles
+  // the two labels directly rather than re-rendering.
+  useFrame(({ camera, gl, size }) => {
+    if (!sheetRef.current?.isConnected) {
+      sheetRef.current = document.querySelector('[data-testid="chart-sheet"]');
+    }
+    camera.updateMatrixWorld();
+    const bounds = visibleGlobeBounds(gl.domElement, sheetRef.current);
+    const inBounds = (anchor: Vector3) =>
+      inScreenBounds(
+        projectLabelPoint(anchor, camera, size, lensUniforms.uLensMagnify.value),
+        bounds,
+      );
     // drei mounts a new tag's text in a later task, so the selected name stays until it lands.
     const { visible, pointedCode } = visibleCountryName(
       hoveredEntry,
@@ -62,6 +89,7 @@ export function CountryNameLabel({
       camera.position,
       selectedHoldsName,
       { hovered: hoveredRef.current !== null, selected: selectedRef.current !== null },
+      inBounds,
     );
     setVisible(selectedRef, visible !== null && visible === selected);
     setVisible(hoveredRef, visible !== null && visible === hovered);

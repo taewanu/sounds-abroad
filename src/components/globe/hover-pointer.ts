@@ -56,16 +56,18 @@ type PointerFields = PointerIdentity & Pick<PointerEvent, 'button' | 'buttons'>;
 
 export type HoverPointerEvent =
   | ({ type: 'down' | 'up' | 'move'; at: Point } & PointerFields)
-  // The last release flung instead, so it aimed at nothing and holds no name.
-  | { type: 'leave' | 'flung' };
+  // The last release did not commit a landing (it flung, or clicked the country already
+  // selected), so it aimed at nothing and holds no name.
+  | { type: 'leave' | 'noLanding' };
 
 export function nextHoverPointer(state: HoverPointer, event: HoverPointerEvent): HoverPointer {
   switch (event.type) {
     // A press starts a step or a spin, which turns the globe under a still cursor.
     case 'down':
       return modeForPress(event);
-    // A release steps, keeps a drag's promise, or flings; a fling arrives as 'flung' after it.
-    // A mouse or pen still points where it let go, so the next click there reads that land.
+    // A release steps, picks, keeps a drag's promise, or flings; if it committed no
+    // landing, 'noLanding' arrives after it to drop the hold. A mouse or pen still
+    // points where it let go, so the next click there reads that land.
     case 'up':
       if (!canHover(event)) return state;
       return {
@@ -74,7 +76,7 @@ export function nextHoverPointer(state: HoverPointer, event: HoverPointerEvent):
         aimedAt: state.pressedAt !== null && samePointer(state.owner, event) ? event.at : null,
         owner: identityOf(event),
       };
-    case 'flung':
+    case 'noLanding':
       return { ...state, aimedAt: null };
     case 'leave':
       return NO_HOVER_POINTER;

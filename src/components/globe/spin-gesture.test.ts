@@ -1,7 +1,10 @@
+import { Vector3 } from 'three';
 import { expect, test } from 'vitest';
 
 import { COUNTRIES } from '@/lib/countries';
 
+import { visibleCountryName } from './country-name-pick';
+import { NO_HOVER_POINTER, nextHoverPointer } from './hover-pointer';
 import { flickToSpin } from './spin-feel';
 import {
   emphasisOf,
@@ -501,6 +504,93 @@ test('repeated clicks on the named selected country never step', () => {
 
   expect(landings(commands)).toEqual([]);
   expect(state.settledCode).toBe(START);
+});
+
+test('a second stationary click steps even when the newly landed country stays under the cursor', () => {
+  const cam = new Vector3(0, 0, 3.5);
+  const entry = (code: string) => ({ country: country(code), anchor: new Vector3(0, 0, 1) });
+  const at = { x: 100, y: 100 };
+  const mouse = { pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1 };
+  const pointed = pointedEast();
+
+  // First click on another named country commits a landing and keeps the hold armed.
+  let hover = nextHoverPointer(NO_HOVER_POINTER, { type: 'move', at, ...mouse, buttons: 0 });
+  const firstNamed = visibleCountryName(entry(pointed), entry(START), cam, hover.aimedAt !== null, {
+    hovered: true,
+    selected: true,
+  }).pointedCode;
+  expect(firstNamed).toBe(pointed);
+
+  hover = nextHoverPointer(hover, { type: 'down', at, ...mouse });
+  const first = run(initGestureState(START), [
+    down(1, at.x, at.y, 0, { named: firstNamed }),
+    up(1, at.x, at.y, 16, 'left'),
+  ]);
+  hover = nextHoverPointer(hover, { type: 'up', at, ...mouse });
+  if (landings(first.commands).length === 0) {
+    hover = nextHoverPointer(hover, { type: 'noLanding' });
+  }
+  expect(first.state.settledCode).toBe(pointed);
+  expect(hover.aimedAt).toEqual(at);
+
+  // Landed country remains under the cursor: the landing hold suppresses the click target,
+  // so a second stationary click steps instead of stalling on the no-op branch.
+  const secondNamed = visibleCountryName(
+    entry(pointed),
+    entry(first.state.settledCode),
+    cam,
+    hover.aimedAt !== null,
+    { hovered: true, selected: true },
+  ).pointedCode;
+  expect(secondNamed).toBeNull();
+
+  const second = run(first.state, [
+    down(1, at.x, at.y, 200, { named: secondNamed }),
+    up(1, at.x, at.y, 216, 'left'),
+  ]);
+  expect(landings(second.commands)).toEqual([ringOf(pointed, -1)[0]]);
+});
+
+test('repeated stationary clicks on the already-selected country at rest never arm the hold or step', () => {
+  const cam = new Vector3(0, 0, 3.5);
+  const entry = (code: string) => ({ country: country(code), anchor: new Vector3(0, 0, 1) });
+  const at = { x: 100, y: 100 };
+  const mouse = { pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1 };
+
+  let hover = nextHoverPointer(NO_HOVER_POINTER, { type: 'move', at, ...mouse, buttons: 0 });
+  const firstNamed = visibleCountryName(entry(START), entry(START), cam, hover.aimedAt !== null, {
+    hovered: true,
+    selected: true,
+  }).pointedCode;
+  expect(firstNamed).toBe(START);
+
+  hover = nextHoverPointer(hover, { type: 'down', at, ...mouse });
+  const first = run(initGestureState(START), [
+    down(1, at.x, at.y, 0, { named: firstNamed }),
+    up(1, at.x, at.y, 16, 'left'),
+  ]);
+  hover = nextHoverPointer(hover, { type: 'up', at, ...mouse });
+  if (landings(first.commands).length === 0) {
+    hover = nextHoverPointer(hover, { type: 'noLanding' });
+  }
+  expect(landings(first.commands)).toEqual([]);
+  expect(hover.aimedAt).toBeNull();
+
+  const secondNamed = visibleCountryName(
+    entry(START),
+    entry(first.state.settledCode),
+    cam,
+    hover.aimedAt !== null,
+    { hovered: true, selected: true },
+  ).pointedCode;
+  expect(secondNamed).toBe(START);
+
+  const second = run(first.state, [
+    down(1, at.x, at.y, 24, { named: secondNamed }),
+    up(1, at.x, at.y, 32, 'left'),
+  ]);
+  expect(landings(second.commands)).toEqual([]);
+  expect(second.state.settledCode).toBe(START);
 });
 
 test('under reduced motion a click on the selected country cuts back onto it with no spring', () => {

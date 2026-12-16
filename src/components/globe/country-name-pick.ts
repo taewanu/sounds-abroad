@@ -1,9 +1,14 @@
-import type { Vector3 } from 'three';
+import { type Camera, Vector3 } from 'three';
 
 import { COUNTRIES, type CountryEntry } from '@/lib/countries';
 import { countryLabelPoint } from '@/lib/country-label-point';
 import type { CountryRings } from '@/lib/country-outlines';
 import { latLonToVec3 } from '@/lib/lat-lon-to-vec3';
+
+import { lensPoint } from './country-lens';
+
+const lensedAt = new Vector3();
+const lensAxis = new Vector3();
 
 const COUNTRY_BY_CODE = new Map(COUNTRIES.map((c) => [c.code, c]));
 
@@ -41,27 +46,63 @@ export function facesCamera(point: Vector3, cameraPosition: Vector3): boolean {
   return point.dot(cameraPosition) > 1;
 }
 
+export interface ScreenBounds {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+// Projects an anchor where the lens draws its land, in canvas-local pixels.
+export function projectLabelPoint(
+  anchor: Vector3,
+  camera: Camera,
+  size: { width: number; height: number },
+  magnify: number,
+): [number, number] {
+  lensAxis.copy(camera.position).normalize();
+  lensPoint(lensedAt, anchor, lensAxis, magnify).project(camera);
+  return [((lensedAt.x + 1) / 2) * size.width, ((1 - lensedAt.y) / 2) * size.height];
+}
+
+export function inScreenBounds([x, y]: readonly [number, number], bounds: ScreenBounds): boolean {
+  return (
+    bounds.right > bounds.left &&
+    bounds.bottom > bounds.top &&
+    x >= bounds.left &&
+    x <= bounds.right &&
+    y >= bounds.top &&
+    y <= bounds.bottom
+  );
+}
+
 // The globe names one country at a time: a hovered country takes the name over only while
-// no landing holds it and the hovered label point faces the camera, since a hidden
-// label point would blank the name.
+// no landing holds it and the hovered label point is visible (facing the camera and inside
+// the uncovered viewport), since a hidden label point would blank the name.
 export function namedCountry(
   hovered: NamedCountry | null,
   selected: NamedCountry | null,
   cameraPosition: Vector3,
   selectedHoldsName: boolean,
+  inBounds: (anchor: Vector3) => boolean = () => true,
 ): NamedCountry | null {
-  return hovered && !selectedHoldsName && facesCamera(hovered.anchor, cameraPosition)
+  return hovered &&
+    !selectedHoldsName &&
+    facesCamera(hovered.anchor, cameraPosition) &&
+    inBounds(hovered.anchor)
     ? hovered
     : selected;
 }
 
-// A click selects only when the visible name belongs to the hovered country.
+// A click selects only when the visible name belongs to the hovered country and no
+// landing is holding the name.
 export function visibleCountryName(
   hovered: NamedCountry | null,
   selected: NamedCountry | null,
   cameraPosition: Vector3,
   selectedHoldsName: boolean,
   mounted: { hovered: boolean; selected: boolean },
+  inBounds: (anchor: Vector3) => boolean = () => true,
 ) {
   const sameCountry = hovered?.country.code === selected?.country.code;
   const picked = namedCountry(
@@ -69,17 +110,21 @@ export function visibleCountryName(
     selected,
     cameraPosition,
     selectedHoldsName,
+    inBounds,
   );
   const shown = picked === hovered && !mounted.hovered ? selected : picked;
   const visible =
     shown &&
     (shown === selected ? mounted.selected : mounted.hovered) &&
-    facesCamera(shown.anchor, cameraPosition)
+    facesCamera(shown.anchor, cameraPosition) &&
+    inBounds(shown.anchor)
       ? shown
       : null;
   return {
     visible,
     pointedCode:
-      visible && visible.country.code === hovered?.country.code ? hovered.country.code : null,
+      !selectedHoldsName && visible && visible.country.code === hovered?.country.code
+        ? hovered.country.code
+        : null,
   };
 }

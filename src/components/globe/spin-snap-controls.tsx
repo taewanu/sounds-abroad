@@ -45,6 +45,8 @@ interface SpinSnapControlsProps {
   onEmphasisChange: (emphasis: Emphasis) => void;
   // The charted country the hover names under the cursor, or null; a click on it selects it.
   pointedRef: RefObject<HoverTarget | null>;
+  // Written on pointer release: true only when that release committed a landing.
+  releaseLandedRef: RefObject<boolean>;
 }
 
 // Drives the camera as a spun globe: drag to rotate, release to fling with
@@ -69,6 +71,7 @@ export function SpinSnapControls({
   onSettle,
   onEmphasisChange,
   pointedRef,
+  releaseLandedRef,
 }: SpinSnapControlsProps) {
   const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
@@ -139,11 +142,13 @@ export function SpinSnapControls({
   // Fold an event into the sim, then run its commands. Stable across renders
   // (gl and runCommand are), so the listener effect subscribes once.
   const dispatch = useCallback(
-    (event: GestureEvent) => {
+    (event: GestureEvent): boolean => {
       const el = gl.domElement;
       const { state, commands } = reduce(sim.current, event, cfg.current);
       sim.current = state;
+      let landed = false;
       for (const command of commands) {
+        if (command.kind === 'settle') landed = true;
         runCommand(command, el);
       }
       const next = emphasisOf(state);
@@ -151,6 +156,7 @@ export function SpinSnapControls({
         emphasis.current = next;
         onEmphasisChangeRef.current(next);
       }
+      return landed;
     },
     [gl, runCommand],
   );
@@ -190,7 +196,7 @@ export function SpinSnapControls({
 
     const onUp = (e: PointerEvent) => {
       const rect = el.getBoundingClientRect();
-      dispatch({
+      const landed = dispatch({
         type: 'pointerUp',
         id: e.pointerId,
         x: e.clientX,
@@ -198,6 +204,8 @@ export function SpinSnapControls({
         t: e.timeStamp,
         side: e.clientX - rect.left < rect.width / 2 ? 'left' : 'right',
       });
+      releaseLandedRef.current = landed;
+      if (landed) pointedRef.current = null;
     };
 
     const onCancel = (e: PointerEvent) => {
@@ -214,7 +222,7 @@ export function SpinSnapControls({
       el.removeEventListener('pointerup', onUp);
       el.removeEventListener('pointercancel', onCancel);
     };
-  }, [gl, dispatch, pointedRef]);
+  }, [gl, dispatch, pointedRef, releaseLandedRef]);
 
   useFrame((_, dt) => {
     dispatch({ type: 'frame', dt, rng: Math.random });

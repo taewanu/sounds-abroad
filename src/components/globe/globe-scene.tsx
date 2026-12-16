@@ -63,6 +63,9 @@ interface EmphasisedLayersProps {
   hoverable: boolean;
   // Written each frame with the country a click would select, for the spin controls to read.
   pointedRef: RefObject<HoverTarget | null>;
+  // True only when the latest pointer release committed a landing, so no-op clicks and
+  // flings never hold the landed name.
+  releaseLandedRef: RefObject<boolean>;
 }
 
 function CountryLayers(props: EmphasisedLayersProps) {
@@ -77,6 +80,7 @@ function LoadedCountryLayers({
   emphasisedIsoNum,
   hoverable,
   pointedRef,
+  releaseLandedRef,
 }: EmphasisedLayersProps & { outlines: CountryOutlines }) {
   const index = useMemo(() => indexCountryRings(outlines.byIsoRings), [outlines.byIsoRings]);
   const [hover, setHover] = useState<Hover>(NO_HOVER);
@@ -98,7 +102,7 @@ function LoadedCountryLayers({
         hoverOwner={hover.owner}
         pointedRef={pointedRef}
       />
-      <PointerHover index={index} flinging={!hoverable} onHoverChange={setHover} />
+      <PointerHover index={index} releaseLandedRef={releaseLandedRef} onHoverChange={setHover} />
     </>
   );
 }
@@ -114,6 +118,7 @@ function SceneContent() {
 
   const [emphasis, setEmphasis] = useState<Emphasis>(REST);
   const pointedRef = useRef<HoverTarget | null>(null);
+  const releaseLandedRef = useRef(false);
   const emphasisedCode =
     emphasis.kind === 'promise' ? emphasis.code : emphasis.kind === 'rest' ? selectedCode : null;
   const emphasisedIsoNum =
@@ -194,6 +199,7 @@ function SceneContent() {
           emphasisedIsoNum={emphasisedIsoNum}
           hoverable={emphasis.kind !== 'off'}
           pointedRef={pointedRef}
+          releaseLandedRef={releaseLandedRef}
         />
       </Suspense>
       <SpinSnapControls
@@ -210,6 +216,7 @@ function SceneContent() {
         onSettle={handleSettle}
         onEmphasisChange={setEmphasis}
         pointedRef={pointedRef}
+        releaseLandedRef={releaseLandedRef}
       />
       <LensDriver emphasis={emphasis.kind} reducedMotion={reducedMotion} />
     </>
@@ -228,12 +235,12 @@ const NO_HOVER: Hover = { hoveredCode: null, selectedHoldsName: false, owner: nu
 // per pointer event, so it also follows the land as the globe turns under a still cursor.
 function PointerHover({
   index,
-  flinging,
+  releaseLandedRef,
   onHoverChange,
 }: {
   index: readonly IndexedCountry[];
-  // True while a flick spins, which means the last release aimed at nothing.
-  flinging: boolean;
+  // True only when the latest pointer release committed a landing.
+  releaseLandedRef: RefObject<boolean>;
   onHoverChange: (hover: Hover) => void;
 }) {
   const gl = useThree((s) => s.gl);
@@ -274,8 +281,8 @@ function PointerHover({
   }, [gl]);
 
   useFrame(({ camera, size }) => {
-    if (flinging && pointer.current.aimedAt !== null) {
-      pointer.current = nextHoverPointer(pointer.current, { type: 'flung' });
+    if (!releaseLandedRef.current && pointer.current.aimedAt !== null) {
+      pointer.current = nextHoverPointer(pointer.current, { type: 'noLanding' });
     }
     const { cursor, aimedAt, owner } = pointer.current;
     const hoveredCode = cursor

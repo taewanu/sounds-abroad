@@ -99,16 +99,17 @@ test('nextHoverPointer holds the name from where a drag release kept its promise
   expect(state.aimedAt).toEqual(release);
 });
 
-test('nextHoverPointer holds nothing once the release turns out to fling', () => {
+test('nextHoverPointer holds nothing when the release commits no landing', () => {
   const release = { x: CLICK.x + 120, y: CLICK.y };
 
   const state = replay([
     pointer('down', CLICK),
     pointer('up', release),
-    { type: 'flung' },
+    { type: 'noLanding' },
     pointer('move', release),
   ]);
 
+  expect(state.cursor).toEqual(release);
   expect(state.aimedAt).toBeNull();
 });
 
