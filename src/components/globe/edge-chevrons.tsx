@@ -1,6 +1,7 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
+import { useStore } from 'zustand';
 
 import { SNAP_Y_PCT, type SnapState } from '@/components/chart-sheet/sheet';
 import { ChevronsRightIcon } from '@/components/icons/chevrons-right';
@@ -11,6 +12,7 @@ import {
 } from '@/components/tour/tour-record-store';
 import { useTourGateOpen } from '@/components/tour/use-tour-gate-open';
 import { useCoarsePointer } from '@/components/use-coarse-pointer';
+import { tourBridge } from '@/lib/tour-bridge';
 
 import { readRecord, subscribeRecord } from './edge-hint-record';
 
@@ -33,8 +35,14 @@ export function EdgeChevrons({ sheetSnap }: { sheetSnap: SnapState }) {
   const dragged = useSyncExternalStore(subscribeTourRecord, readDragged, serverDragged);
   const tourDone = useTourGateOpen();
   const coarsePointer = useCoarsePointer();
+  const globeUnavailable = useStore(tourBridge, (s) => s.globeStatus === 'unavailable');
 
-  if (!stepCueOwed({ tourDone, dragged, stepUsed }) || sheetSnap === 'full' || !coarsePointer)
+  if (
+    globeUnavailable ||
+    !stepCueOwed({ tourDone, dragged, stepUsed }) ||
+    sheetSnap === 'full' ||
+    !coarsePointer
+  )
     return null;
 
   return (

@@ -6,23 +6,23 @@ describe('createTourBridge', () => {
   test('initial state: globe not ready', () => {
     const bridge = createTourBridge();
 
-    expect(bridge.getState().globeReady).toBe(false);
+    expect(bridge.getState().globeStatus).toBe('loading');
   });
 
-  test('setGlobeReady toggles the globe-ready gate', () => {
+  test('setGlobeStatus opens the globe-ready gate', () => {
     const bridge = createTourBridge();
 
-    bridge.getState().setGlobeReady(true);
+    bridge.getState().setGlobeStatus('ready');
 
-    expect(bridge.getState().globeReady).toBe(true);
+    expect(bridge.getState().globeStatus).toBe('ready');
   });
 
   test('each bridge instance holds independent state', () => {
     const a = createTourBridge();
     const b = createTourBridge();
 
-    a.getState().setGlobeReady(true);
+    a.getState().setGlobeStatus('ready');
 
-    expect(b.getState().globeReady).toBe(false);
+    expect(b.getState().globeStatus).toBe('loading');
   });
 });

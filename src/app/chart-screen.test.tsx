@@ -27,6 +27,7 @@ import { COUNTRIES } from '@/lib/countries';
 import { MAX_ROLL_ATTEMPTS } from '@/lib/end-of-chart-roll';
 import { globeChartStore } from '@/lib/globe-chart-store';
 import { selectGem } from '@/lib/select-gem';
+import { tourBridge } from '@/lib/tour-bridge';
 
 const mockSearchParams = vi.hoisted(() => ({
   value: new URLSearchParams(),
@@ -121,9 +122,14 @@ import { ChartScreen } from './chart-screen';
 test('a WebGL initialization failure leaves the linked chart, picker and playback usable', () => {
   const error = new Error('Error creating WebGL context.');
   renderer.error = error;
+  const originalTour = tourBridge.getState();
+  const originalRecord = readTourRecord();
+  writeTourRecord({ learned: [], shows: 0, dismissed: false });
   onTestFinished(() => {
     renderer.error = null;
     captureGlobeError.mockClear();
+    tourBridge.setState(originalTour);
+    writeTourRecord(originalRecord);
   });
   mockPathname.value = countryPath(CODE_BR);
   render(
@@ -138,6 +144,9 @@ test('a WebGL initialization failure leaves the linked chart, picker and playbac
   expect(captureGlobeError).toHaveBeenCalledExactlyOnceWith(error);
   expect(screen.queryByLabelText('Globe')).toBeNull();
   expect(screen.queryByRole('button', { name: /surprise me/i })).toBeNull();
+  expect(screen.queryByTestId('tour-overlay')).toBeNull();
+  expect(tourBridge.getState().tourDone).toBe(true);
+  expect(readTourRecord().shows).toBe(0);
   expect(screen.getByRole('heading', { name: 'Brazil' })).toBeTruthy();
 
   const preview = screen.getAllByRole('button', { name: /^play preview of .+ by /i })[0];
