@@ -305,7 +305,7 @@ export function GlobeScene() {
         // hold keeps the demo from moving until the fade plays, so readiness
         // need not gate on the opacity transitionend (which an enter transition
         // can skip if the start frame never paints).
-        tourBridge.getState().setGlobeReady(true);
+        tourBridge.getState().setGlobeStatus('ready');
       }}
       // touchAction stops scroll/zoom hijacking the drag; the user-select and
       // touch-callout resets stop a long press from raising iOS Safari's text

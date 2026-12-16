@@ -39,7 +39,7 @@ function renderHost(overrides: Partial<TourHostProps> = {}) {
 
 function makeGlobeReady() {
   act(() => {
-    tourBridge.getState().setGlobeReady(true);
+    tourBridge.getState().setGlobeStatus('ready');
   });
 }
 
@@ -70,7 +70,7 @@ afterEach(() => {
   localStorage.clear();
   globeChartStore.setState({ lastSettle: { via: 'external', changed: false } });
   act(() => {
-    tourBridge.setState({ globeReady: false, tourDone: false, countryListOpen: false });
+    tourBridge.setState({ globeStatus: 'loading', tourDone: false, countryListOpen: false });
   });
 });
 

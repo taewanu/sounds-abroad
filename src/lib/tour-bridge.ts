@@ -1,10 +1,8 @@
 import { createStore } from 'zustand/vanilla';
 
 export interface TourBridgeState {
-  // The globe canvas is live. Gates the first-run tour so it appears only once
-  // the globe is on screen.
-  globeReady: boolean;
-  setGlobeReady: (ready: boolean) => void;
+  globeStatus: 'loading' | 'ready' | 'unavailable';
+  setGlobeStatus: (status: TourBridgeState['globeStatus']) => void;
   // This visit's tour run is over, or none was owed. The contextual cues wait on
   // this, so they never compete with the tour on screen. False until the tour
   // host decides, which keeps every cue shut before the tour can appear.
@@ -18,8 +16,8 @@ export interface TourBridgeState {
 
 export function createTourBridge() {
   return createStore<TourBridgeState>()((set) => ({
-    globeReady: false,
-    setGlobeReady: (ready) => set({ globeReady: ready }),
+    globeStatus: 'loading',
+    setGlobeStatus: (globeStatus) => set({ globeStatus }),
     tourDone: false,
     setTourDone: (done) => set({ tourDone: done }),
     countryListOpen: false,
