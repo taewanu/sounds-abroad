@@ -8,10 +8,11 @@ import * as Popover from '@/components/ui/popover';
 import { SONGS_CHART } from '@/lib/chart-ref';
 import { chartPath } from '@/lib/chart-url';
 import { countryByCode } from '@/lib/country-code';
+import { flagEmoji } from '@/lib/flag-emoji';
 import { globeChartStore, useGlobeChart } from '@/lib/globe-chart-store';
 import { tourBridge } from '@/lib/tour-bridge';
 
-import { CountryDrawerResults, flagEmoji } from './country-drawer-results';
+import { CountryDrawerResults } from './country-drawer-results';
 import { type Browse, findDrawerCountries } from './country-drawer-search';
 
 export function CountrySelector() {

@@ -54,6 +54,8 @@ body size is measured after parsing and compacting the local JSON, not from an H
 response. Both cache entry sizes are estimates; the projection scales the snapshot's
 average and does not predict the size or availability of new charts.
 
+Regenerate the drawer's Natural Earth map with `pnpm exec tsx scripts/generate-country-picker-map.ts`.
+
 The pre-commit hook (Vite+ `vp staged`) formats and lints the staged files, then typechecks the whole project. Lint and format rules live in `vite.config.ts`.
 
 ### Where to look

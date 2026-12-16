@@ -1,11 +1,11 @@
 import type { Region } from '@/lib/countries';
 
 const POINTS: ReadonlyArray<{ region: Region; left: string; top: string }> = [
-  { region: 'Americas', left: '23%', top: '48%' },
-  { region: 'Europe', left: '51%', top: '24%' },
-  { region: 'Africa', left: '53%', top: '61%' },
-  { region: 'Asia', left: '76%', top: '34%' },
-  { region: 'Oceania', left: '85%', top: '78%' },
+  { region: 'Americas', left: '23%', top: '46%' },
+  { region: 'Europe', left: '51%', top: '20%' },
+  { region: 'Africa', left: '53%', top: '56%' },
+  { region: 'Asia', left: '75%', top: '30%' },
+  { region: 'Oceania', left: '84%', top: '77%' },
 ];
 
 interface CountryDrawerMapProps {
@@ -18,11 +18,11 @@ export function CountryDrawerMap({ region, onChoose }: CountryDrawerMapProps) {
     <div
       role="group"
       aria-label="Regions on the world map"
-      className="relative aspect-[720/292] min-h-[132px] rounded-xl bg-dusk ring-1 ring-fg-1/10"
+      className="relative aspect-[720/324] min-h-[148px] rounded-xl bg-dusk ring-1 ring-fg-1/10"
     >
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 bg-fg-3 opacity-50 [mask:url(/data/country-picker-world.svg)_center/contain_no-repeat]"
+        className="pointer-events-none absolute inset-0 bg-[url(/data/country-picker-world.svg)] bg-contain bg-center bg-no-repeat"
       />
       {POINTS.map((point) => (
         <button
