@@ -118,6 +118,16 @@ describe('CountrySelector', () => {
     );
   });
 
+  test('distinguishes an unavailable region from an empty search', () => {
+    globeChartStore.setState({ drawableCodes: ['jp'] });
+    render(<CountrySelector />);
+    openDrawer();
+    fireEvent.click(screen.getByRole('button', { name: 'Europe' }));
+    expect(screen.getByText('No charts in this region yet')).toBeDefined();
+    fireEvent.change(searchBox(), { target: { value: 'France' } });
+    expect(screen.getByText('No matching countries')).toBeDefined();
+  });
+
   test('no matches can be cleared back to the map while keeping search focus', () => {
     render(<CountrySelector />);
     openDrawer();

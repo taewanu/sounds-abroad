@@ -7,34 +7,12 @@ import { PillButton } from '@/components/ui/pill-button';
 import * as Popover from '@/components/ui/popover';
 import { SONGS_CHART } from '@/lib/chart-ref';
 import { chartPath } from '@/lib/chart-url';
-import { COUNTRIES, type Region } from '@/lib/countries';
 import { countryByCode } from '@/lib/country-code';
 import { globeChartStore, useGlobeChart } from '@/lib/globe-chart-store';
 import { tourBridge } from '@/lib/tour-bridge';
 
-const REGION_ORDER: readonly Region[] = ['Americas', 'Europe', 'Africa', 'Asia', 'Oceania'];
-
-function searchableName(name: string): string {
-  return name
-    .normalize('NFD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLowerCase()
-    .replace(/['’]/g, '');
-}
-
-const COUNTRIES_BY_REGION = REGION_ORDER.map((region) => ({
-  region,
-  countries: COUNTRIES.filter((country) => country.region === region)
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((country) => ({ ...country, searchName: searchableName(country.name) })),
-}));
-
-function flagEmoji(code: string): string {
-  const offset = 0x1f1e6 - 'a'.charCodeAt(0);
-  return String.fromCodePoint(code.charCodeAt(0) + offset, code.charCodeAt(1) + offset);
-}
-
-type Browse = Region | 'all' | null;
+import { CountryDrawerResults, flagEmoji } from './country-drawer-results';
+import { type Browse, findDrawerCountries } from './country-drawer-search';
 
 export function CountrySelector() {
   const currentCode = useGlobeChart((state) => state.selectedCountry);
@@ -57,25 +35,8 @@ export function CountrySelector() {
     return () => setCountryListOpen(false);
   }, [listOpen]);
 
-  // An empty set is also the store's loading state. Keep navigation available
-  // until the chart publishes its markets, and never remove the current one.
-  const available = new Set(drawableCodes);
-  const search = searchableName(query).trim();
-  const words = search.split(/\s+/);
-  const groups = COUNTRIES_BY_REGION.filter(
-    ({ region }) => Boolean(search) || browse === 'all' || browse === region,
-  )
-    .map(({ region, countries }) => ({
-      region,
-      countries: countries.filter(
-        (country) =>
-          (available.size === 0 || country.code === currentCode || available.has(country.code)) &&
-          (country.code === search || words.every((word) => country.searchName.includes(word))),
-      ),
-    }))
-    .filter(({ countries }) => countries.length > 0);
-  const results = groups.flatMap(({ countries }) => countries);
-  const showResults = Boolean(search) || browse !== null;
+  const data = findDrawerCountries(browse, query, drawableCodes, currentCode);
+  const { search, results } = data;
 
   const reset = () => {
     setBrowse(null);
@@ -250,61 +211,12 @@ export function CountrySelector() {
                 </button>
               </div>
 
-              <div id={resultsId} className="mt-3 pb-1">
-                <p
-                  aria-live="polite"
-                  className={
-                    showResults && results.length > 0 ? 'sr-only' : 'px-1 py-1 text-small text-fg-2'
-                  }
-                >
-                  {!showResults
-                    ? 'Choose a region on the map, or look up a country.'
-                    : results.length === 0
-                      ? search
-                        ? 'No matching countries'
-                        : 'No charts in this region yet'
-                      : results.length === 1
-                        ? '1 country'
-                        : `${results.length} countries`}
-                </p>
-                {groups.map(({ region, countries }) => (
-                  <div
-                    key={region}
-                    role="group"
-                    aria-label={region}
-                    className="mt-3 first-of-type:mt-0"
-                  >
-                    <p
-                      aria-hidden="true"
-                      className="px-1 pb-1.5 text-micro font-medium tracking-wider text-aurora uppercase"
-                    >
-                      {region}
-                    </p>
-                    <ul className="divide-y divide-fg-1/10 rounded-xl bg-dusk">
-                      {countries.map((country) => (
-                        <li key={country.code}>
-                          <button
-                            type="button"
-                            onClick={() => handleSelect(country.code, country.name)}
-                            aria-current={country.code === currentCode ? 'true' : undefined}
-                            className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-small text-fg-2 focus-ring hover:bg-atmos hover:text-fg-1 aria-[current=true]:bg-aurora/10 aria-[current=true]:text-fg-1"
-                          >
-                            <span aria-hidden="true" className="text-base leading-none">
-                              {flagEmoji(country.code)}
-                            </span>
-                            <span className="flex-1">{country.name}</span>
-                            {country.code === currentCode && (
-                              <span aria-hidden="true" className="text-aurora">
-                                ✓
-                              </span>
-                            )}
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
-              </div>
+              <CountryDrawerResults
+                id={resultsId}
+                currentCode={currentCode}
+                data={data}
+                onSelect={handleSelect}
+              />
             </div>
           </Popover.Popup>
         </Popover.Positioner>

@@ -1153,6 +1153,13 @@
 }
 
 @media (width < 48rem) {
+  .country-drawer {
+    max-height: max(
+      0px,
+      calc(100dvh - var(--country-drawer-bottom) - max(1rem, env(safe-area-inset-top, 0px)))
+    );
+  }
+
   body:has([data-country-drawer-open]) [data-chart-sheet] {
     visibility: hidden;
   }
