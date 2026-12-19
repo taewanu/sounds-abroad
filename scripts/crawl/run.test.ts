@@ -687,6 +687,7 @@ test('crawlAll bakes no why-charting card once it has reached its expiry, and ke
 
   const result = await crawlAll(deps);
 
+  expect(result.bakedCommentaryRows).toBe(1);
   expect(result.chartFile.countries.kr.tracks[0].commentary).toEqual(fresh);
   expect(result.chartFile.countries.ng.tracks[0]).not.toHaveProperty('commentary');
   expect(store).toEqual(before);
@@ -703,6 +704,7 @@ test('crawlAll bakes no what-it-is card, however fresh', async () => {
 
   const result = await crawlAll(deps);
 
+  expect(result.bakedCommentaryRows).toBe(0);
   expect(result.chartFile.countries.kr.tracks[0]).not.toHaveProperty('commentary');
 });
 
@@ -711,6 +713,7 @@ test('crawlAll leaves commentary unset when no commentary source is wired', asyn
 
   const result = await crawlAll(deps);
 
+  expect(result.bakedCommentaryRows).toBeNull();
   expect(result.chartFile.countries.kr.tracks[0].commentary).toBeUndefined();
 });
 
@@ -722,6 +725,7 @@ test('crawlAll skips the bake and still publishes when commentary yields null', 
 
   const result = await crawlAll(deps);
 
+  expect(result.bakedCommentaryRows).toBeNull();
   expect(result.chartFile.countries.kr.tracks[0].commentary).toBeUndefined();
   expect(deps.uploadCharts).toHaveBeenCalledTimes(1);
 });
@@ -985,7 +989,7 @@ test('writes no gem copy when the eager rows hold the gem', async () => {
   expect(result.chartFile.countries[KR.code].localGem).toBeUndefined();
 });
 
-test('bakes the blurb onto a gem from past the eager rows', async () => {
+test('counts each row with commentary, including shared tracks and Local Gems past the eager rows', async () => {
   const entry = commentaryEntry('Gem blurb.');
   const gemRank = EAGER_TRACK_COUNT + 1;
   const deps = makeCrawlAllDeps({
@@ -993,12 +997,14 @@ test('bakes the blurb onto a gem from past the eager rows', async () => {
     fetchRss: vi.fn(async (cc: string) => rssSharingTheEagerRows(cc)),
     fetchCommentary: vi.fn(async () => ({
       [commentaryKey('en', 'kr artist', `kr song ${gemRank}`)]: entry,
+      [commentaryKey('en', 'shared artist', 'shared song 1')]: commentaryEntry('Shared blurb.'),
     })),
   });
 
   const result = await crawlAll(deps);
 
   expect(result.chartFile.countries[KR.code].localGem?.commentary).toEqual(entry);
+  expect(result.bakedCommentaryRows).toBe(3);
 });
 
 /** A carried-forward prior whose one eager row KR's fake chart also carries. */

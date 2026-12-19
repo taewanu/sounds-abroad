@@ -143,6 +143,8 @@ export class CacheHeadroomError extends PostPublishError {
 export interface CrawlAllResult {
   url: string;
   chartFile: ChartFile;
+  // Null when the crawl could not read the store, zero when no rows matched.
+  bakedCommentaryRows: number | null;
   // Every id this run asked about against how many resolved.
   lookups: LookupTally;
   // Countries republished from the previous payload this run. Carried entries
@@ -304,17 +306,23 @@ export function bakeCommentary(
   store: CommentaryStore,
   lang: string,
   now: Date,
-): void {
+): number {
+  let bakedRows = 0;
   for (const country of Object.values(countries)) {
     const tracks = country.localGem ? [...country.tracks, country.localGem] : country.tracks;
     for (const track of tracks) {
       // Absent rather than null: readers treat the two alike, and a null on
       // every uncommented row costs the chart file's data-cache headroom.
       const commentary = commentaryForTrack(store, lang, track.artist, track.name);
-      if (commentary && isBakeable(commentary, now)) track.commentary = commentary;
-      else delete track.commentary;
+      if (commentary && isBakeable(commentary, now)) {
+        track.commentary = commentary;
+        bakedRows++;
+      } else {
+        delete track.commentary;
+      }
     }
   }
+  return bakedRows;
 }
 
 /**
@@ -553,9 +561,9 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
   await publishSongsTails(countriesMap, carriedCodes, deps.uploadSongsTail, now);
 
   const commentary = deps.fetchCommentary ? await deps.fetchCommentary() : null;
-  if (commentary) {
-    bakeCommentary(countriesMap, commentary, deps.lang ?? DEFAULT_LANG, now());
-  }
+  const bakedCommentaryRows = commentary
+    ? bakeCommentary(countriesMap, commentary, deps.lang ?? DEFAULT_LANG, now())
+    : null;
 
   const chartFile: ChartFile = {
     lastUpdated: now().toISOString(),
@@ -571,6 +579,11 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
   const { url, entrySize } = await uploadCharts(chartFile);
   console.log(`[crawl] uploaded → ${url}`);
   console.log(`[crawl] lookups: ${lookups.resolved}/${lookups.requested} ids resolved`);
+  console.log(
+    bakedCommentaryRows === null
+      ? '[crawl] commentary: bake skipped'
+      : `[crawl] commentary: ${bakedCommentaryRows} rows baked`,
+  );
   await triggerRevalidate();
 
   // Strictly after publishing. Both faults have to fail the run loudly, but
@@ -593,6 +606,7 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
   return {
     url,
     chartFile,
+    bakedCommentaryRows,
     lookups,
     carriedCodes,
     carriedPlaylistCodes,

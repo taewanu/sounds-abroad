@@ -125,6 +125,7 @@ async function crawlAndPublish(): Promise<void> {
       run_id: process.env.GITHUB_RUN_ID,
       country_count: summary.total,
       valid_count: summary.validCount,
+      baked_commentary_rows: result.bakedCommentaryRows,
       carried_codes: result.carriedCodes,
       carried_playlist_codes: result.carriedPlaylistCodes,
       invalid_playlist_codes: result.invalidPlaylistCodes,
