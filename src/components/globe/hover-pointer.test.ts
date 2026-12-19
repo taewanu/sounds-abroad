@@ -44,9 +44,16 @@ test('a pen cannot inherit a mouse target or landing hold', () => {
   expect(moveHover(landed, pen, CLICK)).toEqual({ owner: pen, cursor: CLICK, aimedAt: null });
 });
 
-test('a mouse press before the first move picks at the press coordinates', () => {
-  const press = { ...mouse, clientX: 123, clientY: 456 };
-  const pick = (x: number, y: number) =>
-    x === press.clientX && y === press.clientY ? 'selected' : null;
-  expect(targetForPointer(null, press, pick)).toBe('selected');
-});
+test.each([
+  ['mouse', 'selected'],
+  ['pen', 'selected'],
+  ['touch', null],
+])(
+  'a first %s press picks by position only for hover-capable pointers',
+  (pointerType, expected) => {
+    const press = { pointerId: 1, pointerType, clientX: 123, clientY: 456 };
+    const pick = (x: number, y: number) =>
+      x === press.clientX && y === press.clientY ? 'selected' : null;
+    expect(targetForPointer(null, press, pick)).toBe(expected);
+  },
+);

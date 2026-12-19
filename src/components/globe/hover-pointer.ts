@@ -27,8 +27,7 @@ export function targetForPointer(
   pointer: PointerIdentity & Pick<PointerEvent, 'clientX' | 'clientY'>,
   pick: PickNamedCountry | null,
 ): string | null {
-  // A mouse can press before its first move on a freshly loaded canvas.
-  const owns = owner ? samePointer(owner, pointer) : pointer.pointerType === 'mouse';
+  const owns = owner ? samePointer(owner, pointer) : canHover(pointer);
   return owns && pick ? pick(pointer.clientX, pointer.clientY) : null;
 }
 
