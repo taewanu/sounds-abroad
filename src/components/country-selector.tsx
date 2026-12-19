@@ -180,7 +180,7 @@ export function CountrySelector() {
               </Popover.Close>
             </div>
 
-            <ScrollArea className="scroll-pt-20">
+            <ScrollArea label="Map and country list" className="scroll-pt-20">
               <div className="px-4 pt-3 pb-[max(env(safe-area-inset-bottom),16px)]">
                 <CountryDrawerMap
                   region={regionFilter}

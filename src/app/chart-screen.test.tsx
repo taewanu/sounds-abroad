@@ -374,6 +374,18 @@ describe('ChartScreen', () => {
     replaceState.mockRestore();
   });
 
+  test('Space on the scrollable country list stays available for scrolling without starting playback', () => {
+    audioEngine.reset();
+    const { container } = renderChartScreen(REDRAW_CHARTS, DRAW_2);
+    render(<CountrySelector />);
+    fireEvent.click(screen.getByRole('button', { name: /choose a country/i }));
+    const viewport = screen.getByRole('group', { name: 'Map and country list' });
+    act(() => viewport.focus());
+
+    expect(fireEvent.keyDown(viewport, { code: 'Space', key: ' ' })).toBe(true);
+    expect(playingRank(container)).toBeNull();
+  });
+
   test('Space with nothing loaded plays the first playable row of the chart on screen', () => {
     audioEngine.reset();
     const { container } = renderChartScreen(REDRAW_CHARTS, DRAW_2);
