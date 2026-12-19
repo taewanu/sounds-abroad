@@ -15,8 +15,7 @@ import {
 } from './country-name-pick';
 import { holdsName, type HoverPointer, type PickNamedCountry } from './hover-pointer';
 
-// The uncovered part of the viewport in canvas-local pixels: the canvas rises with
-// --globe-lift while the opaque chart sheet covers its bottom edge.
+// The lifted canvas extends behind the opaque chart sheet.
 function visibleGlobeBounds(canvas: HTMLCanvasElement, sheet: Element | null): ScreenBounds {
   const canvasRect = canvas.getBoundingClientRect();
   const sheetTop = sheet ? sheet.getBoundingClientRect().top : window.innerHeight;
@@ -31,6 +30,7 @@ function visibleGlobeBounds(canvas: HTMLCanvasElement, sheet: Element | null): S
 interface CountryNameLabelProps {
   selectedCode: string | null;
   hoverable: boolean;
+  allowCentreLabel: boolean;
   byIsoRings: Map<number, CountryRings>;
   index: readonly IndexedCountry[];
   pickRef: RefObject<PickNamedCountry | null>;
@@ -41,6 +41,7 @@ interface CountryNameLabelProps {
 export function CountryNameLabel({
   selectedCode,
   hoverable,
+  allowCentreLabel,
   byIsoRings,
   index,
   pickRef,
@@ -78,17 +79,14 @@ export function CountryNameLabel({
     const hovered = !holdsName(hover) && code ? namedEntry(code, byIsoRings) : null;
     const entry = hovered ?? selected;
     if (entry && label.textContent !== entry.country.name) label.textContent = entry.country.name;
+    const fallback =
+      hovered && cursor
+        ? { x: cursor.x + bounds.left, y: cursor.y + bounds.top }
+        : allowCentreLabel
+          ? 'centre'
+          : null;
     const point =
-      entry &&
-      labelPosition(
-        entry.anchor,
-        camera,
-        size,
-        magnify,
-        bounds,
-        hovered && cursor ? { x: cursor.x + bounds.left, y: cursor.y + bounds.top } : null,
-        label,
-      );
+      entry && labelPosition(entry.anchor, camera, size, magnify, bounds, fallback, label);
     label.style.visibility = point ? 'visible' : 'hidden';
     return point ?? [0, 0];
   }

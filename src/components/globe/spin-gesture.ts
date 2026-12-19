@@ -1,4 +1,5 @@
-import { COUNTRIES } from '@/lib/countries';
+import { COUNTRIES, type CountryEntry } from '@/lib/countries';
+import { countryAt, type IndexedCountry } from '@/lib/country-at-point';
 
 import {
   type HoverPointer,
@@ -11,35 +12,16 @@ import { flickToSpin } from './spin-feel';
 import { pickSnapCountry, pickStep, rankNearest } from './spin-select';
 import { isTap } from './tap-detect';
 
-// The gesture state machine for the spun globe, as a pure reducer. Every drag,
-// fling, settle, step, and interruption transition lives here so the
-// interruption matrix (tap-during-settle, pointer arbitration) is table-testable
-// instead of reasoned by hand in event-handler closures. The React shell
-// (`spin-snap-controls.tsx`) owns only the impure edges: it translates DOM
-// pointer events into the events below, runs the returned commands, and draws
-// the camera from the returned state.
-//
-// Purity contract: `reduce` never touches the DOM, the camera, the chart store,
-// or `Math.random`. Anything impure enters as event payload the shell resolves
-// first (the country a press names, the tap's `side`, the snap draw's `rng`) or leaves as a command the
-// shell runs (`settle`, `capturePointer`, `releasePointer`).
-
 const DEG = Math.PI / 180;
-const DRAG_RAD_PER_PX = 0.005; // base drag gain, scaled by the sensitivity slider
+const DRAG_RAD_PER_PX = 0.005;
 const EL_LIMIT = 75 * DEG; // stop short of the poles so the view never flips
 const SETTLE_VEL = 2; // rad/s under which a fling hands off to the snap spring
-const SNAP_OMEGA = 17; // snap spring frequency: higher settles faster
-// rad/s ceiling on a settle. A far external pick (shuffle / a11y list) would
-// otherwise ride the spring's amplitude-scaled peak velocity and strobe across
-// the globe; the cap turns that into a steady glide. Small post-fling snaps
-// stay under it, so their feel is untouched.
+const SNAP_OMEGA = 17;
+// Limit peak speed so long jumps do not flash past the destination.
 const MAX_SETTLE_VEL = 7;
-// Provisional until tuned on a device: the release spin speed (rad/s) above which
-// the centred country can no longer be read, so the landing is drawn rather than
-// promised.
+// Above this speed the centre moves too quickly to read the country name.
 export const RELEASE_SPEED = 7;
-// Provisional until tuned on a device: a release this long (ms) after the last
-// move reads as a finger that stopped, since moves arrive every frame while it travels.
+// A pause before release makes the last velocity sample stale.
 export const RELEASE_STILL_MS = 50;
 const SETTLE_EPS = 0.002; // rad from the settle target under which a settle ends
 
@@ -47,44 +29,33 @@ const COUNTRY_BY_CODE = new Map(COUNTRIES.map((c) => [c.code, c]));
 
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-// Shortest signed angle to rotate `from` onto `to`, so settling never unwinds
-// the long way around the globe.
 const shortestAngle = (delta: number) => Math.atan2(Math.sin(delta), Math.cos(delta));
 
 export type GestureMode = 'idle' | 'drag' | 'fling' | 'settle';
 
-// The whole gesture machine as plain data: camera orientation and velocity, the
-// live mode, the settle targets and last-landed country, the one pointer that
-// owns the active gesture, and the press/last-sample bookkeeping that anchors
-// tap-vs-spin and release velocity.
+interface DragTarget {
+  code: string;
+  keepView: boolean;
+}
+
 export interface GestureState {
   az: number;
   el: number;
   vAz: number;
   vEl: number;
   mode: GestureMode;
-  // Where the globe rests or is headed.
   settleAz: number;
   settleEl: number;
   settledCode: string;
   previewCode: string | null;
-  // The country a drag promises: the one nearest the centre while the press is
-  // outside the tap distance, and null otherwise, including outside a drag.
-  centredCode: string | null;
-  // Whether the press in progress stopped a fling, which leaves the globe on no landing
-  // until the press promises one.
+  dragTarget: DragTarget | null;
+  dragRest: { az: number; el: number } | null;
   caughtFling: boolean;
-  // The country the hover named when a primary mouse or pen press went down, which a
-  // click there selects; null for a touch, or where a click steps instead.
   pointedCode: string | null;
   hover: HoverPointer;
-  // The step cursor, a rest direction on the row that taps walk: a step moves
-  // it along the row, and any other landing restarts the row on that landing.
+  // Keep the step latitude fixed so repeated taps stay on the same row.
   stepAz: number;
   stepEl: number;
-  // The pointer owning the active gesture, or null when none does.
-  // touchAction:"none" routes every touch to one element, so a second finger's
-  // move/up must not steer or end the first finger's drag.
   activePointerId: number | null;
   downX: number;
   downY: number;
@@ -95,10 +66,8 @@ export interface GestureState {
   vy: number;
 }
 
-// Config the shell feeds in with each event: the live slider/prop snapshot the
-// old handler read from `cfg.current`. Passed per-call so the reducer stays a
-// pure function of (state, event, cfg) with no captured mutable refs.
 export interface GestureConfig {
+  countryIndex: readonly IndexedCountry[];
   sensitivity: number;
   friction: number;
   horizontalLock: boolean;
@@ -110,6 +79,7 @@ export interface GestureConfig {
 }
 
 export type GestureEvent =
+  | { type: 'outlinesReady' }
   | {
       type: 'pointerDown';
       id: number;
@@ -118,7 +88,6 @@ export type GestureEvent =
       t: number;
       pointerType: string;
       button: number;
-      // The charted country the hover names under the pointer, or null.
       named: string | null;
     }
   | { type: 'hover'; id: number; pointerType: string; x: number; y: number }
@@ -130,24 +99,16 @@ export type GestureEvent =
       x: number;
       y: number;
       t: number;
-      // Which half of the globe the release fell in; a tap steps toward it.
       side: 'left' | 'right';
     }
   | { type: 'pointerCancel'; id: number }
-  // The URL country changed: the a11y list or a shared link drives the globe.
   | { type: 'externalSelect'; code: string | null }
   | { type: 'cameraPreview'; code: string | null }
   | { type: 'frame'; dt: number; rng: () => number };
 
-// Whether the listener chose this settle as a destination. A gesture (a
-// completed fling or step) did, so it earns a history entry; everything else is
-// "external" and relabels in place: a followed URL or shared link, a
-// programmatic roll, or an interrupted touch snapping back to the nearest
-// country, none of which is a landing the listener aimed for.
+// Only deliberate landings should add a browser history entry.
 export type SettleOrigin = 'gesture' | 'external';
 
-// Impure work the shell runs after each reduce. The reducer names the effect;
-// the shell owns how it reaches the DOM, timers, and chart store.
 export type GestureCommand =
   | {
       kind: 'settle';
@@ -178,7 +139,8 @@ export function initGestureState(code: string): GestureState {
     settleEl: startEl,
     settledCode: code,
     previewCode: null,
-    centredCode: null,
+    dragTarget: null,
+    dragRest: null,
     caughtFling: false,
     pointedCode: null,
     hover: NO_HOVER_POINTER,
@@ -197,60 +159,84 @@ export function initGestureState(code: string): GestureState {
 
 const owns = (s: GestureState, id: number) => s.activePointerId === id;
 
-const centredAt = (s: GestureState) => rankNearest(s.el, s.az, 1)[0].code;
+function centredAt(
+  { el, az, settledCode }: GestureState,
+  { countryIndex }: GestureConfig,
+): DragTarget {
+  if (countryIndex.length === 0) return { code: settledCode, keepView: false };
+  const code = countryAt(countryIndex, { lat: el / DEG, lon: az / DEG });
+  return code
+    ? { code, keepView: true }
+    : { code: rankNearest(el, az, 1)[0].code, keepView: false };
+}
 
-// What the globe emphasises: the country a drag promises, nothing while a flick
-// spins too fast to read, and otherwise the country it rests on.
-export type Emphasis = { kind: 'rest' } | { kind: 'promise'; code: string } | { kind: 'off' };
+export type Emphasis =
+  | { kind: 'rest'; atCentre?: true }
+  | { kind: 'promise'; code: string }
+  | { kind: 'off' };
 
-// A fresh gesture state rests, so the shell starts from this emphasis.
 export const REST: Emphasis = { kind: 'rest' };
+const AT_CENTRE: Emphasis = { kind: 'rest', atCentre: true };
 const OFF: Emphasis = { kind: 'off' };
 
 export function emphasisOf(s: GestureState): Emphasis {
   if (s.previewCode !== null) return { kind: 'promise', code: s.previewCode };
-  if (s.centredCode !== null) return { kind: 'promise', code: s.centredCode };
-  return s.mode === 'fling' || (s.mode === 'drag' && s.caughtFling) ? OFF : REST;
+  if (s.dragTarget !== null) return { kind: 'promise', code: s.dragTarget.code };
+  if (s.mode === 'fling' || (s.mode === 'drag' && s.caughtFling)) return OFF;
+  return s.dragRest && s.az === s.dragRest.az && s.el === s.dragRest.el ? AT_CENTRE : REST;
 }
 
 export function sameEmphasis(a: Emphasis, b: Emphasis): boolean {
   if (a.kind === 'promise' && b.kind === 'promise') return a.code === b.code;
+  if (a.kind === 'rest' && b.kind === 'rest') return a.atCentre === b.atCentre;
   return a.kind === b.kind;
 }
 
-function setCameraTarget(s: GestureState, country: { lon: number; lat: number }) {
+function setCameraTarget(s: GestureState, country: CountryEntry) {
+  if (s.dragRest && country.code === s.settledCode) {
+    s.settleAz = s.dragRest.az;
+    s.settleEl = s.dragRest.el;
+    return;
+  }
   s.settleAz = country.lon * DEG;
   s.settleEl = country.lat * DEG;
 }
 
-// Aim at a country: record the landing, notify via a `settle` command no matter
-// how we got here (fling, step, external URL pick), then either cut instantly
-// (reduced motion) or hand off to the snap spring the `frame` event runs.
-// Mutates the draft `s` and appends to `commands`; both are call-local copies,
-// so `reduce` stays pure. A null/unknown code just parks at idle.
 function settleTo(
   s: GestureState,
   commands: GestureCommand[],
   cfg: GestureConfig,
-  code: string | null,
-  viaTap = false,
-  origin: SettleOrigin = 'gesture',
+  {
+    code,
+    keepView = false,
+    viaTap = false,
+    origin = 'gesture',
+  }: {
+    code: string;
+    keepView?: boolean;
+    viaTap?: boolean;
+    origin?: SettleOrigin;
+  },
 ): void {
-  const country = code ? COUNTRY_BY_CODE.get(code) : null;
+  const country = COUNTRY_BY_CODE.get(code);
   if (!country) {
     s.mode = 'idle';
     return;
   }
-  setCameraTarget(s, country);
+  // Tap steps follow the row of the selected country even when a drag stops far from its capital.
   if (!viaTap) {
-    s.stepAz = s.settleAz;
-    s.stepEl = s.settleEl;
+    s.stepAz = country.lon * DEG;
+    s.stepEl = country.lat * DEG;
   }
-  // Notify on every settle, even re-landing the same country, so the chart
-  // resurfaces and the tour re-arms its hint; `changed` lets the shell gate the
-  // country-change side effects (URL, visited, haptic).
+  s.dragRest = keepView ? { az: s.az, el: s.el } : null;
+  if (keepView) {
+    s.vAz = 0;
+    s.vEl = 0;
+  }
+  // Landing on the same country must still reopen the chart and restore the tour hint.
   const changed = s.settledCode !== country.code;
   s.settledCode = country.code;
+  setCameraTarget(s, country);
   commands.push({
     kind: 'settle',
     code: country.code,
@@ -262,8 +248,6 @@ function settleTo(
   returnToSettle(s, cfg);
 }
 
-// Head for the settle target: the snap spring, or under reduced motion an instant
-// cut to the spring's end state, so the next draw shows no in-between frames.
 function returnToSettle(s: GestureState, cfg: GestureConfig): void {
   if (!cfg.reducedMotion) {
     s.mode = 'settle';
@@ -276,8 +260,6 @@ function returnToSettle(s: GestureState, cfg: GestureConfig): void {
   s.mode = 'idle';
 }
 
-// Step one country toward the tapped side, unless read mode holds the globe
-// still, which settles it in place.
 function runStep(
   s: GestureState,
   commands: GestureCommand[],
@@ -290,25 +272,21 @@ function runStep(
   }
   const step = pickStep(s.stepEl, s.stepAz, side === 'left' ? -1 : 1);
   s.stepAz = step.az;
-  // viaTap lets the tour's gesture beat ignore a step instead of counting it as
-  // the flick it teaches.
-  settleTo(s, commands, cfg, step.code, true);
+  // The tour must not count a tap as a flick.
+  settleTo(s, commands, cfg, { code: step.code, viaTap: true });
 }
 
-// Select the country a click names. A click on the selected country returns to it
-// without landing; read mode holds the globe still, which settles it in place.
 function runPick(s: GestureState, commands: GestureCommand[], cfg: GestureConfig, code: string) {
   if (cfg.readMode) {
     s.mode = 'settle';
     return;
   }
   if (code === s.settledCode) returnToSettle(s, cfg);
-  else settleTo(s, commands, cfg, code);
+  else settleTo(s, commands, cfg, { code });
 }
 
-// A spin that stopped short of a landing rests where it stopped, so the camera
-// becomes both the settle target and the start of a new row.
 function anchorAtCamera(s: GestureState): void {
+  s.dragRest = null;
   s.settleAz = s.az;
   s.settleEl = s.el;
   s.stepAz = s.az;
@@ -320,6 +298,10 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
   const commands: GestureCommand[] = [];
 
   switch (event.type) {
+    case 'outlinesReady':
+      if (s.dragTarget !== null) s.dragTarget = centredAt(s, cfg);
+      break;
+
     case 'hover': {
       const next = moveHover(
         s.hover,
@@ -341,12 +323,13 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       break;
 
     case 'pointerDown': {
-      // Read mode covers the globe; ignore presses so reading never grabs it.
       if (cfg.readMode) break;
-      // A gesture already owns a pointer: ignore a second finger rather than let
-      // it reset the drag anchor and hurl the globe on the next move.
       if (s.activePointerId !== null) break;
-      s.previewCode = null;
+      if (s.previewCode) {
+        s.previewCode = null;
+        const current = COUNTRY_BY_CODE.get(s.settledCode);
+        if (current) setCameraTarget(s, current);
+      }
       s.caughtFling = s.mode === 'fling';
       if (s.caughtFling) anchorAtCamera(s);
       // A press can cross the hold boundary before the next hover move.
@@ -376,9 +359,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       if (s.hover.cursor && (event.x !== s.downX || event.y !== s.downY)) {
         s.hover = { ...s.hover, cursor: null };
       }
-      // Read mode can flip on mid-drag; a move writes az directly, bypassing the
-      // frame suspend, so don't rotate. Keep the pointer baseline current so a
-      // flip back off doesn't read the whole gap as one jump.
+      // Update the baseline while reading so the drag cannot jump when the sheet closes.
       if (cfg.readMode) {
         s.lastX = event.x;
         s.lastY = event.y;
@@ -398,16 +379,15 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       s.lastX = event.x;
       s.lastY = event.y;
       s.lastT = event.t;
-      // A press inside the tap distance steps if released there, so it promises nothing.
-      s.centredCode = isTap({ x: s.downX, y: s.downY }, event) ? null : centredAt(s);
+      s.dragTarget = isTap({ x: s.downX, y: s.downY }, event) ? null : centredAt(s, cfg);
       break;
     }
 
     case 'pointerUp': {
       if (s.activePointerId === null || !owns(s, event.id)) break;
       s.activePointerId = null;
-      const promised = s.centredCode;
-      s.centredCode = null;
+      const promised = s.dragTarget;
+      s.dragTarget = null;
       commands.push({ kind: 'releasePointer', id: event.id });
 
       if (isTap({ x: s.downX, y: s.downY }, event)) {
@@ -421,7 +401,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
         if (cfg.readMode || Math.hypot(s.vAz, s.vEl) > RELEASE_SPEED) {
           s.mode = 'fling';
         } else {
-          settleTo(s, commands, cfg, promised ?? centredAt(s));
+          settleTo(s, commands, cfg, promised ?? centredAt(s, cfg));
         }
       }
 
@@ -436,40 +416,30 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
     }
 
     case 'pointerCancel': {
-      // An interrupted touch (system gesture, multi-touch) fires pointercancel,
-      // not pointerup. Land on the country nearest the centre, which is the one a
-      // drag was promising, so it never rests on open ocean and never draws.
       if (s.activePointerId === null || !owns(s, event.id)) break;
       s.activePointerId = null;
       s.hover = NO_HOVER_POINTER;
-      const promised = s.centredCode;
-      s.centredCode = null;
+      const promised = s.dragTarget;
+      s.dragTarget = null;
       commands.push({ kind: 'releasePointer', id: event.id });
-      // The snap-back is recovery, not a chosen landing, so it relabels in place
-      // rather than pushing a history entry the back button would have to undo.
-      settleTo(s, commands, cfg, promised ?? centredAt(s), false, 'external');
+      settleTo(s, commands, cfg, { ...(promised ?? centredAt(s, cfg)), origin: 'external' });
       break;
     }
 
     case 'externalSelect': {
-      // Follow the URL country: settle to it like a gesture would when we aren't
-      // there. A gesture's own settle wrote the URL first, so code === settledCode by the
-      // time this runs and it no-ops, no feedback loop.
+      // Ignore the URL change triggered by our own landing.
       if (!event.code || event.code === s.settledCode || !COUNTRY_BY_CODE.has(event.code)) {
         break;
       }
-      // A different URL country ends the previous landing's hold, even under a still cursor.
       if (s.hover.hold) s.hover = { ...s.hover, hold: null };
-      // A landing ends any press in progress, so the finger's later moves,
-      // release, or cancel can't pull the globe off it.
       if (s.activePointerId !== null) {
         commands.push({ kind: 'releasePointer', id: s.activePointerId });
         s.activePointerId = null;
         s.hover = NO_HOVER_POINTER;
-        s.centredCode = null;
+        s.dragTarget = null;
       }
       s.previewCode = null;
-      settleTo(s, commands, cfg, event.code, false, 'external');
+      settleTo(s, commands, cfg, { code: event.code, origin: 'external' });
       break;
     }
 
@@ -487,13 +457,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
 
     case 'frame': {
       const dt = event.dt;
-      // Read mode (sheet at full) hides the globe. Suspend the sim so a leftover
-      // fling can't drift and settle a new country under the reader. Park an
-      // in-flight fling outright (drop its momentum so it doesn't resume on
-      // collapse), but leave a settle alone: a settle is an intentional landing
-      // (a gesture, or an external URL pick), so let it resume and land when
-      // the sheet collapses. A fling can't reach settle while reading, so
-      // mode === "settle" here is always a real selection, never stray momentum.
+      // Opening the sheet cancels momentum but preserves the chosen destination.
       if (cfg.readMode) {
         if (s.mode === 'fling') {
           s.vAz = 0;
@@ -511,11 +475,11 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
         s.vAz *= decay;
         s.vEl *= decay;
         if (Math.hypot(s.vAz, s.vEl) < SETTLE_VEL) {
-          settleTo(s, commands, cfg, pickSnapCountry(s.el, s.az, cfg.visited, cfg.fair, event.rng));
+          settleTo(s, commands, cfg, {
+            code: pickSnapCountry(s.el, s.az, cfg.visited, cfg.fair, event.rng),
+          });
         }
       } else if (s.mode === 'settle') {
-        // Under-damped spring: the view glides past the target country and
-        // springs back. Bounce lowers the damping ratio for more overshoot.
         const dtc = Math.min(dt, 0.05);
         const zeta = clamp(1 - 0.7 * cfg.bounce, 0.2, 1);
         const dAz = shortestAngle(s.settleAz - s.az);
@@ -529,9 +493,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
           s.vEl *= k;
         }
         s.az += s.vAz * dtc;
-        // Clamp like the fling branch: residual velocity or a high-bounce
-        // overshoot toward a near-limit latitude can step el past the pole
-        // guard for a frame even though every settle target sits below it.
+        // Spring overshoot can cross the pole guard even when the target is in bounds.
         s.el = clamp(s.el + s.vEl * dtc, -EL_LIMIT, EL_LIMIT);
         if (
           Math.abs(shortestAngle(s.settleAz - s.az)) < SETTLE_EPS &&

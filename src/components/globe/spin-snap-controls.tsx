@@ -1,7 +1,7 @@
 'use client';
 
 import { useFrame, useThree } from '@react-three/fiber';
-import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import {
   type HoverPointer,
@@ -52,13 +52,6 @@ export function SpinSnapControls({
   const onSettleRef = useRef(onSettle);
   const onEmphasisChangeRef = useRef(onEmphasisChange);
 
-  // Pointer listeners stay attached while the settings and callbacks change.
-  useEffect(() => {
-    configRef.current = config;
-    onSettleRef.current = onSettle;
-    onEmphasisChangeRef.current = onEmphasisChange;
-  });
-
   const [initialSim] = useState(() => initGestureState(initialCode));
   const sim = useRef(initialSim);
   const emphasis = useRef<Emphasis>(REST);
@@ -102,6 +95,15 @@ export function SpinSnapControls({
     },
     [gl, runCommand, hoverRef],
   );
+
+  // A held drag can acquire outlines without another pointer move.
+  useLayoutEffect(() => {
+    const indexChanged = configRef.current.countryIndex !== config.countryIndex;
+    configRef.current = config;
+    onSettleRef.current = onSettle;
+    onEmphasisChangeRef.current = onEmphasisChange;
+    if (indexChanged) dispatch({ type: 'outlinesReady' });
+  });
 
   useEffect(() => {
     dispatch({ type: 'externalSelect', code: targetCode });

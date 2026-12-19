@@ -3,6 +3,7 @@ import { expect, test, vi } from 'vitest';
 
 import { COUNTRIES } from '@/lib/countries';
 
+import { index } from './country-index.fixture';
 import { NO_HOVER_POINTER } from './hover-pointer';
 import { SpinSnapControls } from './spin-snap-controls';
 
@@ -22,6 +23,7 @@ function controlProps() {
   const pick = (x: number, y: number) =>
     x === mouse.clientX && y === mouse.clientY ? hovered.code : other.code;
   return {
+    countryIndex: [],
     initialCode: initial.code,
     targetCode: initial.code,
     reducedMotion: false,
@@ -62,6 +64,36 @@ test('canvas presses follow read mode changes without remounting the globe', () 
   click(mouse);
   expect(props.onSettle).toHaveBeenCalledExactlyOnceWith(hovered.code, true, false, 'gesture');
 });
+
+test.each(['pointerUp', 'pointerCancel'] as const)(
+  'outlines arriving during a stationary drag update the highlight and %s landing',
+  (end) => {
+    const origin = COUNTRIES.find((country) => country.code === 'jp')!;
+    const props = { ...controlProps(), initialCode: origin.code, targetCode: origin.code };
+    const { rerender } = render(<SpinSnapControls {...props} />);
+    const degreesPerPixel = (0.005 * 180) / Math.PI;
+    const held = {
+      ...mouse,
+      buttons: 1,
+      clientX: mouse.clientX + (origin.lon - 210) / degreesPerPixel,
+      clientY: mouse.clientY + (64 - origin.lat) / degreesPerPixel,
+    };
+    fireEvent.pointerDown(canvas, mouse);
+    fireEvent.pointerMove(canvas, held);
+    fireEvent.pointerMove(canvas, held);
+    expect(props.onEmphasisChange).toHaveBeenLastCalledWith({ kind: 'promise', code: origin.code });
+
+    rerender(<SpinSnapControls {...props} countryIndex={index} />);
+    expect(props.onEmphasisChange).toHaveBeenLastCalledWith({ kind: 'promise', code: 'us' });
+    fireEvent[end](canvas, { ...held, buttons: 0 });
+    expect(props.onSettle).toHaveBeenCalledExactlyOnceWith(
+      'us',
+      true,
+      false,
+      end === 'pointerUp' ? 'gesture' : 'external',
+    );
+  },
+);
 
 test.each(['mouse', 'pen'])('a first %s press picks land without a hover move', (pointerType) => {
   const onSettle = renderControls();

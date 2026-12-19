@@ -1,7 +1,9 @@
 import { expect, test } from 'vitest';
 
 import { COUNTRIES } from '@/lib/countries';
+import { countryLabelPoint, type LatLon } from '@/lib/country-label-point';
 
+import { byIsoRings, index } from './country-index.fixture';
 import { LANDING_NAME_HOLD_PX, NO_HOVER_POINTER } from './hover-pointer';
 import { flickToSpin } from './spin-feel';
 import {
@@ -15,6 +17,7 @@ import {
   RELEASE_SPEED,
   RELEASE_STILL_MS,
   REST,
+  sameEmphasis,
 } from './spin-gesture';
 import { STEP_SWEEP } from './spin-select';
 import { TAP_MAX_PX } from './tap-detect';
@@ -26,6 +29,7 @@ const azOf = (code: string) => country(code).lon * DEG;
 const elOf = (code: string) => country(code).lat * DEG;
 
 const CFG: GestureConfig = {
+  countryIndex: index,
   sensitivity: 1,
   friction: 4,
   horizontalLock: false,
@@ -41,7 +45,7 @@ const cfg = (over: Partial<GestureConfig> = {}): GestureConfig => ({
   ...over,
 });
 
-const half = () => 0.5; // deterministic rng stub for the snap draw
+const half = () => 0.5;
 
 test('preview and return use the snap spring without changing the landing or step cursor', () => {
   const start = initGestureState(START);
@@ -73,8 +77,6 @@ test('a reduced-motion camera ignores hover preview', () => {
   });
 });
 
-// Fold a sequence of events through the reducer, returning the final state and
-// every command emitted along the way.
 function run(state: GestureState, events: GestureEvent[], config: GestureConfig = CFG) {
   let s = state;
   const commands: GestureCommand[] = [];
@@ -92,7 +94,6 @@ interface Press {
   named: string | null;
 }
 
-// A primary mouse press over land the hover names nothing on, unless `press` says otherwise.
 const down = (
   id: number,
   x: number,
@@ -128,13 +129,11 @@ const up = (id: number, x: number, y: number, t: number, side: 'left' | 'right')
   side,
 });
 
-// A press and a release on the same spot.
 const tap = (side: 'left' | 'right', t = 0): GestureEvent[] => [
   down(1, 100, 100, t),
   up(1, 100, 100, t, side),
 ];
 
-// A press and a release on the same spot, where the hover names `named`.
 const click = (named: string, side: 'left' | 'right', press: Partial<Press> = {}) => [
   down(1, 100, 100, 0, { named, ...press }),
   up(1, 100, 100, 0, side),
@@ -143,13 +142,11 @@ const click = (named: string, side: 'left' | 'right', press: Partial<Press> = {}
 const landings = (commands: GestureCommand[]) =>
   commands.flatMap((c) => (c.kind === 'settle' ? [c.code] : []));
 
-// Signed shortest azimuth turn from one heading to another: negative is west.
 const turn = (from: number, to: number) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 
 const frames = (n: number, rng = half): GestureEvent[] =>
   Array.from({ length: n }, () => ({ type: 'frame', dt: 0.016, rng }));
 
-// Taps toward one side in a row with no wait, from a globe resting on `code`.
 const walk = (code: string, side: 'left' | 'right', taps: number) =>
   landings(
     run(initGestureState(code), Array.from({ length: taps }, (_, i) => tap(side, i)).flat())
@@ -163,7 +160,6 @@ const UNIT = COUNTRIES.map((c) => ({
   z: Math.cos(c.lat * DEG) * Math.cos(c.lon * DEG),
 }));
 
-// The country whose centre faces the rest direction most squarely.
 function nearestAt(el: number, az: number): string {
   const [x, y, z] = [Math.cos(el) * Math.sin(az), Math.sin(el), Math.cos(el) * Math.cos(az)];
   let best = UNIT[0];
@@ -173,8 +169,6 @@ function nearestAt(el: number, az: number): string {
   return best.code;
 }
 
-// The countries a sweep along `code`'s latitude enters in one full turn toward
-// `dir`, ending back on `code`.
 function ringOf(code: string, dir: 1 | -1): string[] {
   const entered: string[] = [];
   let last = code;
@@ -228,7 +222,6 @@ test('pointerMove rotates azimuth opposite the drag, scaled by sensitivity', () 
     { type: 'pointerMove', id: 1, x: 120, y: 100, t: 16 },
   ]);
 
-  // dx = 20, gain = 0.005 * 1, so az moves by -0.1 rad.
   expect(state.az).toBeCloseTo(start.az - 20 * 0.005);
 });
 
@@ -244,8 +237,6 @@ test('pointerMove from a non-owning pointer neither steers nor ends the drag', (
 });
 
 test('read mode flipping on mid-drag rebaselines the pointer without rotating', () => {
-  // pointerDown is refused in read mode, so the rebaseline path only matters
-  // when a drag already owns the pointer and read mode flips on under it.
   const dragging: GestureState = {
     ...initGestureState(START),
     mode: 'drag',
@@ -276,8 +267,6 @@ test('a moved release flings with velocity from the flick, not a step', () => {
   expect(landings(commands)).toEqual([]);
 });
 
-// A drag in a dense region, moving `px` per move every `ms`: 10 px per 50 ms
-// releases at 1.2 rad/s under sensitivity 1, well under the release speed.
 const DENSE = 'de';
 const drag = (moves: number, px = 10, ms = 50): GestureEvent[] => [
   down(1, 100, 100, 0),
@@ -290,8 +279,8 @@ const FAIR = cfg({ fair: true });
 test('a press still inside the tap distance promises nothing, so the resting country keeps the emphasis', () => {
   const { state } = run(initGestureState(DENSE), [down(1, 100, 100), move(1, 104, 100, 10)]);
 
-  expect(state.centredCode).toBeNull();
-  expect(emphasisOf(state)).toEqual({ kind: 'rest' });
+  expect(state.dragTarget).toBeNull();
+  expect(emphasisOf(state).kind).toBe('rest');
 });
 
 test('a drag that returns inside the tap distance withdraws its promise, since its release steps', () => {
@@ -301,16 +290,98 @@ test('a drag that returns inside the tap distance withdraws its promise, since i
     move(1, 104, 100, 20),
   ]).state;
 
-  expect(returned.centredCode).toBeNull();
+  expect(returned.dragTarget).toBeNull();
   expect(emphasisOf(returned)).toEqual({ kind: 'rest' });
 });
 
-test('a drag promises the country nearest the centre and follows it as the globe turns', () => {
-  const { state } = run(initGestureState(DENSE), drag(12), FAIR);
+function slowDragTo({ lat, lon }: LatLon) {
+  const start = { ...initGestureState(START), el: lat * DEG, az: lon * DEG + 0.1 };
+  const dragged = run(start, drag(2), FAIR).state;
+  expect(dragged.az).toBeCloseTo(lon * DEG);
+  const { state, commands } = run(dragged, [release(2)], FAIR);
+  return {
+    emphasis: emphasisOf(dragged),
+    landings: landings(commands),
+    keepsView: state.settleAz === dragged.az && state.settleEl === dragged.el,
+  };
+}
 
-  expect(state.centredCode).toBe(nearestAt(state.el, state.az));
-  expect(state.centredCode).not.toBe(DENSE);
-  expect(emphasisOf(state)).toEqual({ kind: 'promise', code: state.centredCode });
+test.each(COUNTRIES)(
+  'a slow drag highlights and lands on the country at its label point ($code)',
+  (target) => {
+    const point = countryLabelPoint(byIsoRings.get(target.isoNum)!, target);
+    expect(slowDragTo(point)).toEqual({
+      emphasis: { kind: 'promise', code: target.code },
+      landings: [target.code],
+      keepsView: true,
+    });
+  },
+);
+
+test.each([
+  { lat: 0, lon: -140 },
+  { lat: 47, lon: 103 },
+])('a slow drag over ocean or uncharted land falls back to the nearest country (%o)', (point) => {
+  const nearest = nearestAt(point.lat * DEG, point.lon * DEG);
+  expect(slowDragTo(point)).toEqual({
+    emphasis: { kind: 'promise', code: nearest },
+    landings: [nearest],
+    keepsView: false,
+  });
+});
+
+test('a slow drag recognises land at a wrapped longitude far from its capital', () => {
+  const target = country(START);
+  expect(slowDragTo({ lat: 64, lon: -150 + 360 })).toEqual({
+    emphasis: { kind: 'promise', code: target.code },
+    landings: [target.code],
+    keepsView: true,
+  });
+});
+
+function dragOverLand() {
+  const start = { ...initGestureState(START), el: 61.855 * DEG, az: 108.435 * DEG + 0.1 };
+  return run(start, drag(2), FAIR).state;
+}
+
+test.each([false, true])(
+  'a slow release over land keeps the camera still (reduced motion %s)',
+  (reducedMotion) => {
+    const dragged = dragOverLand();
+    const config = cfg({ reducedMotion });
+    const { state, commands } = run(dragged, [release(2)], config);
+    expect(landings(commands)).toEqual(['ru']);
+    const view = { az: dragged.az, el: dragged.el, vAz: 0, vEl: 0 };
+    expect(state).toMatchObject(view);
+    expect(emphasisOf(state)).toEqual({ kind: 'rest', atCentre: true });
+    expect(sameEmphasis(emphasisOf(state), REST)).toBe(false);
+    expect(run(state, frames(1), config).state).toMatchObject(view);
+    expect(
+      run(state, [{ type: 'externalSelect', code: 'ru' }, ...frames(100)], config).state,
+    ).toMatchObject(view);
+  },
+);
+
+test('leaving a country preview restores the exact drag position', () => {
+  const dragged = dragOverLand();
+  const { state, commands } = run(dragged, [
+    release(2),
+    ...frames(100),
+    { type: 'cameraPreview', code: START },
+    ...frames(100),
+    { type: 'cameraPreview', code: null },
+    ...frames(100),
+  ]);
+  expect(landings(commands)).toEqual(['ru']);
+  expect(state).toMatchObject({ az: dragged.az, el: dragged.el, settledCode: 'ru' });
+  expect(emphasisOf(state)).toEqual({ kind: 'rest', atCentre: true });
+});
+
+test('a slow release before outlines arrive keeps the current country', () => {
+  const unavailable = cfg({ countryIndex: [] });
+  const { state, commands } = run(initGestureState(DENSE), [...drag(12), release(12)], unavailable);
+  expect(state.settledCode).toBe(DENSE);
+  expect(landings(commands)).toEqual([DENSE]);
 });
 
 test('a slow release lands on exactly the country the drag promised, never a draw', () => {
@@ -318,14 +389,13 @@ test('a slow release lands on exactly the country the drag promised, never a dra
 
   const { state, commands } = run(dragged, [release(12), ...frames(600)], FAIR);
 
-  expect(landings(commands)).toEqual([dragged.centredCode]);
+  expect(landings(commands)).toEqual([dragged.dragTarget?.code]);
   expect(commands).toContainEqual(expect.objectContaining({ kind: 'settle', origin: 'gesture' }));
-  expect(state.settledCode).toBe(dragged.centredCode);
-  expect(emphasisOf(state)).toEqual({ kind: 'rest' });
+  expect(state.settledCode).toBe(dragged.dragTarget?.code);
+  expect(emphasisOf(state).kind).toBe('rest');
 });
 
-// A move of this many px over AT_SPEED_MS spins at exactly RELEASE_SPEED under
-// sensitivity 1, since a flick spins 6 rad/s per px/ms.
+// At unit sensitivity, a flick converts each px/ms to 6 rad/s.
 const AT_SPEED_PX = RELEASE_SPEED * 20;
 const AT_SPEED_MS = 120;
 
@@ -336,7 +406,7 @@ test('a release at exactly the release speed still keeps the promise', () => {
   const { state, commands } = run(dragged, [release(1, AT_SPEED_PX, AT_SPEED_MS)], FAIR);
 
   expect(state.mode).toBe('settle');
-  expect(landings(commands)).toEqual([dragged.centredCode]);
+  expect(landings(commands)).toEqual([dragged.dragTarget?.code]);
 });
 
 test('a release just past the release speed flings with the emphasis off and no landing yet', () => {
@@ -400,7 +470,7 @@ test('a release after the finger stopped keeps the promise, however fast it move
   const { state, commands } = run(dragged, [release(3, 40, 10, RELEASE_STILL_MS + 1)], FAIR);
 
   expect(state.mode).toBe('settle');
-  expect(landings(commands)).toEqual([dragged.centredCode]);
+  expect(landings(commands)).toEqual([dragged.dragTarget?.code]);
 });
 
 test('a press that stops a fling emphasises nothing until it promises a country', () => {
@@ -411,7 +481,7 @@ test('a press that stops a fling emphasises nothing until it promises a country'
   const promising = run(caught, [move(1, 140, 100, 150)], FAIR).state;
 
   expect(emphasisOf(caught)).toEqual({ kind: 'off' });
-  expect(emphasisOf(promising)).toEqual({ kind: 'promise', code: promising.centredCode });
+  expect(emphasisOf(promising)).toEqual({ kind: 'promise', code: promising.dragTarget?.code });
 });
 
 test('a fresh gesture state rests, which is the emphasis the shell starts from', () => {
@@ -431,12 +501,12 @@ test('a pointer cancel mid-drag lands on the promised country without a history 
 
   expect(commands).toContainEqual({
     kind: 'settle',
-    code: dragged.centredCode,
+    code: dragged.dragTarget?.code,
     changed: true,
     viaTap: false,
     origin: 'external',
   });
-  expect(emphasisOf(state)).toEqual({ kind: 'rest' });
+  expect(emphasisOf(state).kind).toBe('rest');
 });
 
 test('a slow release under read mode lands nowhere and the next frame parks the globe', () => {
@@ -458,8 +528,8 @@ test('an external landing during a drag withdraws the promise', () => {
 
   const { state } = run(dragged, [{ type: 'externalSelect', code: 'fi' }], FAIR);
 
-  expect(state.centredCode).toBeNull();
-  expect(emphasisOf(state)).toEqual({ kind: 'rest' });
+  expect(state.dragTarget).toBeNull();
+  expect(emphasisOf(state).kind).toBe('rest');
 });
 
 test('a tap on the left half steps to another country west of the current one', () => {
@@ -500,7 +570,6 @@ test('a step lands as a gesture, so its landing pushes a history entry', () => {
   ]);
 });
 
-// East of the resting country, so a click on the left half that stepped would land elsewhere.
 const pointedEast = () => ringOf(START, 1)[0];
 
 test('a mouse click on a country the hover names selects it as a gesture landing', () => {
@@ -762,8 +831,7 @@ test('a step and a step back return every country to itself', () => {
   expect(unreturned).toEqual([]);
 });
 
-// A longer timeout, since every start walks its whole ring: about 2.5 s in a
-// full local run, against a default of 5 s that a slower runner could exceed.
+// This test walks a full ring from every starting country.
 test(
   'repeated steps visit every country the starting latitude crosses, in order, before returning',
   {
@@ -962,8 +1030,6 @@ test.each(
   ({ events, reducedMotion }) => {
     const landing = 'fi';
 
-    // Frames before the finger moves let the landing finish mid-press, which a
-    // reduced-motion cut does at once.
     const { state, commands } = run(
       initGestureState(START),
       [
@@ -1058,8 +1124,6 @@ test('pointerCancel snaps to a country so it never rests on open ocean', () => {
 
   const settle = commands.find((c) => c.kind === 'settle');
   expect(settle).toBeDefined();
-  // An interrupted touch is recovery, not a chosen landing, so it must not push
-  // a history entry the back button would then have to undo.
   expect(settle).toMatchObject({ origin: 'external' });
   expect(commands).toContainEqual({ kind: 'releasePointer', id: 1 });
 });
@@ -1104,7 +1168,7 @@ test('a fling hands off to the snap spring once it slows below threshold', () =>
   const slow: GestureState = {
     ...initGestureState(START),
     mode: 'fling',
-    vAz: 1, // below SETTLE_VEL = 2
+    vAz: 1,
     vEl: 0,
   };
   const { commands } = run(slow, [{ type: 'frame', dt: 0.016, rng: half }], CFG);
@@ -1152,9 +1216,9 @@ test('a settle step clamps elevation to the pole guard despite outward velocity'
     az: azOf(START),
     el: EL_LIMIT,
     settleAz: azOf(START),
-    settleEl: elOf(START), // a real target, safely below the guard
+    settleEl: elOf(START),
     vAz: 0,
-    vEl: 10, // strong outward velocity carried from a fling
+    vEl: 10,
   };
   const { state } = run(settling, [{ type: 'frame', dt: 0.016, rng: half }]);
 

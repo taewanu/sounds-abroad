@@ -1,22 +1,13 @@
 'use client';
 
 import { Canvas, useThree } from '@react-three/fiber';
-import {
-  type RefObject,
-  Suspense,
-  use,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PerspectiveCamera } from 'three';
 
 import { SONGS_CHART } from '@/lib/chart-ref';
 import { chartPath, countryCodeFromPath } from '@/lib/chart-url';
 import { COUNTRIES } from '@/lib/countries';
-import { indexCountryRings } from '@/lib/country-at-point';
+import { type IndexedCountry, indexCountryRings } from '@/lib/country-at-point';
 import type { CountryOutlines } from '@/lib/country-outlines';
 import { addVisited, pickShuffleCountry } from '@/lib/fairness-draw';
 import { globeChartStore, useGlobeChart } from '@/lib/globe-chart-store';
@@ -37,7 +28,6 @@ import { StarBackdrop } from './star-backdrop';
 
 const ISO_BY_CODE = new Map(COUNTRIES.map((c) => [c.code, c.isoNum]));
 
-// Locked feel values from the gesture spike (ADR-0011). Named, not tunable.
 const SPIN_SENSITIVITY = 1.4;
 const SPIN_FRICTION = 2.5;
 const SPIN_BOUNCE = 0.45;
@@ -45,32 +35,27 @@ const SPIN_HORIZONTAL_LOCK = false;
 const SPIN_FAIR = true;
 const FALLBACK_CODE = 'us';
 
-interface EmphasisedLayersProps {
-  // The one country named and filled: the one a drag promises, none during a flick,
-  // and otherwise the selected one.
+interface CountryLayersProps {
+  outlines: CountryOutlines;
+  index: readonly IndexedCountry[];
   emphasisedCode: string | null;
   emphasisedIsoNum: number | null;
-  // False during a flick, when nothing is named, so a cursor cannot name a country either.
   hoverable: boolean;
+  allowCentreLabel: boolean;
   pickRef: RefObject<PickNamedCountry | null>;
   hoverRef: RefObject<HoverPointer>;
 }
 
-function CountryLayers(props: EmphasisedLayersProps) {
-  const outlines = use(getCountryOutlinesPromise());
-  if (!outlines) return null;
-  return <LoadedCountryLayers outlines={outlines} {...props} />;
-}
-
-function LoadedCountryLayers({
+function CountryLayers({
   outlines,
+  index,
   emphasisedCode,
   emphasisedIsoNum,
   hoverable,
+  allowCentreLabel,
   pickRef,
   hoverRef,
-}: EmphasisedLayersProps & { outlines: CountryOutlines }) {
-  const index = useMemo(() => indexCountryRings(outlines.byIsoRings), [outlines.byIsoRings]);
+}: CountryLayersProps) {
   const [hoveredCode, setHoveredCode] = useState<string | null>(null);
   const hoveredIsoNum =
     hoverable && hoveredCode !== null && hoveredCode !== emphasisedCode
@@ -83,6 +68,7 @@ function LoadedCountryLayers({
       <SelectedCountryFill selectedIsoNum={emphasisedIsoNum} byIsoRings={outlines.byIsoRings} />
       <CountryNameLabel
         hoverable={hoverable}
+        allowCentreLabel={allowCentreLabel}
         hoverRef={hoverRef}
         onHoverChange={setHoveredCode}
         selectedCode={emphasisedCode}
@@ -95,7 +81,6 @@ function LoadedCountryLayers({
 }
 
 function SceneContent() {
-  // The layout persists across navigations, so the page publishes the current selection.
   const selectedCode = useGlobeChart((s) => s.selectedCountry);
   const previewCode = useGlobeChart((s) => s.previewCountry);
   const reducedMotion = usePrefersReducedMotion();
@@ -103,6 +88,16 @@ function SceneContent() {
   const shuffleSignal = useGlobeChart((s) => s.shuffleSignal);
 
   const [emphasis, setEmphasis] = useState<Emphasis>(REST);
+  const [outlines, setOutlines] = useState<CountryOutlines | null>(null);
+  // Selection and gesture changes retry failed requests because the globe stays mounted.
+  useEffect(() => {
+    if (!outlines) void getCountryOutlinesPromise().then(setOutlines);
+  }, [outlines, selectedCode, emphasis.kind]);
+  const countryIndex = useMemo(
+    () => (outlines ? indexCountryRings(outlines.byIsoRings) : []),
+    [outlines],
+  );
+
   const pickRef = useRef<PickNamedCountry | null>(null);
   const hoverRef = useRef<HoverPointer>(NO_HOVER_POINTER);
   const emphasisedCode =
@@ -110,7 +105,6 @@ function SceneContent() {
   const emphasisedIsoNum =
     emphasisedCode !== null ? (ISO_BY_CODE.get(emphasisedCode) ?? null) : null;
 
-  // Count the initial country as visited even before the first gesture.
   const [initialCode] = useState(() => selectedCode ?? FALLBACK_CODE);
   useState(() => {
     const store = globeChartStore.getState();
@@ -120,7 +114,6 @@ function SceneContent() {
 
   const handleSettle = useCallback(
     (code: string, changed: boolean, viaTap: boolean, origin: SettleOrigin) => {
-      // Even a return to the same country restores the sheet and tour hint.
       const via = viaTap ? 'step' : origin === 'gesture' ? 'drag' : 'external';
       globeChartStore.getState().signalSettle(via, changed);
       if (!changed) return;
@@ -158,6 +151,7 @@ function SceneContent() {
         <meshStandardMaterial color="#0a1a2a" roughness={0.95} metalness={0.05} />
       </mesh>
       <SpinSnapControls
+        countryIndex={countryIndex}
         initialCode={initialCode}
         targetCode={selectedCode}
         previewCode={previewCode}
@@ -175,21 +169,25 @@ function SceneContent() {
         hoverRef={hoverRef}
       />
       <LensDriver emphasis={emphasis.kind} reducedMotion={reducedMotion} />
-      <Suspense fallback={null}>
+      {outlines && (
         <CountryLayers
+          outlines={outlines}
+          index={countryIndex}
           emphasisedCode={emphasisedCode}
           emphasisedIsoNum={emphasisedIsoNum}
           hoverable={emphasis.kind !== 'off'}
+          allowCentreLabel={
+            (emphasis.kind === 'promise' && previewCode === null) ||
+            (emphasis.kind === 'rest' && emphasis.atCentre === true)
+          }
           pickRef={pickRef}
           hoverRef={hoverRef}
         />
-      </Suspense>
+      )}
     </>
   );
 }
 
-// Keeps the globe a consistent size across aspect ratios on resize.
-// The FOV math lives in camera-fit.ts.
 function AspectCameraFit() {
   const width = useThree((s) => s.size.width);
   const height = useThree((s) => s.size.height);
@@ -206,8 +204,6 @@ function AspectCameraFit() {
 }
 
 export function GlobeScene() {
-  // Fade in once the renderer exists, so the globe arrives over the dark
-  // background instead of popping in when its chunk finishes loading.
   const [ready, setReady] = useState(false);
   return (
     <Canvas
@@ -216,15 +212,10 @@ export function GlobeScene() {
       gl={{ antialias: true }}
       onCreated={() => {
         setReady(true);
-        // The globe is live once the renderer exists. The tour's own "Watch"
-        // hold keeps the demo from moving until the fade plays, so readiness
-        // need not gate on the opacity transitionend (which an enter transition
-        // can skip if the start frame never paints).
+        // Waiting for transitionend can stall the tour if the first frame never paints.
         tourBridge.getState().setGlobeStatus('ready');
       }}
-      // touchAction stops scroll/zoom hijacking the drag; the user-select and
-      // touch-callout resets stop a long press from raising iOS Safari's text
-      // selection / callout over the canvas mid-gesture.
+      // Long presses on iOS can open a selection menu during a drag.
       style={{
         touchAction: 'none',
         userSelect: 'none',
