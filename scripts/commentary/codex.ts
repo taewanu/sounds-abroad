@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 
@@ -59,8 +59,13 @@ function readAnswer<T>(stdout: string, schema: z.ZodType<T>, research: boolean) 
 }
 
 export async function runCodex<T>(prompt: string, schema: z.ZodType<T>, role: 'draft' | 'judge') {
+  const store = z
+    .enum(['file', 'keyring', 'auto'])
+    .parse(process.env.COMMENTARY_AUTH_STORE ?? 'file');
+  const credentials = ['-c', `cli_auth_credentials_store="${store}"`];
   const cwd = await mkdtemp(join(tmpdir(), 'commentary-'));
   const env = {
+    CODEX_HOME: process.env.CODEX_HOME ? resolve(process.env.CODEX_HOME) : undefined,
     NODE_ENV: process.env.NODE_ENV,
     HOME: process.env.HOME,
     PATH: process.env.PATH,
@@ -70,9 +75,11 @@ export async function runCodex<T>(prompt: string, schema: z.ZodType<T>, role: 'd
   const timeout = research ? 180_000 : 60_000;
   try {
     // Enforcing a different login method can sign the current account out.
-    const login = await exec('codex', ['login', 'status'], { cwd, env, timeout: 10_000 }).catch(
-      () => null,
-    );
+    const login = await exec('codex', ['login', 'status', ...credentials], {
+      cwd,
+      env,
+      timeout: 10_000,
+    }).catch(() => null);
     if (!login || !/^Logged in using ChatGPT$/m.test(login.stderr)) {
       throw new Error('Sign in to Codex with ChatGPT before running commentary.');
     }
@@ -82,6 +89,7 @@ export async function runCodex<T>(prompt: string, schema: z.ZodType<T>, role: 'd
       'codex',
       [
         'exec',
+        ...credentials,
         '--ephemeral',
         '--ignore-user-config',
         '--skip-git-repo-check',

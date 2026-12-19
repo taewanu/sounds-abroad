@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { Writable } from 'node:stream';
 
-import { beforeEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { MODEL } from './codex';
 import { draftWithCodex } from './draft';
@@ -13,14 +13,23 @@ vi.mock('node:child_process', async () => {
   return { execFile: Object.assign(vi.fn(), { [promisify.custom]: invoke }) };
 });
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 beforeEach(() => {
+  vi.stubEnv('COMMENTARY_AUTH_STORE', undefined);
   invoke.mockReset().mockResolvedValueOnce({ stderr: 'Logged in using ChatGPT\n' });
 });
 
 test('a different login stops before enforcing a sign-in method', async () => {
   invoke.mockReset().mockResolvedValueOnce({ stderr: 'Logged in using an API key' });
   await expect(draftWithCodex('song')).rejects.toThrow('Sign in');
-  expect(invoke).toHaveBeenCalledExactlyOnceWith('codex', ['login', 'status'], expect.any(Object));
+  expect(invoke).toHaveBeenCalledExactlyOnceWith(
+    'codex',
+    ['login', 'status', '-c', 'cli_auth_credentials_store="file"'],
+    expect.any(Object),
+  );
 });
 
 const completed = JSON.stringify({ type: 'turn.completed' });
@@ -57,7 +66,13 @@ function respond(...events: string[]) {
           'hooks',
         ]),
       );
-      expect(Object.keys(options.env).sort()).toEqual(['HOME', 'NODE_ENV', 'PATH', 'TMPDIR']);
+      expect(Object.keys(options.env).sort()).toEqual([
+        'CODEX_HOME',
+        'HOME',
+        'NODE_ENV',
+        'PATH',
+        'TMPDIR',
+      ]);
       path = args[args.indexOf('--output-schema') + 1];
       expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({
         additionalProperties: false,
@@ -155,4 +170,16 @@ test('subprocess errors exclude stderr and command contents', async () => {
   await expect(draftWithCodex('song')).rejects.toThrow(
     /^Codex draft failed \(1\)\. Search count unavailable\.$/,
   );
+});
+
+test('preflight and research select the same custom login', async () => {
+  vi.stubEnv('CODEX_HOME', '/custom/login');
+  vi.stubEnv('COMMENTARY_AUTH_STORE', 'keyring');
+  respond(search, noCause, completed);
+  await draftWithCodex('song');
+  expect(invoke).toHaveBeenCalledTimes(2);
+  for (const [, args, options] of invoke.mock.calls) {
+    expect(args).toContain('cli_auth_credentials_store="keyring"');
+    expect(options).toMatchObject({ env: { CODEX_HOME: '/custom/login' } });
+  }
 });

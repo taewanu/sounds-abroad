@@ -21,7 +21,7 @@ It is never the song's lyrics. Commentary describes a song; it does not reproduc
 
 ### Preview one track on a Mac
 
-Sign in to the [Codex CLI with ChatGPT](https://developers.openai.com/codex/auth/) and check `codex login status`. Run `pnpm commentary:preview` to research one track from the public chart. This uses plan quota. It needs no object store credentials and makes no store writes. The preview skips cards already on the chart but cannot see the previous snapshot or private retry ledger, so it can pick the same track again.
+Sign in to the [Codex CLI with ChatGPT](https://developers.openai.com/codex/auth/) and check `codex login status -c 'cli_auth_credentials_store="file"'`. Both subprocesses honor `CODEX_HOME` and default to the file store. For an existing keychain login, set `COMMENTARY_AUTH_STORE=keyring` and use `keyring` in the status command too. Use `auto` in both places if that is your configured store. Run `pnpm commentary:preview` to research one track from the public chart. This uses plan quota. It needs no object store credentials and makes no store writes. The preview skips cards already on the chart but cannot see the previous snapshot or private retry ledger, so it can pick the same track again.
 
 For a [desktop scheduled task](https://learn.chatgpt.com/docs/automations?surface=app), select the local checkout with dependencies installed. Keep the Mac and app running. Use this prompt for a preview:
 
@@ -84,7 +84,7 @@ The automated accuracy guard, added by [ADR-0008](adr/0008-risk-tiered-commentar
 
 **Scope.** It grounds the lead, the optional detail and the tag against the cited sources, counting a claim as grounded when any one source states it. On a partial fetch failure the judge reads whichever sources loaded: a claim whose only support was unreachable simply reads as ungrounded and drops. A non-HTTPS citation fails the schema, which blocks the whole file. The card is dropped without judging in two cases: every source is unreachable, or any cited source is a refused target (an address the pipeline must not dial). A blurb citing a forbidden target is suspect as a whole, so none of its sources are fetched.
 
-**Backend.** Research and judging run in separate [Codex CLI sessions](https://developers.openai.com/codex/noninteractive/) with ChatGPT sign-in. Only research enables live search. The judge reads the claim and the text fetched by the guarded source reader.
+**Backend.** Research and judging run in separate [Codex CLI sessions](https://developers.openai.com/codex/noninteractive/) with ChatGPT sign-in. Only research enables live search. The judge reads the claim and the text fetched by the guarded source reader. A source that exceeds 4 MiB or 30 seconds counts as unavailable.
 
 **Model.** Both calls request the model in `scripts/commentary/codex.ts`. The CLI event stream does not confirm which model answered. Ledger entries prefixed with `requested:` record the request. Earlier entries retain the model reported by the previous backend.
 

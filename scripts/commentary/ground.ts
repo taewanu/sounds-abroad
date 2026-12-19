@@ -9,6 +9,7 @@ import { assertAllowedTarget, guardedFetch, RefusedTargetError } from '../lib/ou
 import { MODEL, runCodex } from './codex';
 
 export const SOURCE_TEXT_CEILING = 40_000;
+const MAX_SOURCE_BYTES = 4 * 1024 * 1024;
 
 export async function fetchSourceText(
   url: string,
@@ -16,8 +17,25 @@ export async function fetchSourceText(
 ): Promise<string | null> {
   try {
     const res = await guardedFetch(url, { fetchImpl, signal: AbortSignal.timeout(30_000) });
-    if (!res.ok) return null;
-    const text = (await res.text())
+    if (!res.ok || !res.body) {
+      await res.body?.cancel();
+      return null;
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let html = '';
+    let bytes = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > MAX_SOURCE_BYTES) {
+        await reader.cancel();
+        return null;
+      }
+      html += decoder.decode(value, { stream: true });
+    }
+    const text = (html + decoder.decode())
       .replace(/<script[\s\S]*?<\/script>/gi, ' ')
       .replace(/<style[\s\S]*?<\/style>/gi, ' ')
       .replace(/<[^>]+>/g, ' ')
