@@ -878,7 +878,7 @@ export function ChartSheet({
         </h2>
         <div ref={railRef} inert={closed && offscreen.rail}>
           <ChartRail
-            key={countryCode}
+            countryCode={countryCode}
             playlists={country.playlists ?? []}
             current={chart.ref}
             pending={chart.pending}

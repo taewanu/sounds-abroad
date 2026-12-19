@@ -1,16 +1,15 @@
 'use client';
 
+import { useLayoutEffect, useRef } from 'react';
+
 import { Tab, Tabs } from '@/components/ui/tabs';
 import { SONGS_CHART, type ChartRef } from '@/lib/chart-ref';
 import type { Playlist } from '@/lib/chart-schema';
 
 import { CHART_PANEL_ID, SONGS_CHART_LABEL, chartTabId } from './chart-tabs';
 
-function revealSelectedTab(tab: HTMLElement | null) {
-  tab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-}
-
 export interface ChartRailProps {
+  countryCode: string;
   /** The country's playlists, in the order the crawl received them. */
   playlists: readonly Playlist[];
   /** The chart on screen. */
@@ -34,7 +33,20 @@ export interface ChartRailProps {
  * normalisation rule would fire for a small minority and could not shorten the
  * genuinely long descriptive names anyway.
  */
-export function ChartRail({ playlists, current, pending, failed, onOpen }: ChartRailProps) {
+export function ChartRail({
+  countryCode,
+  playlists,
+  current,
+  pending,
+  failed,
+  onOpen,
+}: ChartRailProps) {
+  const active = pending ?? current;
+  const selectedTab = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    selectedTab.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [countryCode, active]);
+
   // A country with no playlists has nothing to choose between, and the row it
   // would cost is scarce at the smaller snaps.
   if (playlists.length === 0) return null;
@@ -46,10 +58,6 @@ export function ChartRail({ playlists, current, pending, failed, onOpen }: Chart
       label: playlist.name,
     })),
   ];
-
-  // The asked-for chart reads as selected the moment it is tapped, so the tap is
-  // acknowledged before its track list arrives.
-  const active = pending ?? current;
 
   return (
     // Focus alone opens nothing: opening a chart costs a read, so arrowing across
@@ -63,7 +71,7 @@ export function ChartRail({ playlists, current, pending, failed, onOpen }: Chart
       {entries.map(({ ref, label }, index) => (
         <Tab
           key={ref}
-          ref={ref === active ? revealSelectedTab : undefined}
+          ref={ref === active ? selectedTab : undefined}
           value={ref}
           id={chartTabId(ref)}
           aria-controls={CHART_PANEL_ID}

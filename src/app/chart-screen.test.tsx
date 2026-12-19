@@ -1604,16 +1604,18 @@ describe('ChartScreen playlist playback', () => {
     );
   }
 
-  test('a country change resets the tab list scroll even when the songs tab stays selected', async () => {
+  test('a country change reveals the selected songs tab without losing keyboard focus', async () => {
     followHistoryWrites();
     const { browseTo } = browsing(ROLLED_IN_RAIL_CHARTS);
-    const rail = screen.getByRole('tablist', { name: 'Charts' });
-    rail.scrollLeft = 150;
+    const songs = screen.getByRole('tab', { name: 'Top Songs' });
+    songs.focus();
+    const reveal = vi.spyOn(songs, 'scrollIntoView');
 
     await browseTo(DRAW_1);
 
     expect(selectedTab()).toBe('Top Songs');
-    expect(screen.getByRole('tablist', { name: 'Charts' }).scrollLeft).toBe(0);
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Top Songs' }));
+    expect(reveal).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
   });
 
   test('tapping the mini-player returns to a playlist playing in another country', async () => {

@@ -20,6 +20,7 @@ function renderRail(overrides: Partial<Parameters<typeof ChartRail>[0]> = {}) {
   const onOpen = vi.fn();
   render(
     <ChartRail
+      countryCode="jp"
       playlists={PLAYLISTS}
       current={SONGS_CHART}
       pending={null}
@@ -56,7 +57,13 @@ test('marks the chart on screen as selected', () => {
 });
 
 test('reveals the selected tab when playback changes charts without moving focus', () => {
-  const props = { playlists: PLAYLISTS, pending: null, failed: new Set<string>(), onOpen: vi.fn() };
+  const props = {
+    countryCode: 'jp',
+    playlists: PLAYLISTS,
+    pending: null,
+    failed: new Set<string>(),
+    onOpen: vi.fn(),
+  };
   const { rerender } = render(<ChartRail {...props} current={SONGS_CHART} />);
   const tab = screen.getByRole('tab', { name: 'Second playlist' });
   const reveal = vi.spyOn(tab, 'scrollIntoView');
