@@ -1,12 +1,8 @@
 import { assert, expect, test } from 'vitest';
 
 import type { DraftClient } from '../../src/lib/drafting';
-import { describeSubprocessFailure, draftEntry, toDraftInput } from './draft';
+import { draftEntry, toDraftInput } from './draft';
 import type { WorklistItem } from './worklist';
-
-// The claude -p subprocess stays out of these tests (the injectable drafter
-// exists so it can); the pure mapping and the fail-closed orchestration are
-// exercised with an injected client.
 
 function item(overrides: Partial<WorklistItem> = {}): WorklistItem {
   return {
@@ -75,50 +71,4 @@ test('draftEntry returns null when the draft fails the schema', async () => {
   });
 
   expect(await draftEntry(item(), TS, badDrafter)).toBeNull();
-});
-
-test('describeSubprocessFailure names a timeout, so a batch log says to raise the budget', () => {
-  const killed = { killed: true, code: null, stderr: '' };
-
-  expect(describeSubprocessFailure(killed, 180_000)).toBe('drafter timed out after 180s');
-});
-
-test("describeSubprocessFailure names the signal when it was not the budget's own kill", () => {
-  const interrupted = { killed: true, signal: 'SIGKILL', stderr: '' };
-
-  expect(describeSubprocessFailure(interrupted, 180_000)).toBe('drafter killed by SIGKILL');
-});
-
-test('describeSubprocessFailure names a non-zero exit and its last stderr line', () => {
-  const exited = {
-    killed: false,
-    code: 1,
-    stderr: 'warming up\nrate limit reached',
-  };
-
-  expect(describeSubprocessFailure(exited, 180_000)).toBe('drafter exited 1: rate limit reached');
-});
-
-test('describeSubprocessFailure leaves the command out of the message', () => {
-  const withCommand = {
-    killed: true,
-    message: `Command failed: claude -p ${'prompt text '.repeat(200)}`,
-    stderr: '',
-  };
-
-  expect(describeSubprocessFailure(withCommand, 180_000)).not.toContain('prompt text');
-});
-
-test('describeSubprocessFailure falls back to the thrown value when it carries no cause', () => {
-  expect(describeSubprocessFailure(new Error('spawn ENOENT'), 180_000)).toContain('spawn ENOENT');
-});
-
-test("describeSubprocessFailure keeps a startup failure's own words, which name it", () => {
-  // A string code is the startup shape, whose message is short and specific;
-  // only the numeric-code shape carries the command, and that never reaches here.
-  const missingBinary = Object.assign(new Error('spawn claude ENOENT'), {
-    code: 'ENOENT',
-  });
-
-  expect(describeSubprocessFailure(missingBinary, 180_000)).toContain('ENOENT');
 });

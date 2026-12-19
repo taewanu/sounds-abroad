@@ -1,7 +1,7 @@
 import { assertObjectStoreEnv } from '../lib/object-store';
 import { draftBatch, publishBatch, selectBatch } from './batch';
-import { createClaudeDrafter } from './draft';
-import { createClaudeJudge } from './ground';
+import { draftWithCodex } from './draft';
+import { judgeWithCodex } from './ground';
 
 assertObjectStoreEnv('Run via: pnpm commentary:draft.');
 
@@ -17,5 +17,12 @@ if (!Number.isInteger(limit) || limit < 1) {
 const grep = flagValue('--grep')?.toLowerCase();
 
 const selection = await selectBatch({ limit, grep });
-const batch = await draftBatch(selection.selected, createClaudeDrafter(), createClaudeJudge());
-await publishBatch(selection.selected, batch);
+const batch = await draftBatch(selection.selected, draftWithCodex, judgeWithCodex);
+let writes = 0;
+try {
+  await publishBatch(selection.selected, batch, () => writes++);
+} finally {
+  console.log(
+    `Judge calls: ${batch.judgeCalls}. Judge failures: ${batch.judgeFailures}. Completed writes: ${writes}.`,
+  );
+}

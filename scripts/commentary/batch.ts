@@ -1,12 +1,10 @@
-import { z } from 'zod';
-
 import type { Commentary } from '../../src/lib/chart-schema';
-import { CommentaryStoreSchema, type CommentaryStore } from '../../src/lib/commentary-store';
+import type { CommentaryStore } from '../../src/lib/commentary-store';
 import type { DraftClient } from '../../src/lib/drafting';
 import type { GroundingClient } from '../../src/lib/grounding';
 import { fetchPublishedCharts } from '../crawl/published-charts';
 import { draftEntry } from './draft';
-import { AnsweredBySchema, recordOutcomes, type AnsweredBy } from './drops';
+import { recordOutcomes, type AnsweredBy } from './drops';
 import { salvageCommentaryStore } from './fetch-commentary';
 import { readDrops } from './fetch-drops';
 import { fetchSourceText, groundEntry } from './ground';
@@ -67,25 +65,14 @@ export async function selectBatch(
       : worklist.filter(matches).slice(0, filter.limit);
 
   console.log(`Selected ${selected.length} of ${worklist.length} worklist item(s).`);
-  return { selected, existing, priorDrops, priorPublishes, movement: previous !== null };
+  return { selected, existing, priorDrops, priorPublishes };
 }
-
-export const BatchSchema = z.object({
-  generatedAt: z.iso.datetime(),
-  published: CommentaryStoreSchema,
-  judgeCalls: z.int().nonnegative(),
-  judgeFailures: z.int().nonnegative(),
-  dropped: z.array(z.object({ key: z.string(), reasons: z.array(z.string()) })),
-  noStatedCauseKeys: z.array(z.string()),
-  answeredBy: z.record(z.string(), AnsweredBySchema),
-});
-type Batch = z.infer<typeof BatchSchema>;
 
 export async function draftBatch(
   selected: WorklistItem[],
   drafter: DraftClient,
   judge: GroundingClient,
-): Promise<Batch> {
+) {
   const generatedAt = new Date().toISOString();
 
   const candidates: CommentaryStore = {};
@@ -152,7 +139,7 @@ export async function publishBatch(
     judgeFailures,
     noStatedCauseKeys,
     answeredBy,
-  }: Batch,
+  }: Awaited<ReturnType<typeof draftBatch>>,
   onWrite?: () => void,
 ) {
   const keys = [...Object.keys(published), ...noStatedCauseKeys, ...dropped.map(({ key }) => key)];

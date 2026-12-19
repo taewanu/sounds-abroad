@@ -10,10 +10,6 @@ import {
   type GroundEntryDeps,
 } from './ground';
 
-// The real fetch and the claude -p subprocess stay out of these tests (the
-// injectable shell exists so they can); the pure verdict logic and the
-// fail-closed orchestration are exercised with injected dependencies.
-
 function entry(claim: Commentary['claim'], sources: string[]): Commentary {
   return {
     lead: 'A lead claim.',

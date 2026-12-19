@@ -1,7 +1,6 @@
 import { z } from 'zod';
 
 import type { Commentary } from './chart-schema';
-import { parseClaudeOutput, toCliJsonSchema } from './claude-output';
 import { fenceUntrusted } from './prompt-fence';
 
 export interface GroundingVerdict {
@@ -23,15 +22,6 @@ export const JudgeAnswerSchema = z.strictObject({
   status: z.enum(['grounded', 'ungrounded', 'uncertain']),
   reason: z.string(),
 });
-
-export const JUDGE_JSON_SCHEMA = toCliJsonSchema(JudgeAnswerSchema);
-
-export function parseJudgeEnvelope(stdout: string): RawGroundingJudgment {
-  const out = parseClaudeOutput(stdout, JudgeAnswerSchema);
-  return out.ok
-    ? { ...out.answer, model: out.model }
-    : { status: 'error', reason: out.reason, model: out.model };
-}
 
 export function buildGroundingPrompt(claimText: string, sourceText: string): string {
   return [

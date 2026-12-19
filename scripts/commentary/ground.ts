@@ -1,24 +1,14 @@
-import { execFile } from 'node:child_process';
-import { pipeline } from 'node:stream/promises';
-import { promisify } from 'node:util';
-
 import type { Commentary } from '../../src/lib/chart-schema';
-import { CLAUDE_ISOLATION_ARGS, CLAUDE_OUTPUT_ARGS } from '../../src/lib/claude-output';
 import {
   gradeGrounding,
-  JUDGE_JSON_SCHEMA,
-  parseJudgeEnvelope,
+  JudgeAnswerSchema,
   type GroundingClient,
   type GroundingVerdict,
 } from '../../src/lib/grounding';
 import { assertAllowedTarget, guardedFetch, RefusedTargetError } from '../lib/outbound-fetch';
+import { MODEL, runCodex } from './codex';
 
-const execFileAsync = promisify(execFile);
-
-// Cap each page to leave room for the other sources.
 export const SOURCE_TEXT_CEILING = 40_000;
-
-export const JUDGE_MODEL = 'opus';
 
 export async function fetchSourceText(
   url: string,
@@ -40,36 +30,15 @@ export async function fetchSourceText(
   }
 }
 
-export function createClaudeJudge(timeoutMs = 60_000): GroundingClient {
-  return async (prompt) => {
-    try {
-      const command = execFileAsync(
-        'claude',
-        [
-          '-p',
-          ...CLAUDE_OUTPUT_ARGS,
-          '--json-schema',
-          JUDGE_JSON_SCHEMA,
-          '--model',
-          JUDGE_MODEL,
-          '--tools',
-          '',
-          ...CLAUDE_ISOLATION_ARGS,
-        ],
-        { timeout: timeoutMs, maxBuffer: 1024 * 1024 },
-      );
-      // A multilingual prompt can exceed Linux's limit for one command-line argument.
-      const { stdin } = command.child;
-      if (!stdin) throw new Error('Judge stdin unavailable.');
-      const [{ stdout }] = await Promise.all([command, pipeline([prompt], stdin)]);
-      return parseJudgeEnvelope(stdout);
-    } catch {
-      return { status: 'error', reason: 'Judge invocation failed.' };
-    }
-  };
-}
+export const judgeWithCodex: GroundingClient = async (prompt) => {
+  try {
+    const answer = await runCodex(prompt, JudgeAnswerSchema, 'judge');
+    return { ...answer, model: `requested:${MODEL}` };
+  } catch {
+    return { status: 'error', reason: 'Judge invocation failed.' };
+  }
+};
 
-// The judge can accept partial evidence only if the available sources still state every claim.
 export function combineSourceTexts(
   texts: Array<string | null>,
 ): { ok: true; sourceText: string } | { ok: false; verdict: GroundingVerdict } {

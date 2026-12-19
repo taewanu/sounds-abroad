@@ -28,11 +28,6 @@ export const NO_STATED_CAUSE_WAIT_MS = COMMENTARY_EXPIRY_MS;
 
 export const DROPS_PATHNAME = 'commentary/v1/drops.json';
 
-/**
- * Which model drafted and which judged one attempt, as each `claude -p` stream
- * named the model that gave its answer. Recorded so a change in the model
- * behind the `opus` alias shows in the ledgers (ADR-0026).
- */
 export const AnsweredBySchema = z.object({
   drafter: z.string().optional(),
   judge: z.string().optional(),

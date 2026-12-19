@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 
 import type { Commentary } from '../../src/lib/chart-schema';
 import { assertObjectStoreEnv } from '../lib/object-store';
-import { createClaudeJudge, fetchSourceText, groundEntry } from './ground';
+import { judgeWithCodex, fetchSourceText, groundEntry } from './ground';
 import { parseCandidateStore } from './parse-store';
 import { publishStore } from './publish-store';
 import { preparePublication, readPublishes, uploadPublishes } from './publishes';
@@ -30,8 +30,8 @@ if (!parsed.ok) {
 const live = await readForUpdate(readLiveCommentary);
 const priorPublishes = await readForUpdate(readPublishes);
 
-const judge = createClaudeJudge();
-const ground = (entry: Commentary) => groundEntry(entry, { fetchSourceText, judge });
+const ground = (entry: Commentary) =>
+  groundEntry(entry, { fetchSourceText, judge: judgeWithCodex });
 
 const { published, dropped, judgedBy } = await routeStore(parsed.store, { ground });
 for (const { key, reasons } of dropped) {

@@ -17,19 +17,21 @@ It is never the song's lyrics. Commentary describes a song; it does not reproduc
 
 ## Draft batch
 
-`pnpm commentary:draft` drafts blurbs for the worklist, routes each through the gate, and merges the survivors into the live store. A survivor replaces only an expired or `what-it-is` card under its key, since the worklist skips every key with a bakeable card, and the run backs up the store first. It takes `--limit <n>` (default 5) and an optional `--grep <text>` to target tracks. The local command and the manual GitHub Actions workflow share the same worklist, gate and publisher. The drafter writes only `why-charting` cards. When no source states why a track is moving now, it returns no card, and the run reports the track as "no stated cause", apart from a gate drop (ADR-0026). Drops and no-stated-cause results go to a ledger: a key that runs out of gate attempts leaves the worklist, and a no-stated-cause result records its time without spending an attempt, so the worklist holds the key for 14 days and then tries it again if the track still holds a top-10 rank.
+`pnpm commentary:draft` drafts blurbs for the worklist, routes each through the gate, and merges the survivors into the live store. A survivor replaces only an expired or `what-it-is` card under its key, since the worklist skips every key with a bakeable card, and the run backs up the store first. It takes `--limit <n>` (default 5) and an optional `--grep <text>` to target tracks. The drafter writes only `why-charting` cards. When no source states why a track is moving now, it returns no card, and the run reports the track as "no stated cause", apart from a gate drop (ADR-0026). Drops and no-stated-cause results go to a ledger: a key that runs out of gate attempts leaves the worklist, and a no-stated-cause result records its time without spending an attempt, so the worklist holds the key for 14 days and then tries it again if the track still holds a top-10 rank.
 
-### Measure a batch in GitHub Actions
+### Preview one track on a Mac
 
-**Draft commentary** publishes to the live store from `main` on manual dispatch. Wait for the crawl to finish and avoid concurrent local publishes. The next crawl bakes the new cards. If another publisher changes a file after the final read, its conditional write fails. Earlier writes to other files can still have succeeded, so check the write count and refresh the worklist before retrying.
+Sign in to the [Codex CLI with ChatGPT](https://developers.openai.com/codex/auth/) and check `codex login status`. Run `pnpm commentary:preview` to research one track from the public chart. This uses plan quota. It needs no object store credentials and makes no store writes. The preview skips cards already on the chart but cannot see the previous snapshot or private retry ledger, so it can pick the same track again.
 
-1. **Configure the Claude token.** Store the output of [`claude setup-token`](https://code.claude.com/docs/en/authentication) as the repository secret `CLAUDE_CODE_OAUTH_TOKEN`. Only research receives this token. Renew it after a year.
-2. **Check the crawl settings.** The workflow reuses `R2_ACCOUNT_ID`, `R2_PUBLIC_BASE_URL`, `CHARTS_BLOB_URL` and `CHARTS_READ_KEY`. Set `CHARTS_PREV_BLOB_URL` to the previous snapshot for movement triggers.
-3. **Issue two [temporary R2 sessions](https://developers.cloudflare.com/api/r2/temporary-credentials/methods/create/) just before dispatch.** Keep the parent token off GitHub. Restrict both sessions to bucket `sounds-abroad-charts`, prefix `commentary/v1/`, with enough lifetime for queueing and the 30-minute job. Grant selection `GetObject` and publication `GetObject`, `PutObject` and `CopyObject`. Save each session's access key ID, secret access key and session token in repository secrets. Use `COMMENTARY_READ_ACCESS_KEY_ID`, `COMMENTARY_READ_SECRET_ACCESS_KEY`, `COMMENTARY_READ_SESSION_TOKEN` for selection and `COMMENTARY_PUBLISH_ACCESS_KEY_ID`, `COMMENTARY_PUBLISH_SECRET_ACCESS_KEY`, `COMMENTARY_PUBLISH_SESSION_TOKEN` for publication.
-4. **Measure an isolated run.** Record the Claude plan usage percentages and reset times before dispatch. Pause other plan use. In Actions, choose **Draft commentary**, select `main` and a limit of one to five tracks, then run it. Refresh the same usage meters afterward. Discard a comparison if a window reset or another session spent quota.
-5. **Record the run on the tracking issue.** Include the run link, limit, outcome counts, web searches, completed store writes and elapsed seconds from the summary. For each plan window, divide the percentage-point change by the number of published cards. Record the total change alone if none published. Flag rounding and incomplete search counts. A successful zero can mean an empty queue, gate drops or no stated cause. Judge failures spend no gate attempts. If every judge call fails, the workflow records any independent gate drops and no-cause results, then fails. A failed upload can leave completed writes, so inspect the ledgers before retrying.
+For a [desktop scheduled task](https://learn.chatgpt.com/docs/automations?surface=app), select the local checkout with dependencies installed. Keep the Mac and app running. Use this prompt for a preview:
 
-The owner sets batch size and cadence after measurement ([ADR-0026](adr/0026-why-now-or-nothing-commentary.md)).
+> Run `pnpm commentary:preview` once. Report the track, search count, sources, gate result and any errors. Do not publish, edit files, load credentials or retry.
+
+### Publish a batch
+
+Run `pnpm commentary:judge-eval` after a judge change and inspect any disagreements before publishing. With the chart and object store settings available locally, run `pnpm commentary:draft --limit 1` after the crawl finishes. This writes to the live store. Avoid overlapping publishes. The next crawl picks up new cards.
+
+Check the search counts, judge calls, failures and completed writes. A conditional write can fail after earlier writes succeeded. Refresh the worklist before retrying. Research failures and judge outages do not consume gate attempts. Only a completed search can start the no-cause wait.
 
 ## Writing by hand
 
@@ -82,17 +84,17 @@ The automated accuracy guard, added by [ADR-0008](adr/0008-risk-tiered-commentar
 
 **Scope.** It grounds the lead, the optional detail and the tag against the cited sources, counting a claim as grounded when any one source states it. On a partial fetch failure the judge reads whichever sources loaded: a claim whose only support was unreachable simply reads as ungrounded and drops. A non-HTTPS citation fails the schema, which blocks the whole file. The card is dropped without judging in two cases: every source is unreachable, or any cited source is a refused target (an address the pipeline must not dial). A blurb citing a forbidden target is suspect as a whole, so none of its sources are fetched.
 
-**Backend.** The judge runs through the local Claude Code binary (`claude -p` with structured output), the only sanctioned way to spend the Claude subscription programmatically: the raw API rejects subscription OAuth and the consumer terms forbid reusing that token elsewhere. Each call carries a fixed harness cost billed against subscription quota, not dollars, so the check fits the current low-volume passes. A high-volume drafting pass would swap the backend for a metered API key, which touches only the injected client, not the verdict logic.
+**Backend.** Research and judging run in separate [Codex CLI sessions](https://developers.openai.com/codex/noninteractive/) with ChatGPT sign-in. Only research enables live search. The judge reads the claim and the text fetched by the guarded source reader.
 
-**Model.** The judge and the drafter both pass `--model opus`, an alias that follows the current Opus, so the model can change between runs with no change in the repo. Each records the model that answered: the drop ledger on each drop and no-stated-cause result, and `commentary/v1/publishes.json` for each card published from 2026-11-28 on (ADR-0026).
+**Model.** Both calls request the model in `scripts/commentary/codex.ts`. The CLI event stream does not confirm which model answered. Ledger entries prefixed with `requested:` record the request. Earlier entries retain the model reported by the previous backend.
 
 To find a live card's models, look up `<publishId>:<track key>` in `publishes.json` using the ID in `commentary.json`. Older cards without an ID use the track key alone. Ignore unmatched records because a failed upload can leave a ledger entry behind.
 
 ## Judge eval
 
-`pnpm commentary:judge-eval` runs the real judge over 20 fixed cases (`scripts/commentary/__fixtures__/judge-eval.json`) and prints, per case, whether the judge agreed with the expected verdict, then the agreement count and the model that answered. A case the judge failed to answer counts as an error, apart from agreement. It exits 1 on any disagreement or error and prints the judge's reason beside the case's note.
+`pnpm commentary:judge-eval` runs the real judge over 20 fixed cases (`scripts/commentary/__fixtures__/judge-eval.json`) and prints, per case, whether the judge agreed with the expected verdict, then the agreement count and requested model. A case the judge failed to answer counts as an error, apart from agreement. It exits 1 on any disagreement or error and prints the judge's reason beside the case's note.
 
-- **When:** whenever the `judge` model recorded in `publishes.json` or `drops.json` differs from the one ADR-0026's 2026-11-28 amendment last measured, and after any change to the judge prompt or `JudgeAnswerSchema`.
-- **Cost:** one judge call per case, 20 in all, on the Claude plan. It needs no store credentials, and it never runs in CI or in `pnpm verify`.
-- **After a run:** record the agreement and the answering model in ADR-0026's amendment. A disagreement is read against the case's `note`: a judge that passes a `not-grounded` case would publish a wrong claim, so fix the prompt before the next publish; one that fails a `grounded` case only costs coverage.
+- **When:** after any change to the judge model, prompt or `JudgeAnswerSchema`.
+- **Cost:** one judge call per case, 20 in all, on the ChatGPT plan. It needs no store credentials, and it never runs in CI or in `pnpm verify`.
+- **After a run:** record the agreement and the requested model in ADR-0026's amendment. A disagreement is read against the case's `note`: a judge that passes a `not-grounded` case would publish a wrong claim, so fix the prompt before the next publish; one that fails a `grounded` case only costs coverage.
 - **Changing the set:** add a case when a live drop or publish shows a judgment the set does not cover. A `live` case cuts its source to the passages the claims rest on, and a `synthetic` one uses an invented artist and page.

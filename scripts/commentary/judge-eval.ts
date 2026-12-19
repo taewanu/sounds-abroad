@@ -1,5 +1,6 @@
 import { gradeGrounding, type RawGroundingJudgment } from '../../src/lib/grounding';
-import { createClaudeJudge, JUDGE_MODEL } from './ground';
+import { MODEL } from './codex';
+import { judgeWithCodex } from './ground';
 import {
   judgeEvalResult,
   loadJudgeEvalSet,
@@ -7,20 +8,14 @@ import {
   type JudgeEvalResult,
 } from './judge-eval-set';
 
-// Runs the real grounding judge over the fixed test set and reports how often
-// it agrees with the expected verdicts. Spends one judge call per case on the
-// Claude plan, so it stays out of CI and `pnpm verify`; run it whenever the
-// recorded judge model changes (docs/commentary-playbook.md).
-
 const cases = loadJudgeEvalSet();
-const judge = createClaudeJudge();
-console.log(`Judging ${cases.length} case(s) with --model ${JUDGE_MODEL}...`);
+console.log(`Judging ${cases.length} case(s) with --model ${MODEL}...`);
 
 const results: JudgeEvalResult[] = [];
 for (const c of cases) {
   let raw: RawGroundingJudgment = { status: 'missing' };
   const verdict = await gradeGrounding(c.claims, c.sourceText, async (prompt) => {
-    raw = await judge(prompt);
+    raw = await judgeWithCodex(prompt);
     return raw;
   });
   const result = judgeEvalResult(c, raw, verdict);
@@ -34,7 +29,7 @@ const summary = summarizeJudgeEval(results);
 console.log(
   `\nAgreement: ${summary.agreed}/${summary.total}, judge errors: ${summary.errors.length}`,
 );
-console.log(`Answered by: ${summary.models.join(', ') || 'no model recorded'}`);
+console.log(`Model record: ${summary.models.join(', ') || 'no model recorded'}`);
 for (const d of summary.disagreements) {
   console.log(`\n${d.id}: expected ${d.expected}, judge said ${d.status}`);
   console.log(`  ${d.reason}`);
