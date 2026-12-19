@@ -124,7 +124,7 @@ export async function draftBatch(
     dropped: gateDrops,
     judgeCalls,
     judgeFailures: dropped.filter((drop) => drop.judgeFailed).length,
-    sourceLimits: dropped.filter((drop) => drop.sourceLimited).length,
+    sourceLimitedKeys: dropped.filter((drop) => drop.sourceLimited).map(({ key }) => key),
     noStatedCauseKeys,
     answeredBy,
   };
@@ -138,16 +138,20 @@ export async function publishBatch(
     dropped,
     judgeCalls,
     judgeFailures,
-    sourceLimits,
+    sourceLimitedKeys,
     noStatedCauseKeys,
     answeredBy,
   }: Awaited<ReturnType<typeof draftBatch>>,
   onWrite?: () => void,
 ) {
-  const keys = [...Object.keys(published), ...noStatedCauseKeys, ...dropped.map(({ key }) => key)];
+  const keys = [
+    ...Object.keys(published),
+    ...sourceLimitedKeys,
+    ...noStatedCauseKeys,
+    ...dropped.map(({ key }) => key),
+  ];
   if (keys.length === 0) {
     if (judgeFailures) throw new Error('Judge failed. The live store is unchanged.');
-    if (sourceLimits) throw new Error('Citation read limit reached. The live store is unchanged.');
     if (original.length > 0) throw new Error('Every draft failed. The live store is unchanged.');
     console.log('Nothing to draft (worklist empty or no --grep match).');
     return;
@@ -172,7 +176,13 @@ export async function publishBatch(
 
   const nextDrops = recordOutcomes(
     priorDrops.value,
-    { dropped, publishedKeys: Object.keys(published), noStatedCauseKeys, answeredBy },
+    {
+      dropped,
+      publishedKeys: Object.keys(published),
+      noStatedCauseKeys,
+      sourceLimitedKeys,
+      answeredBy,
+    },
     generatedAt,
   );
   const dropsLedgerUrl = await write(uploadDrops(nextDrops, priorDrops.etag));
@@ -181,13 +191,11 @@ export async function publishBatch(
   const survivors = Object.keys(published).length;
   const noCause = noStatedCauseKeys.length;
   if (judgeFailures && judgeFailures === judgeCalls) {
-    throw new Error(
-      'All judge calls failed. Only completed gate drops and no-cause outcomes were recorded.',
-    );
+    throw new Error('All judge calls failed. Other completed outcomes were recorded.');
   }
   if (survivors === 0) {
     console.log(
-      `No cards published (${dropped.length} dropped by the gate, ${noCause} with no stated cause). The live store is unchanged.`,
+      `No cards published (${dropped.length} dropped by the gate, ${sourceLimitedKeys.length} deferred, ${noCause} with no stated cause). The live store is unchanged.`,
     );
     return;
   }
@@ -211,6 +219,6 @@ export async function publishBatch(
   if (backupUrl) console.log(`Backed up current store -> ${backupUrl}`);
   console.log(`Publish ledger updated -> ${publishesUrl}`);
   console.log(
-    `Published ${survivors} new blurb(s), dropped ${dropped.length}, ${noCause} with no stated cause; store now ${total} -> ${url}`,
+    `Published ${survivors} new blurb(s), dropped ${dropped.length}, ${sourceLimitedKeys.length} deferred, ${noCause} with no stated cause; store now ${total} -> ${url}`,
   );
 }

@@ -5,7 +5,7 @@ import type { GroundingClient } from '../../src/lib/grounding';
 import { fetchPublishedCharts } from '../crawl/published-charts';
 import { copyObject, getJson, getJsonSnapshot, putJson } from '../lib/object-store';
 import { draftBatch, publishBatch, selectBatch } from './batch';
-import { DROPS_PATHNAME } from './drops';
+import { DROPS_PATHNAME, DropsStoreSchema, type DropsStore } from './drops';
 import { fetchSourceText, SOURCE_LIMIT } from './ground';
 import { PUBLISHES_PATHNAME, PublishesStoreSchema, type PublishesStore } from './publishes';
 import { COMMENTARY_PATHNAME } from './upload-commentary';
@@ -252,23 +252,43 @@ test('a rejected card write preserves the models recorded by a concurrent publis
   expect(ledger[key]).toEqual(winner);
 });
 
-test('limited evidence never consumes an attempt when the remaining text cannot support the claim', async () => {
+test('a limited source lets the next single-track batch advance without charging a retry', async () => {
+  await raiseNewTrack();
+  const deferred = 'en:artist|arrival';
+  const prior = { attempts: 1, reasons: ['grounding'] };
+  let ledger: DropsStore = { [deferred]: prior };
+  vi.mocked(getJson).mockImplementation(async (key) => (key === DROPS_PATHNAME ? ledger : null));
+  vi.mocked(putJson).mockImplementation(async (key, body) => {
+    if (key === DROPS_PATHNAME) ledger = DropsStoreSchema.parse(JSON.parse(body));
+    return key;
+  });
   vi.mocked(fetchSourceText).mockResolvedValueOnce(SOURCE_LIMIT);
-  judge.mockResolvedValue({ status: 'ungrounded', reason: 'Insufficient evidence.' });
-  await expect(run()).rejects.toThrow('Citation read limit');
-  expect(putJson).not.toHaveBeenCalled();
+  judge.mockResolvedValueOnce({ status: 'ungrounded', reason: 'Insufficient evidence.' });
+  const first = await run();
+  expect(ledger[deferred]).toEqual({ ...prior, sourceLimitedAt: first.generatedAt });
+  expect(putJson).toHaveBeenCalledExactlyOnceWith(
+    DROPS_PATHNAME,
+    expect.any(String),
+    'current-version',
+  );
+  const second = await run();
+  expect(Object.keys(second.published)).toEqual(['en:artist|track']);
+  expect(ledger[deferred]).toEqual({ ...prior, sourceLimitedAt: first.generatedAt });
 });
 
 test('limited evidence still allows a card supported by another source', async () => {
   vi.mocked(fetchSourceText).mockResolvedValueOnce(SOURCE_LIMIT);
   const batch = await run();
   expect(Object.keys(batch.published)).toHaveLength(1);
-  expect(batch.sourceLimits).toBe(0);
+  expect(batch.sourceLimitedKeys).toEqual([]);
 });
 
-test('a batch with only limited sources never calls the judge or updates the retry ledger', async () => {
+test('a batch with only limited sources records just the deferral without judging', async () => {
   vi.mocked(fetchSourceText).mockResolvedValue(SOURCE_LIMIT);
-  await expect(run()).rejects.toThrow('Citation read limit');
+  const batch = await run();
   expect(judge).not.toHaveBeenCalled();
-  expect(putJson).not.toHaveBeenCalled();
+  expect(putJson).toHaveBeenCalledExactlyOnceWith(DROPS_PATHNAME, expect.any(String), null);
+  expect(JSON.parse(vi.mocked(putJson).mock.calls[0][1])).toEqual({
+    'en:artist|track': { attempts: 0, reasons: [], sourceLimitedAt: batch.generatedAt },
+  });
 });

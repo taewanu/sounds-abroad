@@ -7,7 +7,12 @@ import {
 } from '../../src/lib/commentary-store';
 import { COUNTRIES, type Region } from '../../src/lib/countries';
 import { countryGem } from '../../src/lib/select-gem';
-import { DEFAULT_MAX_ATTEMPTS, NO_STATED_CAUSE_WAIT_MS, type DropsStore } from './drops';
+import {
+  DEFAULT_MAX_ATTEMPTS,
+  NO_STATED_CAUSE_WAIT_MS,
+  SOURCE_LIMIT_WAIT_MS,
+  type DropsStore,
+} from './drops';
 
 /**
  * The worklist for a drafting pass: which charting tracks still need a card. A
@@ -187,12 +192,7 @@ export function computeWorklist(input: {
   current: ChartFile;
   previous: ChartFile | null;
   commentary: CommentaryStore;
-  /**
-   * Per-key record of prior drafts; tracks at the attempt budget, or inside a
-   * no-stated-cause wait, are skipped.
-   */
   drops?: DropsStore;
-  /** The clock card expiry and the no-stated-cause wait are measured against. */
   now?: Date;
   options?: WorklistOptions;
 }): WorklistItem[] {
@@ -215,7 +215,8 @@ export function computeWorklist(input: {
     // An expired or `what-it-is` card counts as none, so its track redrafts.
     if (card && isBakeable(card, nowDate)) continue;
     if ((drops[key]?.attempts ?? 0) >= maxAttempts) continue; // tombstoned: retries spent
-    // An absent or unparseable time is NaN, which never compares as inside the wait.
+    const sourceLimitedAt = Date.parse(drops[key]?.sourceLimitedAt ?? '');
+    if (now - sourceLimitedAt < SOURCE_LIMIT_WAIT_MS) continue;
     const noStatedCauseAt = Date.parse(drops[key]?.noStatedCauseAt ?? '');
     if (now - noStatedCauseAt < NO_STATED_CAUSE_WAIT_MS) continue; // no stated cause yet: wait
     const isGem = gems.has(key);
