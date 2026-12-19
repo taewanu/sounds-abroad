@@ -41,7 +41,7 @@ interface CountryLayersProps {
   emphasisedCode: string | null;
   emphasisedIsoNum: number | null;
   hoverable: boolean;
-  dragging: boolean;
+  allowCentreLabel: boolean;
   pickRef: RefObject<PickNamedCountry | null>;
   hoverRef: RefObject<HoverPointer>;
 }
@@ -52,7 +52,7 @@ function CountryLayers({
   emphasisedCode,
   emphasisedIsoNum,
   hoverable,
-  dragging,
+  allowCentreLabel,
   pickRef,
   hoverRef,
 }: CountryLayersProps) {
@@ -68,7 +68,7 @@ function CountryLayers({
       <SelectedCountryFill selectedIsoNum={emphasisedIsoNum} byIsoRings={outlines.byIsoRings} />
       <CountryNameLabel
         hoverable={hoverable}
-        dragging={dragging}
+        allowCentreLabel={allowCentreLabel}
         hoverRef={hoverRef}
         onHoverChange={setHoveredCode}
         selectedCode={emphasisedCode}
@@ -176,7 +176,10 @@ function SceneContent() {
           emphasisedCode={emphasisedCode}
           emphasisedIsoNum={emphasisedIsoNum}
           hoverable={emphasis.kind !== 'off'}
-          dragging={emphasis.kind === 'promise' && previewCode === null}
+          allowCentreLabel={
+            (emphasis.kind === 'promise' && previewCode === null) ||
+            (emphasis.kind === 'rest' && emphasis.atCentre === true)
+          }
           pickRef={pickRef}
           hoverRef={hoverRef}
         />

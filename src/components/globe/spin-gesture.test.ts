@@ -17,6 +17,7 @@ import {
   RELEASE_SPEED,
   RELEASE_STILL_MS,
   REST,
+  sameEmphasis,
 } from './spin-gesture';
 import { STEP_SWEEP } from './spin-select';
 import { TAP_MAX_PX } from './tap-detect';
@@ -278,8 +279,8 @@ const FAIR = cfg({ fair: true });
 test('a press still inside the tap distance promises nothing, so the resting country keeps the emphasis', () => {
   const { state } = run(initGestureState(DENSE), [down(1, 100, 100), move(1, 104, 100, 10)]);
 
-  expect(state.centredCode).toBeNull();
-  expect(emphasisOf(state)).toEqual({ kind: 'rest' });
+  expect(state.dragTarget).toBeNull();
+  expect(emphasisOf(state).kind).toBe('rest');
 });
 
 test('a drag that returns inside the tap distance withdraws its promise, since its release steps', () => {
@@ -289,7 +290,7 @@ test('a drag that returns inside the tap distance withdraws its promise, since i
     move(1, 104, 100, 20),
   ]).state;
 
-  expect(returned.centredCode).toBeNull();
+  expect(returned.dragTarget).toBeNull();
   expect(emphasisOf(returned)).toEqual({ kind: 'rest' });
 });
 
@@ -297,8 +298,12 @@ function slowDragTo({ lat, lon }: LatLon) {
   const start = { ...initGestureState(START), el: lat * DEG, az: lon * DEG + 0.1 };
   const dragged = run(start, drag(2), FAIR).state;
   expect(dragged.az).toBeCloseTo(lon * DEG);
-  const { commands } = run(dragged, [release(2)], FAIR);
-  return { emphasis: emphasisOf(dragged), landings: landings(commands) };
+  const { state, commands } = run(dragged, [release(2)], FAIR);
+  return {
+    emphasis: emphasisOf(dragged),
+    landings: landings(commands),
+    keepsView: state.settleAz === dragged.az && state.settleEl === dragged.el,
+  };
 }
 
 test.each(COUNTRIES)(
@@ -308,6 +313,7 @@ test.each(COUNTRIES)(
     expect(slowDragTo(point)).toEqual({
       emphasis: { kind: 'promise', code: target.code },
       landings: [target.code],
+      keepsView: true,
     });
   },
 );
@@ -320,6 +326,7 @@ test.each([
   expect(slowDragTo(point)).toEqual({
     emphasis: { kind: 'promise', code: nearest },
     landings: [nearest],
+    keepsView: false,
   });
 });
 
@@ -328,7 +335,46 @@ test('a slow drag recognises land at a wrapped longitude far from its capital', 
   expect(slowDragTo({ lat: 64, lon: -150 + 360 })).toEqual({
     emphasis: { kind: 'promise', code: target.code },
     landings: [target.code],
+    keepsView: true,
   });
+});
+
+function dragOverLand() {
+  const start = { ...initGestureState(START), el: 61.855 * DEG, az: 108.435 * DEG + 0.1 };
+  return run(start, drag(2), FAIR).state;
+}
+
+test.each([false, true])(
+  'a slow release over land keeps the camera still (reduced motion %s)',
+  (reducedMotion) => {
+    const dragged = dragOverLand();
+    const config = cfg({ reducedMotion });
+    const { state, commands } = run(dragged, [release(2)], config);
+    expect(landings(commands)).toEqual(['ru']);
+    const view = { az: dragged.az, el: dragged.el, vAz: 0, vEl: 0 };
+    expect(state).toMatchObject(view);
+    expect(emphasisOf(state)).toEqual({ kind: 'rest', atCentre: true });
+    expect(sameEmphasis(emphasisOf(state), REST)).toBe(false);
+    expect(run(state, frames(1), config).state).toMatchObject(view);
+    expect(
+      run(state, [{ type: 'externalSelect', code: 'ru' }, ...frames(100)], config).state,
+    ).toMatchObject(view);
+  },
+);
+
+test('leaving a country preview restores the exact drag position', () => {
+  const dragged = dragOverLand();
+  const { state, commands } = run(dragged, [
+    release(2),
+    ...frames(100),
+    { type: 'cameraPreview', code: START },
+    ...frames(100),
+    { type: 'cameraPreview', code: null },
+    ...frames(100),
+  ]);
+  expect(landings(commands)).toEqual(['ru']);
+  expect(state).toMatchObject({ az: dragged.az, el: dragged.el, settledCode: 'ru' });
+  expect(emphasisOf(state)).toEqual({ kind: 'rest', atCentre: true });
 });
 
 test('a slow release before outlines arrive keeps the current country', () => {
@@ -343,10 +389,10 @@ test('a slow release lands on exactly the country the drag promised, never a dra
 
   const { state, commands } = run(dragged, [release(12), ...frames(600)], FAIR);
 
-  expect(landings(commands)).toEqual([dragged.centredCode]);
+  expect(landings(commands)).toEqual([dragged.dragTarget?.code]);
   expect(commands).toContainEqual(expect.objectContaining({ kind: 'settle', origin: 'gesture' }));
-  expect(state.settledCode).toBe(dragged.centredCode);
-  expect(emphasisOf(state)).toEqual({ kind: 'rest' });
+  expect(state.settledCode).toBe(dragged.dragTarget?.code);
+  expect(emphasisOf(state).kind).toBe('rest');
 });
 
 // At unit sensitivity, a flick converts each px/ms to 6 rad/s.
@@ -360,7 +406,7 @@ test('a release at exactly the release speed still keeps the promise', () => {
   const { state, commands } = run(dragged, [release(1, AT_SPEED_PX, AT_SPEED_MS)], FAIR);
 
   expect(state.mode).toBe('settle');
-  expect(landings(commands)).toEqual([dragged.centredCode]);
+  expect(landings(commands)).toEqual([dragged.dragTarget?.code]);
 });
 
 test('a release just past the release speed flings with the emphasis off and no landing yet', () => {
@@ -424,7 +470,7 @@ test('a release after the finger stopped keeps the promise, however fast it move
   const { state, commands } = run(dragged, [release(3, 40, 10, RELEASE_STILL_MS + 1)], FAIR);
 
   expect(state.mode).toBe('settle');
-  expect(landings(commands)).toEqual([dragged.centredCode]);
+  expect(landings(commands)).toEqual([dragged.dragTarget?.code]);
 });
 
 test('a press that stops a fling emphasises nothing until it promises a country', () => {
@@ -435,7 +481,7 @@ test('a press that stops a fling emphasises nothing until it promises a country'
   const promising = run(caught, [move(1, 140, 100, 150)], FAIR).state;
 
   expect(emphasisOf(caught)).toEqual({ kind: 'off' });
-  expect(emphasisOf(promising)).toEqual({ kind: 'promise', code: promising.centredCode });
+  expect(emphasisOf(promising)).toEqual({ kind: 'promise', code: promising.dragTarget?.code });
 });
 
 test('a fresh gesture state rests, which is the emphasis the shell starts from', () => {
@@ -455,12 +501,12 @@ test('a pointer cancel mid-drag lands on the promised country without a history 
 
   expect(commands).toContainEqual({
     kind: 'settle',
-    code: dragged.centredCode,
+    code: dragged.dragTarget?.code,
     changed: true,
     viaTap: false,
     origin: 'external',
   });
-  expect(emphasisOf(state)).toEqual({ kind: 'rest' });
+  expect(emphasisOf(state).kind).toBe('rest');
 });
 
 test('a slow release under read mode lands nowhere and the next frame parks the globe', () => {
@@ -482,8 +528,8 @@ test('an external landing during a drag withdraws the promise', () => {
 
   const { state } = run(dragged, [{ type: 'externalSelect', code: 'fi' }], FAIR);
 
-  expect(state.centredCode).toBeNull();
-  expect(emphasisOf(state)).toEqual({ kind: 'rest' });
+  expect(state.dragTarget).toBeNull();
+  expect(emphasisOf(state).kind).toBe('rest');
 });
 
 test('a tap on the left half steps to another country west of the current one', () => {

@@ -1,4 +1,4 @@
-import { COUNTRIES } from '@/lib/countries';
+import { COUNTRIES, type CountryEntry } from '@/lib/countries';
 import { countryAt, type IndexedCountry } from '@/lib/country-at-point';
 
 import {
@@ -33,6 +33,11 @@ const shortestAngle = (delta: number) => Math.atan2(Math.sin(delta), Math.cos(de
 
 export type GestureMode = 'idle' | 'drag' | 'fling' | 'settle';
 
+interface DragTarget {
+  code: string;
+  keepView: boolean;
+}
+
 export interface GestureState {
   az: number;
   el: number;
@@ -43,7 +48,8 @@ export interface GestureState {
   settleEl: number;
   settledCode: string;
   previewCode: string | null;
-  centredCode: string | null;
+  dragTarget: DragTarget | null;
+  dragRest: { az: number; el: number } | null;
   caughtFling: boolean;
   pointedCode: string | null;
   hover: HoverPointer;
@@ -133,7 +139,8 @@ export function initGestureState(code: string): GestureState {
     settleEl: startEl,
     settledCode: code,
     previewCode: null,
-    centredCode: null,
+    dragTarget: null,
+    dragRest: null,
     caughtFling: false,
     pointedCode: null,
     hover: NO_HOVER_POINTER,
@@ -152,30 +159,45 @@ export function initGestureState(code: string): GestureState {
 
 const owns = (s: GestureState, id: number) => s.activePointerId === id;
 
-function centredAt({ el, az, settledCode }: GestureState, { countryIndex }: GestureConfig): string {
-  if (countryIndex.length === 0) return settledCode;
-  return (
-    countryAt(countryIndex, { lat: el / DEG, lon: az / DEG }) ?? rankNearest(el, az, 1)[0].code
-  );
+function centredAt(
+  { el, az, settledCode }: GestureState,
+  { countryIndex }: GestureConfig,
+): DragTarget {
+  if (countryIndex.length === 0) return { code: settledCode, keepView: false };
+  const code = countryAt(countryIndex, { lat: el / DEG, lon: az / DEG });
+  return code
+    ? { code, keepView: true }
+    : { code: rankNearest(el, az, 1)[0].code, keepView: false };
 }
 
-export type Emphasis = { kind: 'rest' } | { kind: 'promise'; code: string } | { kind: 'off' };
+export type Emphasis =
+  | { kind: 'rest'; atCentre?: true }
+  | { kind: 'promise'; code: string }
+  | { kind: 'off' };
 
 export const REST: Emphasis = { kind: 'rest' };
+const AT_CENTRE: Emphasis = { kind: 'rest', atCentre: true };
 const OFF: Emphasis = { kind: 'off' };
 
 export function emphasisOf(s: GestureState): Emphasis {
   if (s.previewCode !== null) return { kind: 'promise', code: s.previewCode };
-  if (s.centredCode !== null) return { kind: 'promise', code: s.centredCode };
-  return s.mode === 'fling' || (s.mode === 'drag' && s.caughtFling) ? OFF : REST;
+  if (s.dragTarget !== null) return { kind: 'promise', code: s.dragTarget.code };
+  if (s.mode === 'fling' || (s.mode === 'drag' && s.caughtFling)) return OFF;
+  return s.dragRest && s.az === s.dragRest.az && s.el === s.dragRest.el ? AT_CENTRE : REST;
 }
 
 export function sameEmphasis(a: Emphasis, b: Emphasis): boolean {
   if (a.kind === 'promise' && b.kind === 'promise') return a.code === b.code;
+  if (a.kind === 'rest' && b.kind === 'rest') return a.atCentre === b.atCentre;
   return a.kind === b.kind;
 }
 
-function setCameraTarget(s: GestureState, country: { lon: number; lat: number }) {
+function setCameraTarget(s: GestureState, country: CountryEntry) {
+  if (s.dragRest && country.code === s.settledCode) {
+    s.settleAz = s.dragRest.az;
+    s.settleEl = s.dragRest.el;
+    return;
+  }
   s.settleAz = country.lon * DEG;
   s.settleEl = country.lat * DEG;
 }
@@ -184,23 +206,37 @@ function settleTo(
   s: GestureState,
   commands: GestureCommand[],
   cfg: GestureConfig,
-  code: string | null,
-  viaTap = false,
-  origin: SettleOrigin = 'gesture',
+  {
+    code,
+    keepView = false,
+    viaTap = false,
+    origin = 'gesture',
+  }: {
+    code: string;
+    keepView?: boolean;
+    viaTap?: boolean;
+    origin?: SettleOrigin;
+  },
 ): void {
-  const country = code ? COUNTRY_BY_CODE.get(code) : null;
+  const country = COUNTRY_BY_CODE.get(code);
   if (!country) {
     s.mode = 'idle';
     return;
   }
-  setCameraTarget(s, country);
+  // Tap steps follow the row of the selected country even when a drag stops far from its capital.
   if (!viaTap) {
-    s.stepAz = s.settleAz;
-    s.stepEl = s.settleEl;
+    s.stepAz = country.lon * DEG;
+    s.stepEl = country.lat * DEG;
+  }
+  s.dragRest = keepView ? { az: s.az, el: s.el } : null;
+  if (keepView) {
+    s.vAz = 0;
+    s.vEl = 0;
   }
   // Landing on the same country must still reopen the chart and restore the tour hint.
   const changed = s.settledCode !== country.code;
   s.settledCode = country.code;
+  setCameraTarget(s, country);
   commands.push({
     kind: 'settle',
     code: country.code,
@@ -237,7 +273,7 @@ function runStep(
   const step = pickStep(s.stepEl, s.stepAz, side === 'left' ? -1 : 1);
   s.stepAz = step.az;
   // The tour must not count a tap as a flick.
-  settleTo(s, commands, cfg, step.code, true);
+  settleTo(s, commands, cfg, { code: step.code, viaTap: true });
 }
 
 function runPick(s: GestureState, commands: GestureCommand[], cfg: GestureConfig, code: string) {
@@ -246,10 +282,11 @@ function runPick(s: GestureState, commands: GestureCommand[], cfg: GestureConfig
     return;
   }
   if (code === s.settledCode) returnToSettle(s, cfg);
-  else settleTo(s, commands, cfg, code);
+  else settleTo(s, commands, cfg, { code });
 }
 
 function anchorAtCamera(s: GestureState): void {
+  s.dragRest = null;
   s.settleAz = s.az;
   s.settleEl = s.el;
   s.stepAz = s.az;
@@ -262,7 +299,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
 
   switch (event.type) {
     case 'outlinesReady':
-      if (s.centredCode !== null) s.centredCode = centredAt(s, cfg);
+      if (s.dragTarget !== null) s.dragTarget = centredAt(s, cfg);
       break;
 
     case 'hover': {
@@ -288,7 +325,11 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
     case 'pointerDown': {
       if (cfg.readMode) break;
       if (s.activePointerId !== null) break;
-      s.previewCode = null;
+      if (s.previewCode) {
+        s.previewCode = null;
+        const current = COUNTRY_BY_CODE.get(s.settledCode);
+        if (current) setCameraTarget(s, current);
+      }
       s.caughtFling = s.mode === 'fling';
       if (s.caughtFling) anchorAtCamera(s);
       // A press can cross the hold boundary before the next hover move.
@@ -338,15 +379,15 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       s.lastX = event.x;
       s.lastY = event.y;
       s.lastT = event.t;
-      s.centredCode = isTap({ x: s.downX, y: s.downY }, event) ? null : centredAt(s, cfg);
+      s.dragTarget = isTap({ x: s.downX, y: s.downY }, event) ? null : centredAt(s, cfg);
       break;
     }
 
     case 'pointerUp': {
       if (s.activePointerId === null || !owns(s, event.id)) break;
       s.activePointerId = null;
-      const promised = s.centredCode;
-      s.centredCode = null;
+      const promised = s.dragTarget;
+      s.dragTarget = null;
       commands.push({ kind: 'releasePointer', id: event.id });
 
       if (isTap({ x: s.downX, y: s.downY }, event)) {
@@ -378,10 +419,10 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       if (s.activePointerId === null || !owns(s, event.id)) break;
       s.activePointerId = null;
       s.hover = NO_HOVER_POINTER;
-      const promised = s.centredCode;
-      s.centredCode = null;
+      const promised = s.dragTarget;
+      s.dragTarget = null;
       commands.push({ kind: 'releasePointer', id: event.id });
-      settleTo(s, commands, cfg, promised ?? centredAt(s, cfg), false, 'external');
+      settleTo(s, commands, cfg, { ...(promised ?? centredAt(s, cfg)), origin: 'external' });
       break;
     }
 
@@ -395,10 +436,10 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
         commands.push({ kind: 'releasePointer', id: s.activePointerId });
         s.activePointerId = null;
         s.hover = NO_HOVER_POINTER;
-        s.centredCode = null;
+        s.dragTarget = null;
       }
       s.previewCode = null;
-      settleTo(s, commands, cfg, event.code, false, 'external');
+      settleTo(s, commands, cfg, { code: event.code, origin: 'external' });
       break;
     }
 
@@ -434,7 +475,9 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
         s.vAz *= decay;
         s.vEl *= decay;
         if (Math.hypot(s.vAz, s.vEl) < SETTLE_VEL) {
-          settleTo(s, commands, cfg, pickSnapCountry(s.el, s.az, cfg.visited, cfg.fair, event.rng));
+          settleTo(s, commands, cfg, {
+            code: pickSnapCountry(s.el, s.az, cfg.visited, cfg.fair, event.rng),
+          });
         }
       } else if (s.mode === 'settle') {
         const dtc = Math.min(dt, 0.05);

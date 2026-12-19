@@ -30,7 +30,7 @@ function visibleGlobeBounds(canvas: HTMLCanvasElement, sheet: Element | null): S
 interface CountryNameLabelProps {
   selectedCode: string | null;
   hoverable: boolean;
-  dragging: boolean;
+  allowCentreLabel: boolean;
   byIsoRings: Map<number, CountryRings>;
   index: readonly IndexedCountry[];
   pickRef: RefObject<PickNamedCountry | null>;
@@ -41,7 +41,7 @@ interface CountryNameLabelProps {
 export function CountryNameLabel({
   selectedCode,
   hoverable,
-  dragging,
+  allowCentreLabel,
   byIsoRings,
   index,
   pickRef,
@@ -82,7 +82,7 @@ export function CountryNameLabel({
     const fallback =
       hovered && cursor
         ? { x: cursor.x + bounds.left, y: cursor.y + bounds.top }
-        : dragging
+        : allowCentreLabel
           ? 'centre'
           : null;
     const point =
