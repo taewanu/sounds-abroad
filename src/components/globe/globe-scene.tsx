@@ -89,16 +89,17 @@ function SceneContent() {
   const readMode = useGlobeChart((s) => s.readMode);
   const shuffleSignal = useGlobeChart((s) => s.shuffleSignal);
 
+  const [emphasis, setEmphasis] = useState<Emphasis>(REST);
   const [outlines, setOutlines] = useState<CountryOutlines | null>(null);
+  // A failed request can retry on the next gesture or navigation without remounting the globe.
   useEffect(() => {
-    void getCountryOutlinesPromise().then(setOutlines);
-  }, []);
+    if (!outlines) void getCountryOutlinesPromise().then(setOutlines);
+  }, [outlines, selectedCode, emphasis.kind]);
   const countryIndex = useMemo(
     () => (outlines ? indexCountryRings(outlines.byIsoRings) : []),
     [outlines],
   );
 
-  const [emphasis, setEmphasis] = useState<Emphasis>(REST);
   const pickRef = useRef<PickNamedCountry | null>(null);
   const hoverRef = useRef<HoverPointer>(NO_HOVER_POINTER);
   const emphasisedCode =

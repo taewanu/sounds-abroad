@@ -111,6 +111,7 @@ export interface GestureConfig {
 }
 
 export type GestureEvent =
+  | { type: 'outlinesReady' }
   | {
       type: 'pointerDown';
       id: number;
@@ -324,6 +325,10 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
   const commands: GestureCommand[] = [];
 
   switch (event.type) {
+    case 'outlinesReady':
+      if (s.centredCode !== null) s.centredCode = centredAt(s, cfg);
+      break;
+
     case 'hover': {
       const next = moveHover(
         s.hover,

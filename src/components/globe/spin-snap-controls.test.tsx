@@ -3,6 +3,7 @@ import { expect, test, vi } from 'vitest';
 
 import { COUNTRIES } from '@/lib/countries';
 
+import { index } from './country-index.fixture';
 import { NO_HOVER_POINTER } from './hover-pointer';
 import { SpinSnapControls } from './spin-snap-controls';
 
@@ -63,6 +64,35 @@ test('canvas presses follow read mode changes without remounting the globe', () 
   click(mouse);
   expect(props.onSettle).toHaveBeenCalledExactlyOnceWith(hovered.code, true, false, 'gesture');
 });
+
+test.each(['pointerUp', 'pointerCancel'] as const)(
+  'outlines arriving during a stationary drag update the highlight and %s landing',
+  (end) => {
+    const props = controlProps();
+    const { rerender } = render(<SpinSnapControls {...props} />);
+    const degreesPerPixel = (0.005 * 180) / Math.PI;
+    const held = {
+      ...mouse,
+      buttons: 1,
+      clientX: mouse.clientX + (initial.lon + 150) / degreesPerPixel,
+      clientY: mouse.clientY + (64 - initial.lat) / degreesPerPixel,
+    };
+    fireEvent.pointerDown(canvas, mouse);
+    fireEvent.pointerMove(canvas, held);
+    fireEvent.pointerMove(canvas, held);
+    expect(props.onEmphasisChange).toHaveBeenLastCalledWith({ kind: 'promise', code: 'ca' });
+
+    rerender(<SpinSnapControls {...props} countryIndex={index} />);
+    expect(props.onEmphasisChange).toHaveBeenLastCalledWith({ kind: 'promise', code: 'us' });
+    fireEvent[end](canvas, { ...held, buttons: 0 });
+    expect(props.onSettle).toHaveBeenCalledExactlyOnceWith(
+      'us',
+      false,
+      false,
+      end === 'pointerUp' ? 'gesture' : 'external',
+    );
+  },
+);
 
 test.each(['mouse', 'pen'])('a first %s press picks land without a hover move', (pointerType) => {
   const onSettle = renderControls();
