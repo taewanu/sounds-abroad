@@ -1,11 +1,14 @@
 import { type Camera, Vector3 } from 'three';
 
 import { COUNTRIES, type CountryEntry } from '@/lib/countries';
+import type { IndexedCountry } from '@/lib/country-at-point';
 import { countryLabelPoint } from '@/lib/country-label-point';
 import type { CountryRings } from '@/lib/country-outlines';
 import { latLonToVec3 } from '@/lib/lat-lon-to-vec3';
 
 import { lensPoint } from './country-lens';
+import { pickHoverCountry } from './spin-select';
+import type { Point } from './tap-detect';
 
 const lensedAt = new Vector3();
 const lensAxis = new Vector3();
@@ -26,7 +29,7 @@ function labelAnchor(rings: CountryRings, country: CountryEntry): Vector3 {
   return anchor;
 }
 
-export interface NamedCountry {
+interface NamedCountry {
   country: CountryEntry;
   anchor: Vector3;
 }
@@ -76,54 +79,41 @@ export function inScreenBounds([x, y]: readonly [number, number], bounds: Screen
   );
 }
 
-// The globe names one country at a time: a hovered country takes the name over only while
-// no landing holds it and the hovered label point is visible (facing the camera and inside
-// the uncovered viewport), since a hidden label point would blank the name.
-export function namedCountry(
-  hovered: NamedCountry | null,
-  selected: NamedCountry | null,
-  cameraPosition: Vector3,
-  selectedHoldsName: boolean,
-  inBounds: (anchor: Vector3) => boolean = () => true,
-): NamedCountry | null {
-  return hovered &&
-    !selectedHoldsName &&
-    facesCamera(hovered.anchor, cameraPosition) &&
-    inBounds(hovered.anchor)
-    ? hovered
-    : selected;
+// Hover and press both test the exposed land, even before its label has rendered.
+export function pickVisibleCountry(
+  camera: Camera,
+  size: { width: number; height: number },
+  index: readonly IndexedCountry[],
+  magnify: number,
+  bounds: ScreenBounds,
+  x: number,
+  y: number,
+) {
+  if (!inScreenBounds([x, y], bounds)) return null;
+  return pickHoverCountry(camera, size.width, size.height, x, y, index, magnify);
 }
 
-// A press can arrive before the next hover frame, so resolve its own hit against the labels.
-export function visibleCountryName(
-  hovered: NamedCountry | null,
-  selected: NamedCountry | null,
-  cameraPosition: Vector3,
-  selectedHoldsName: boolean,
-  mounted: { hovered: boolean; selected: boolean },
-  inBounds: (anchor: Vector3) => boolean = () => true,
-) {
-  const sameCountry = hovered?.country.code === selected?.country.code;
-  const picked = namedCountry(
-    sameCountry ? null : hovered,
-    selected,
-    cameraPosition,
-    selectedHoldsName,
-    inBounds,
-  );
-  const shown = picked === hovered && !mounted.hovered ? selected : picked;
-  const canShow = (entry: NamedCountry) =>
-    (entry === selected ? mounted.selected : mounted.hovered) &&
-    facesCamera(entry.anchor, cameraPosition) &&
-    inBounds(entry.anchor);
-  const visible = shown && canShow(shown) ? shown : null;
-  return {
-    visible,
-    targetAt: (code: string | null) => {
-      if (!code || selectedHoldsName) return null;
-      // The selected tag can still be hidden by a hover that the pointer just left.
-      if (selected && code === selected.country.code) return canShow(selected) ? code : null;
-      return visible?.country.code === code ? code : null;
-    },
-  };
+export function labelPosition(
+  anchor: Vector3,
+  camera: Camera,
+  size: { width: number; height: number },
+  magnify: number,
+  bounds: ScreenBounds,
+  cursor: Point | null,
+  label: { offsetWidth: number; offsetHeight: number },
+): [number, number] | null {
+  if (facesCamera(anchor, camera.position)) {
+    const point = projectLabelPoint(anchor, camera, size, magnify);
+    if (inScreenBounds(point, bounds)) return point;
+  }
+  // Outlying land can be visible even when the country's main label is not.
+  if (!cursor || !inScreenBounds([cursor.x, cursor.y], bounds)) return null;
+  const halfWidth = label.offsetWidth / 2;
+  const halfHeight = label.offsetHeight / 2;
+  const gap = halfHeight + 12;
+  const y = cursor.y - gap < bounds.top + halfHeight ? cursor.y + gap : cursor.y - gap;
+  return [
+    Math.max(bounds.left + halfWidth, Math.min(bounds.right - halfWidth, cursor.x)),
+    Math.min(bounds.bottom - halfHeight, y),
+  ];
 }

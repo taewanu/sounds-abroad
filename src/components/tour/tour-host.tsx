@@ -4,6 +4,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 
 import type { SnapState } from '@/components/chart-sheet/sheet';
+import { isTap } from '@/components/globe/tap-detect';
 import { ESCAPE_LAYER, useEscapeLayer } from '@/components/use-escape-layer';
 import { globeChartStore, useGlobeChart } from '@/lib/globe-chart-store';
 import { tourBridge } from '@/lib/tour-bridge';
@@ -104,17 +105,33 @@ function TourRunner({ beats, snap, currentTrackKey, selectedCode, onDone }: Tour
   useEffect(() => {
     if (beat !== 'gesture') return;
     const onDown = (e: PointerEvent) => {
+      if (press) return;
       const target = e.target as HTMLElement | null;
       // Engage on a globe grab, not on the other interactive surfaces in view:
       // a tap on the badge, the X, or the peek sheet isn't the user flicking.
       if (target?.closest('[data-testid="tour-badge"], [data-testid="chart-sheet"]')) return;
+      press = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
       setEngaged(true);
+    };
+    let press: { pointerId: number; x: number; y: number } | null = null;
+    const onEnd = (e: PointerEvent) => {
+      if (!press || press.pointerId !== e.pointerId) return;
+      // Clicking the selected country emits no landing to restore the hand.
+      if (e.type === 'pointercancel' || isTap(press, { x: e.clientX, y: e.clientY }))
+        setEngaged(false);
+      press = null;
     };
     window.addEventListener('pointerdown', onDown, {
       capture: true,
       passive: true,
     });
-    return () => window.removeEventListener('pointerdown', onDown, { capture: true });
+    window.addEventListener('pointerup', onEnd, true);
+    window.addEventListener('pointercancel', onEnd, true);
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('pointerup', onEnd, true);
+      window.removeEventListener('pointercancel', onEnd, true);
+    };
   }, [beat]);
 
   // A settle ends the spin: if it changed the country the gesture beat advances

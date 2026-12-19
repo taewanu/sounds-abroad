@@ -28,7 +28,6 @@ const SNAP_OMEGA = 17; // snap spring frequency: higher settles faster
 // the globe; the cap turns that into a steady glide. Small post-fling snaps
 // stay under it, so their feel is untouched.
 const MAX_SETTLE_VEL = 7;
-export const TAP_MAX_PX = 8; // press-to-release drift under which a gesture is a tap
 // Provisional until tuned on a device: the release spin speed (rad/s) above which
 // the centred country can no longer be read, so the landing is drawn rather than
 // promised.
@@ -331,14 +330,16 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       if (s.activePointerId !== null) break;
       s.caughtFling = s.mode === 'fling';
       if (s.caughtFling) anchorAtCamera(s);
-      // A flick names nothing, so a click that catches one points at nothing.
-      const primary = isPrimaryClick(event);
-      s.pointedCode = primary && !s.caughtFling && !s.hover.aimedAt ? event.named : null;
-      // Keep the selected label clickable between a stationary release and the next frame.
+      // A press can cross the hold boundary before the next hover move.
+      const at = { x: event.x, y: event.y };
+      const hover = isPrimaryClick(event)
+        ? moveHover(s.hover, { pointerId: event.id, pointerType: event.pointerType }, at)
+        : NO_HOVER_POINTER;
+      s.pointedCode = hover.owner && !s.caughtFling && !hover.aimedAt ? event.named : null;
       s.hover = {
-        cursor: s.pointedCode === s.settledCode ? { x: event.x, y: event.y } : null,
+        cursor: s.pointedCode === s.settledCode ? at : null,
         aimedAt: null,
-        owner: primary ? { pointerId: event.id, pointerType: event.pointerType } : null,
+        owner: hover.owner,
       };
       s.mode = 'drag';
       s.vAz = 0;
@@ -383,7 +384,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       s.lastY = event.y;
       s.lastT = event.t;
       // A press inside the tap distance steps if released there, so it promises nothing.
-      s.centredCode = isTap({ x: s.downX, y: s.downY }, event, TAP_MAX_PX) ? null : centredAt(s);
+      s.centredCode = isTap({ x: s.downX, y: s.downY }, event) ? null : centredAt(s);
       break;
     }
 
@@ -394,7 +395,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       s.centredCode = null;
       commands.push({ kind: 'releasePointer', id: event.id });
 
-      if (isTap({ x: s.downX, y: s.downY }, { x: event.x, y: event.y }, TAP_MAX_PX)) {
+      if (isTap({ x: s.downX, y: s.downY }, event)) {
         if (s.pointedCode === null) runStep(s, commands, cfg, event.side);
         else runPick(s, commands, cfg, s.pointedCode);
       } else {
@@ -440,6 +441,8 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       if (!event.code || event.code === s.settledCode || !COUNTRY_BY_CODE.has(event.code)) {
         break;
       }
+      // A different URL country ends the previous landing's hold, even under a still cursor.
+      if (s.hover.aimedAt) s.hover = { ...s.hover, aimedAt: null };
       // A landing ends any press in progress, so the finger's later moves,
       // release, or cancel can't pull the globe off it.
       if (s.activePointerId !== null) {

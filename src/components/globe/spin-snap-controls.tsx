@@ -150,17 +150,14 @@ export function SpinSnapControls({
       const { state, commands } = reduce(sim.current, event, cfg.current);
       sim.current = state;
       hoverRef.current = state.hover;
-      for (const command of commands) {
-        if (command.kind === 'settle') pickRef.current = null;
-        runCommand(command, el);
-      }
+      for (const command of commands) runCommand(command, el);
       const next = emphasisOf(state);
       if (!sameEmphasis(next, emphasis.current)) {
         emphasis.current = next;
         onEmphasisChangeRef.current(next);
       }
     },
-    [gl, runCommand, hoverRef, pickRef],
+    [gl, runCommand, hoverRef],
   );
 
   // Follow external selection: when the URL country changes (the a11y list, a

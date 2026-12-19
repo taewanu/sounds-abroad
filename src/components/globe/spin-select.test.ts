@@ -12,6 +12,7 @@ import { buildCountryOutlines } from '@/lib/country-outlines';
 import { latLonToVec3 } from '@/lib/lat-lon-to-vec3';
 
 import { LENS_DRAG_MAGNIFY, LENS_RADIUS, lensPoint } from './country-lens';
+import { facesCamera, namedEntry, labelPosition, pickVisibleCountry } from './country-name-pick';
 import { pickHoverCountry, pickSnapCountry, pickStep, rankNearest } from './spin-select';
 
 const GLOBE_RADIUS = 3.5;
@@ -55,6 +56,39 @@ function screenOf(code: string, camera: Camera): Vector2 {
   const ndc = directionOf(code).project(camera);
   return new Vector2(((ndc.x + 1) / 2) * SIZE, ((1 - ndc.y) / 2) * SIZE);
 }
+
+test('visible outlying land stays selectable when its main label is beyond the horizon', () => {
+  const camera = cameraFacing(directionOf('jp'));
+  const outlyingLand = latLonToVec3(61, -158);
+  const country = namedEntry('us', byIsoRings)!;
+  expect(facesCamera(outlyingLand, camera.position)).toBe(true);
+  expect(facesCamera(country.anchor, camera.position)).toBe(false);
+  const point = outlyingLand.project(camera);
+  const cursor = { x: ((point.x + 1) * SIZE) / 2, y: ((1 - point.y) * SIZE) / 2 };
+  const size = { width: SIZE, height: SIZE };
+  const bounds = { left: 0, top: 0, right: SIZE, bottom: SIZE };
+  const pick = (x: number, y: number) => pickVisibleCountry(camera, size, index, 1, bounds, x, y);
+  expect(pick(cursor.x, cursor.y)).toBe(country.country.code);
+  expect(pick(0, 0)).toBeNull();
+  expect(pick(SIZE / 2, SIZE / 2)).toBe('jp');
+  expect(
+    labelPosition(country.anchor, camera, size, 1, bounds, cursor, {
+      offsetWidth: 90,
+      offsetHeight: 16,
+    }),
+  ).toEqual([cursor.x, cursor.y - 20]);
+  expect(
+    pickVisibleCountry(
+      camera,
+      size,
+      index,
+      1,
+      { ...bounds, bottom: cursor.y - 1 },
+      cursor.x,
+      cursor.y,
+    ),
+  ).toBeNull();
+});
 
 test.each(COUNTRIES.map((c) => [c.code, c] as const))(
   'pickHoverCountry names the country whose label point is under the cursor (%s)',

@@ -1,10 +1,8 @@
-import { Vector3 } from 'three';
 import { expect, test } from 'vitest';
 
 import { COUNTRIES } from '@/lib/countries';
 
-import { visibleCountryName } from './country-name-pick';
-import { NO_HOVER_POINTER, targetForPointer } from './hover-pointer';
+import { LANDING_NAME_HOLD_PX, NO_HOVER_POINTER, targetForPointer } from './hover-pointer';
 import { flickToSpin } from './spin-feel';
 import {
   emphasisOf,
@@ -17,9 +15,9 @@ import {
   RELEASE_SPEED,
   RELEASE_STILL_MS,
   REST,
-  TAP_MAX_PX,
 } from './spin-gesture';
 import { STEP_SWEEP } from './spin-select';
+import { TAP_MAX_PX } from './tap-detect';
 
 const DEG = Math.PI / 180;
 const START = 'us';
@@ -516,19 +514,34 @@ test('a stationary click steps after a landing even when the cursor still points
   expect(first.state.settledCode).toBe(pointed);
   expect(first.state.hover.aimedAt).toEqual({ x: 100, y: 100 });
 
-  const selected = { country: country(pointed), anchor: new Vector3(0, 0, 1) };
-  const { targetAt } = visibleCountryName(
-    selected,
-    selected,
-    new Vector3(0, 0, 3.5),
-    first.state.hover.aimedAt !== null,
-    { hovered: true, selected: true },
-  );
   const second = run(first.state, [
-    down(1, 100, 100, 200, { named: targetAt(pointed) }),
+    down(1, 100, 100, 200, { named: pointed }),
     up(1, 100, 100, 216, 'left'),
   ]);
   expect(landings(second.commands)).toEqual([ringOf(pointed, -1)[0]]);
+});
+
+test('navigating back releases the landing hold for a click at the same point', () => {
+  const target = pointedEast();
+  const pick = click(target, 'left');
+  const landed = run(initGestureState(START), pick).state;
+  const echo = reduce(landed, { type: 'externalSelect', code: target }, CFG).state;
+  expect(echo.hover.aimedAt).toEqual({ x: 100, y: 100 });
+
+  const back = reduce(echo, { type: 'externalSelect', code: START }, CFG).state;
+  expect(back.hover.aimedAt).toBeNull();
+  expect(run(back, pick).state.settledCode).toBe(target);
+});
+
+test('a press beyond the landing hold selects even before a hover move arrives', () => {
+  const target = pointedEast();
+  const landed = run(initGestureState(START), click(target, 'left')).state;
+  const x = 100 + LANDING_NAME_HOLD_PX + 1;
+  const { commands } = run(landed, [
+    down(1, x, 100, 50, { named: target }),
+    up(1, x, 100, 60, 'left'),
+  ]);
+  expect(landings(commands)).toEqual([]);
 });
 
 test('a landing suppresses the previous frame’s target until the pointer moves away', () => {
@@ -551,19 +564,11 @@ test.each(['mouse', 'pen'])(
       down(1, 100, 100, 0, { named: START, pointerType }),
       ...frames(3),
     ]).state;
-    const { cursor, owner } = held.hover;
-    const selected = { country: country(START), anchor: new Vector3(0, 0, 1) };
-    const { targetAt } = visibleCountryName(
-      cursor && selected,
-      selected,
-      new Vector3(0, 0, 3.5),
-      held.hover.aimedAt !== null,
-      { hovered: false, selected: true },
-    );
+    const { owner } = held.hover;
     const named = targetForPointer(
       owner,
       { pointerId: 1, pointerType, clientX: 100, clientY: 100 },
-      () => targetAt(START),
+      () => START,
     );
     const second = run(held, [
       up(1, 100, 100, 50, 'left'),

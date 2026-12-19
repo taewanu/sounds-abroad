@@ -1,35 +1,19 @@
 import { Html } from '@react-three/drei';
-import { useFrame } from '@react-three/fiber';
+import { useThree } from '@react-three/fiber';
 import { useRef, type RefObject } from 'react';
-import { type Camera, type Object3D, Vector3 } from 'three';
+import type { Camera, Object3D } from 'three';
 
 import type { IndexedCountry } from '@/lib/country-at-point';
 import type { CountryRings } from '@/lib/country-outlines';
 
 import { lensUniforms } from './country-lens';
 import {
-  inScreenBounds,
+  labelPosition,
   namedEntry,
-  type NamedCountry,
-  projectLabelPoint,
+  pickVisibleCountry,
   type ScreenBounds,
-  visibleCountryName,
 } from './country-name-pick';
-import type { PickNamedCountry } from './hover-pointer';
-import { pickHoverCountry } from './spin-select';
-
-const anchorAt = new Vector3();
-
-// Projects a tag where the lens draws its land. It runs as drei projects the tag, with
-// that frame's camera, so the name never trails the magnified land.
-function lensedScreenPosition(
-  el: Object3D,
-  camera: Camera,
-  size: { width: number; height: number },
-): [number, number] {
-  anchorAt.setFromMatrixPosition(el.matrixWorld);
-  return projectLabelPoint(anchorAt, camera, size, lensUniforms.uLensMagnify.value);
-}
+import type { HoverPointer, PickNamedCountry } from './hover-pointer';
 
 // The uncovered part of the viewport in canvas-local pixels: the canvas rises with
 // --globe-lift while the opaque chart sheet covers its bottom edge.
@@ -45,107 +29,77 @@ function visibleGlobeBounds(canvas: HTMLCanvasElement, sheet: Element | null): S
 }
 
 interface CountryNameLabelProps {
-  hoveredCode: string | null;
   selectedCode: string | null;
-  selectedHoldsName: boolean;
+  hoverable: boolean;
   byIsoRings: Map<number, CountryRings>;
   index: readonly IndexedCountry[];
   pickRef: RefObject<PickNamedCountry | null>;
+  hoverRef: RefObject<HoverPointer>;
+  onHoverChange: (code: string | null) => void;
 }
 
-// Names a country on its land, away from its borders, rather than at the capital
-// the globe centres on.
 export function CountryNameLabel({
-  hoveredCode,
   selectedCode,
-  selectedHoldsName,
+  hoverable,
   byIsoRings,
   index,
   pickRef,
+  hoverRef,
+  onHoverChange,
 }: CountryNameLabelProps) {
   const selected = namedEntry(selectedCode, byIsoRings);
-  const hoveredEntry = namedEntry(hoveredCode, byIsoRings);
-  // Hovering the selected country reuses its tag rather than mounting a second one.
-  const hovered = hoveredEntry?.country.code === selectedCode ? null : hoveredEntry;
-  const selectedRef = useRef<HTMLSpanElement>(null);
-  const hoveredRef = useRef<HTMLSpanElement>(null);
+  const tag = useRef<HTMLSpanElement>(null);
+  const canvas = useThree((state) => state.gl.domElement);
   const sheetRef = useRef<Element | null>(null);
+  const reported = useRef<string | null>(null);
 
-  // Which name shows depends on the camera and sheet position, so each frame toggles
-  // the two labels directly rather than re-rendering.
-  useFrame(({ camera, gl, size }) => {
+  // Update the name as drei positions it so it never spends a frame on the previous country.
+  function placeLabel(_: Object3D, camera: Camera, size: { width: number; height: number }) {
     if (!sheetRef.current?.isConnected) {
       sheetRef.current = document.querySelector('[data-testid="chart-sheet"]');
     }
-    camera.updateMatrixWorld();
-    const bounds = visibleGlobeBounds(gl.domElement, sheetRef.current);
-    const inBounds = (anchor: Vector3) =>
-      inScreenBounds(
-        projectLabelPoint(anchor, camera, size, lensUniforms.uLensMagnify.value),
+    const readBounds = () => visibleGlobeBounds(canvas, sheetRef.current);
+    const bounds = readBounds();
+    const magnify = lensUniforms.uLensMagnify.value;
+    // The sheet can move the canvas between the last hover frame and a press.
+    const pick = (x: number, y: number, area = readBounds()) =>
+      pickVisibleCountry(camera, size, index, magnify, area, x + area.left, y + area.top);
+    pickRef.current = hoverable ? pick : null;
+    const { cursor, aimedAt } = hoverRef.current;
+    const code = hoverable && cursor ? pick(cursor.x, cursor.y, bounds) : null;
+    if (reported.current !== code) {
+      reported.current = code;
+      onHoverChange(code);
+    }
+
+    const label = tag.current;
+    if (!label) return [0, 0];
+    const hovered = !aimedAt && code ? namedEntry(code, byIsoRings) : null;
+    const entry = hovered ?? selected;
+    if (entry && label.textContent !== entry.country.name) label.textContent = entry.country.name;
+    const point =
+      entry &&
+      labelPosition(
+        entry.anchor,
+        camera,
+        size,
+        magnify,
         bounds,
+        hovered && cursor ? { x: cursor.x + bounds.left, y: cursor.y + bounds.top } : null,
+        label,
       );
-    // drei mounts a new tag's text in a later task, so the selected name stays until it lands.
-    const { visible, targetAt } = visibleCountryName(
-      hoveredEntry,
-      selected,
-      camera.position,
-      selectedHoldsName,
-      { hovered: hoveredRef.current !== null, selected: selectedRef.current !== null },
-      inBounds,
-    );
-    setVisible(selectedRef, visible !== null && visible === selected);
-    setVisible(hoveredRef, visible !== null && visible === hovered);
-    pickRef.current = (x, y) => {
-      const rect = gl.domElement.getBoundingClientRect();
-      return targetAt(
-        pickHoverCountry(
-          camera,
-          size.width,
-          size.height,
-          x - rect.left,
-          y - rect.top,
-          index,
-          lensUniforms.uLensMagnify.value,
-        ),
-      );
-    };
-  });
+    label.style.visibility = point ? 'visible' : 'hidden';
+    return point ?? [0, 0];
+  }
 
   return (
-    <>
-      {selected && <NameTag entry={selected} tagRef={selectedRef} />}
-      {hovered && <NameTag entry={hovered} tagRef={hoveredRef} />}
-    </>
-  );
-}
-
-function setVisible(ref: RefObject<HTMLSpanElement | null>, visible: boolean) {
-  if (ref.current) ref.current.style.visibility = visible ? 'visible' : 'hidden';
-}
-
-interface NameTagProps {
-  entry: NamedCountry;
-  tagRef: RefObject<HTMLSpanElement | null>;
-}
-
-function NameTag({ entry, tagRef }: NameTagProps) {
-  return (
-    // drei applies its pointerEvents prop only in transform mode, so the wrapper
-    // class keeps a press on the label falling through to the globe canvas.
-    <Html
-      position={entry.anchor}
-      calculatePosition={lensedScreenPosition}
-      wrapperClass="pointer-events-none"
-    >
+    <Html calculatePosition={placeLabel} wrapperClass="pointer-events-none">
       <span
-        ref={tagRef}
+        ref={tag}
         data-testid="country-name-label"
-        // Hidden until the first frame decides which name shows and whether it faces the camera.
         style={{ visibility: 'hidden' }}
         className="absolute -translate-x-1/2 -translate-y-1/2 text-micro font-semibold tracking-[0.14em] whitespace-nowrap text-fg-1 uppercase select-none [text-shadow:0_0_2px_var(--color-void),0_0_6px_var(--color-void),0_0_12px_rgba(5,6,8,0.9)]"
-      >
-        {entry.country.name}
-      </span>
+      />
     </Html>
   );
 }

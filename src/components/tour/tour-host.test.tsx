@@ -301,4 +301,20 @@ describe('TourHost', () => {
 
     document.body.removeChild(sheet);
   });
+
+  test('a click without a landing restores the hand while a released spin waits for its landing', () => {
+    stubMatchMedia(false);
+    const { queryByTestId } = renderHost();
+    makeGlobeReady();
+
+    fireEvent.pointerDown(document.body, { pointerId: 1, clientX: 100 });
+    fireEvent.pointerUp(document.body, { pointerId: 2, clientX: 100 });
+    expect(queryByTestId('tour-flick-hint')).toBeNull();
+    fireEvent.pointerUp(document.body, { pointerId: 1, clientX: 104 });
+    expect(queryByTestId('tour-flick-hint')).toBeTruthy();
+
+    fireEvent.pointerDown(document.body, { pointerId: 1, clientX: 100 });
+    fireEvent.pointerUp(document.body, { pointerId: 1, clientX: 180 });
+    expect(queryByTestId('tour-flick-hint')).toBeNull();
+  });
 });

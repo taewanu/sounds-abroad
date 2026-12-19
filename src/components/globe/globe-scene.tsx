@@ -1,6 +1,6 @@
 'use client';
 
-import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Canvas, useThree } from '@react-three/fiber';
 import {
   type RefObject,
   Suspense,
@@ -16,7 +16,7 @@ import { PerspectiveCamera } from 'three';
 import { SONGS_CHART } from '@/lib/chart-ref';
 import { chartPath, countryCodeFromPath } from '@/lib/chart-url';
 import { COUNTRIES } from '@/lib/countries';
-import { type IndexedCountry, indexCountryRings } from '@/lib/country-at-point';
+import { indexCountryRings } from '@/lib/country-at-point';
 import type { CountryOutlines } from '@/lib/country-outlines';
 import { addVisited, pickShuffleCountry } from '@/lib/fairness-draw';
 import { globeChartStore, useGlobeChart } from '@/lib/globe-chart-store';
@@ -26,14 +26,12 @@ import { tourBridge } from '@/lib/tour-bridge';
 import { usePrefersReducedMotion } from '../use-prefers-reduced-motion';
 import { cameraForViewport } from './camera-fit';
 import { ChartedCountryFill, SelectedCountryFill } from './country-fill';
-import { lensUniforms } from './country-lens';
 import { CountryNameLabel } from './country-name-label';
 import { CountryOutlinesLayer } from './country-outlines';
 import { type HoverPointer, type PickNamedCountry, NO_HOVER_POINTER } from './hover-pointer';
 import { triggerLandingHaptic } from './landing-haptic';
 import { LensDriver } from './lens-driver';
 import { type Emphasis, REST, type SettleOrigin } from './spin-gesture';
-import { pickHoverCountry } from './spin-select';
 import { SpinSnapControls } from './spin-snap-controls';
 import { StarBackdrop } from './star-backdrop';
 
@@ -73,10 +71,9 @@ function LoadedCountryLayers({
   hoverRef,
 }: EmphasisedLayersProps & { outlines: CountryOutlines }) {
   const index = useMemo(() => indexCountryRings(outlines.byIsoRings), [outlines.byIsoRings]);
-  const [hover, setHover] = useState<Hover>(NO_HOVER);
-  const hoveredCode = hoverable ? hover.hoveredCode : null;
+  const [hoveredCode, setHoveredCode] = useState<string | null>(null);
   const hoveredIsoNum =
-    hoveredCode !== null && hoveredCode !== emphasisedCode
+    hoverable && hoveredCode !== null && hoveredCode !== emphasisedCode
       ? (ISO_BY_CODE.get(hoveredCode) ?? null)
       : null;
   return (
@@ -85,14 +82,14 @@ function LoadedCountryLayers({
       <ChartedCountryFill byIsoRings={outlines.byIsoRings} />
       <SelectedCountryFill selectedIsoNum={emphasisedIsoNum} byIsoRings={outlines.byIsoRings} />
       <CountryNameLabel
-        hoveredCode={hoveredCode}
+        hoverable={hoverable}
+        hoverRef={hoverRef}
+        onHoverChange={setHoveredCode}
         selectedCode={emphasisedCode}
-        selectedHoldsName={hover.selectedHoldsName}
         byIsoRings={outlines.byIsoRings}
         index={index}
         pickRef={pickRef}
       />
-      <PointerHover index={index} hoverRef={hoverRef} onHoverChange={setHover} />
     </>
   );
 }
@@ -183,15 +180,6 @@ function SceneContent() {
         <sphereGeometry args={[1, 64, 64]} />
         <meshStandardMaterial color="#0a1a2a" roughness={0.95} metalness={0.05} />
       </mesh>
-      <Suspense fallback={null}>
-        <CountryLayers
-          emphasisedCode={emphasisedCode}
-          emphasisedIsoNum={emphasisedIsoNum}
-          hoverable={emphasis.kind !== 'off'}
-          pickRef={pickRef}
-          hoverRef={hoverRef}
-        />
-      </Suspense>
       <SpinSnapControls
         initialCode={initialCode}
         targetCode={selectedCode}
@@ -209,53 +197,17 @@ function SceneContent() {
         hoverRef={hoverRef}
       />
       <LensDriver emphasis={emphasis.kind} reducedMotion={reducedMotion} />
+      <Suspense fallback={null}>
+        <CountryLayers
+          emphasisedCode={emphasisedCode}
+          emphasisedIsoNum={emphasisedIsoNum}
+          hoverable={emphasis.kind !== 'off'}
+          pickRef={pickRef}
+          hoverRef={hoverRef}
+        />
+      </Suspense>
     </>
   );
-}
-
-interface Hover {
-  hoveredCode: string | null;
-  selectedHoldsName: boolean;
-}
-
-const NO_HOVER: Hover = { hoveredCode: null, selectedHoldsName: false };
-
-// Tracks the country under a mouse or pen cursor. The pick runs once a frame, not
-// per pointer event, so it also follows the land as the globe turns under a still cursor.
-function PointerHover({
-  index,
-  hoverRef,
-  onHoverChange,
-}: {
-  index: readonly IndexedCountry[];
-  hoverRef: RefObject<HoverPointer>;
-  onHoverChange: (hover: Hover) => void;
-}) {
-  const reported = useRef(NO_HOVER);
-
-  useFrame(({ camera, size, gl }) => {
-    const { cursor, aimedAt } = hoverRef.current;
-    const rect = cursor && gl.domElement.getBoundingClientRect();
-    const hoveredCode =
-      cursor && rect
-        ? pickHoverCountry(
-            camera,
-            size.width,
-            size.height,
-            cursor.x - rect.left,
-            cursor.y - rect.top,
-            index,
-            lensUniforms.uLensMagnify.value,
-          )
-        : null;
-    const selectedHoldsName = aimedAt !== null;
-    const last = reported.current;
-    if (hoveredCode === last.hoveredCode && selectedHoldsName === last.selectedHoldsName) return;
-    reported.current = { hoveredCode, selectedHoldsName };
-    onHoverChange(reported.current);
-  });
-
-  return null;
 }
 
 // Keeps the globe a consistent size across aspect ratios on resize.

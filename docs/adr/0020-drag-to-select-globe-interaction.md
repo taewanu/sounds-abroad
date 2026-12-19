@@ -338,9 +338,8 @@ delivers what the name says.
   globe rests there.
 - A click steps wherever the name shown is not the hover's: over ocean, uncharted
   land or off the globe; while a landing holds the name (the 24 px hold above),
-  even with other land lit under the cursor; and while a hovered country's label
-  point sits past the horizon. Repeated clicks without moving therefore keep
-  stepping, as repeated taps do (owner decision, 2026-11-29).
+  even with other land lit under the cursor. Repeated clicks without moving
+  therefore keep stepping, as repeated taps do (owner decision, 2026-11-29).
 - A click that stops a flick steps, because a flick names nothing.
 - A selecting click is a chosen landing, like a list pick: it pushes history and
   moves the tour on from its flick lesson (owner decision, 2026-11-30).
@@ -352,3 +351,13 @@ The split follows what each pointer can promise: a cursor's name is a promise a
 click can keep, and a finger makes none until it drags. Whether hover should now
 enlarge the country, which the Decision ruled out only because a click stepped,
 is left to a desktop preview.
+
+## Amendment (2026-12-18): anchor the hover name on visible land
+
+A country can have visible land while its main label lies beyond the horizon
+or behind the chart sheet. In that case the name appears beside the pointer.
+Hover and press use the same outline test at their own coordinates, so a quick
+press can select land before the next frame draws its name. A press beyond
+the hold distance releases the name even if no move event arrived first.
+Navigating to another country also ends the hold, so Back restores the
+country under the pointer as a click target.
