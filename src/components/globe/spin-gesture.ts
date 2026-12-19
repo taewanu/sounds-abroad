@@ -194,6 +194,11 @@ export function sameEmphasis(a: Emphasis, b: Emphasis): boolean {
   return a.kind === b.kind;
 }
 
+function setCameraTarget(s: GestureState, country: { lon: number; lat: number }) {
+  s.settleAz = country.lon * DEG;
+  s.settleEl = country.lat * DEG;
+}
+
 // Aim at a country: record the landing, notify via a `settle` command no matter
 // how we got here (fling, step, external URL pick), then either cut instantly
 // (reduced motion) or hand off to the snap spring the `frame` event runs.
@@ -212,7 +217,7 @@ function settleTo(
     s.mode = 'idle';
     return;
   }
-  aimCamera(s, country, cfg.reducedMotion);
+  setCameraTarget(s, country);
   if (!viaTap) {
     s.stepAz = s.settleAz;
     s.stepEl = s.settleEl;
@@ -229,22 +234,22 @@ function settleTo(
     viaTap,
     origin,
   });
+
+  returnToSettle(s, cfg);
 }
 
-function aimCamera(s: GestureState, country: { lon: number; lat: number }, reducedMotion: boolean) {
-  s.settleAz = country.lon * DEG;
-  s.settleEl = country.lat * DEG;
-  if (reducedMotion) {
-    // Instant cut: jump to the spring's end state so the next draw shows the
-    // target country with no in-between frames.
-    s.az = s.settleAz;
-    s.el = s.settleEl;
-    s.vAz = 0;
-    s.vEl = 0;
-    s.mode = 'idle';
-  } else {
+// Head for the settle target: the snap spring, or under reduced motion an instant
+// cut to the spring's end state, so the next draw shows no in-between frames.
+function returnToSettle(s: GestureState, cfg: GestureConfig): void {
+  if (!cfg.reducedMotion) {
     s.mode = 'settle';
+    return;
   }
+  s.az = s.settleAz;
+  s.el = s.settleEl;
+  s.vAz = 0;
+  s.vEl = 0;
+  s.mode = 'idle';
 }
 
 // Step one country toward the tapped side, unless read mode holds the globe
@@ -396,11 +401,12 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
     case 'cameraPreview': {
       const code =
         cfg.reducedMotion || cfg.readMode || event.code === s.settledCode ? null : event.code;
-      if (s.activePointerId !== null || s.previewCode === code) break;
+      if (s.activePointerId !== null || s.mode === 'fling' || s.previewCode === code) break;
       const country = COUNTRY_BY_CODE.get(code ?? s.settledCode);
       if (!country) break;
       s.previewCode = code;
-      aimCamera(s, country, cfg.reducedMotion);
+      setCameraTarget(s, country);
+      returnToSettle(s, cfg);
       break;
     }
 

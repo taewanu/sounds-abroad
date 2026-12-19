@@ -343,6 +343,24 @@ test('a fast flick keeps the emphasis off until the draw picks its landing as th
   expect(emphasisOf(s)).toEqual({ kind: 'rest' });
 });
 
+test('previewing and leaving a country during a flick preserves its landing', () => {
+  const flung = run(initGestureState(DENSE), [...drag(3, 40, 10), release(3, 40, 10)], FAIR).state;
+  const uninterrupted = run(flung, frames(600), FAIR);
+  const browsing = run(
+    flung,
+    [
+      { type: 'cameraPreview', code: START },
+      ...frames(1),
+      { type: 'cameraPreview', code: null },
+      ...frames(599),
+    ],
+    FAIR,
+  );
+
+  expect(landings(uninterrupted.commands)).toHaveLength(1);
+  expect(browsing).toEqual(uninterrupted);
+});
+
 test('a fast flick lands through the fair draw, so the injected draw decides between neighbours', () => {
   const flick = [...drag(3, 40, 10), release(3, 40, 10)];
   const landingWith = (r: number) =>
