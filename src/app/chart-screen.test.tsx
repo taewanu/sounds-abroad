@@ -1347,7 +1347,9 @@ describe('ChartScreen playlist playback', () => {
         ],
         playlistsValid: true,
       },
-      [DRAW_1]: rollCountry([rollTrack(1, LANDING_START, 'https://example.com/landing.m4a')]),
+      [DRAW_1]: rollCountry([
+        { ...rollTrack(1, LANDING_START, 'https://example.com/landing.m4a'), spread: 1 },
+      ]),
     },
   };
 
@@ -1602,6 +1604,20 @@ describe('ChartScreen playlist playback', () => {
     );
   }
 
+  test('a country change reveals the selected songs tab without losing keyboard focus', async () => {
+    followHistoryWrites();
+    const { browseTo } = browsing(ROLLED_IN_RAIL_CHARTS);
+    const songs = screen.getByRole('tab', { name: 'Top Songs' });
+    songs.focus();
+    const reveal = vi.spyOn(songs, 'scrollIntoView');
+
+    await browseTo(DRAW_1);
+
+    expect(selectedTab()).toBe('Top Songs');
+    expect(document.activeElement).toBe(screen.getByRole('tab', { name: 'Top Songs' }));
+    expect(reveal).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+  });
+
   test('tapping the mini-player returns to a playlist playing in another country', async () => {
     followHistoryWrites();
     const { browseTo, tapMiniPlayer } = browsing();
@@ -1749,7 +1765,7 @@ describe('ChartScreen playlist playback', () => {
     await repaint();
   }
 
-  test('a back-roll to a playlist leaves the URL naming the chart on screen', async () => {
+  test('a back-roll reopens the playing playlist in the sheet and URL', async () => {
     followHistoryWrites();
     const { repaint } = browsing();
     await rollOutOfPlaylist(repaint);
@@ -1757,24 +1773,31 @@ describe('ChartScreen playlist playback', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Previous track' }));
     await repaint();
 
-    // Playback returns to the playlist, while the screen opens the country on
-    // its songs chart, so the URL names the songs chart (ADR-0017).
     expect(miniPlayerTrackName()).toBe(SECOND_ONLY.name);
-    expect(selectedTab()).toBe('Top Songs');
-    expect(urlNow()).toBe(chartPath(PL_CODE, SONGS_CHART));
+    expect(selectedTab()).toBe(PL_SECOND_LABEL);
+    expect(urlNow()).toBe(chartPath(PL_CODE, PL_SECOND));
+    expect(
+      screen.getByRole('button', {
+        name: `Pause preview of ${SECOND_ONLY.name} by ${SECOND_ONLY.artist}`,
+      }),
+    ).toBeTruthy();
   });
 
-  test('a back-roll names the chart on screen whichever chart the rolled-in country had open', async () => {
+  test('a back-roll restores the playing chart and mode after browsing another playlist', async () => {
     followHistoryWrites();
-    const { repaint } = browsing(ROLLED_IN_RAIL_CHARTS);
+    const { repaint, arriveAt } = browsing(ROLLED_IN_RAIL_CHARTS);
     await rollOutOfPlaylist(repaint);
+    fireEvent.click(screen.getByRole('button', { name: 'Only here' }));
+    await repaint();
     await openChart(PL_ROLLED_IN_LABEL);
+    await arriveAt(chartPath(DRAW_1, PL_ROLLED_IN));
+    expect(selectedTab()).toBe(PL_ROLLED_IN_LABEL);
 
     fireEvent.click(screen.getByRole('button', { name: 'Previous track' }));
     await repaint();
 
-    expect(selectedTab()).toBe('Top Songs');
-    expect(urlNow()).toBe(chartPath(PL_CODE, SONGS_CHART));
+    expect(selectedTab()).toBe(PL_SECOND_LABEL);
+    expect(urlNow()).toBe(chartPath(PL_CODE, PL_SECOND, 'only_here'));
   });
 
   test('an arrival naming a chart of another country opens that chart', async () => {
