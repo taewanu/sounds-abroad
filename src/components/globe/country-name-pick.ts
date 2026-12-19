@@ -1,9 +1,17 @@
-import type { Vector3 } from 'three';
+import { type Camera, Vector3 } from 'three';
 
 import { COUNTRIES, type CountryEntry } from '@/lib/countries';
+import type { IndexedCountry } from '@/lib/country-at-point';
 import { countryLabelPoint } from '@/lib/country-label-point';
 import type { CountryRings } from '@/lib/country-outlines';
 import { latLonToVec3 } from '@/lib/lat-lon-to-vec3';
+
+import { lensPoint } from './country-lens';
+import { pickHoverCountry } from './spin-select';
+import type { Point } from './tap-detect';
+
+const lensedAt = new Vector3();
+const lensAxis = new Vector3();
 
 const COUNTRY_BY_CODE = new Map(COUNTRIES.map((c) => [c.code, c]));
 
@@ -21,7 +29,7 @@ function labelAnchor(rings: CountryRings, country: CountryEntry): Vector3 {
   return anchor;
 }
 
-export interface NamedCountry {
+interface NamedCountry {
   country: CountryEntry;
   anchor: Vector3;
 }
@@ -41,16 +49,71 @@ export function facesCamera(point: Vector3, cameraPosition: Vector3): boolean {
   return point.dot(cameraPosition) > 1;
 }
 
-// The globe names one country at a time: a hovered country takes the name over only while
-// no click-step holds it and the hovered label point faces the camera, since a hidden
-// label point would blank the name.
-export function namedCountry(
-  hovered: NamedCountry | null,
-  selected: NamedCountry | null,
-  cameraPosition: Vector3,
-  selectedHoldsName: boolean,
-): NamedCountry | null {
-  return hovered && !selectedHoldsName && facesCamera(hovered.anchor, cameraPosition)
-    ? hovered
-    : selected;
+export interface ScreenBounds {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+// Projects an anchor where the lens draws its land, in canvas-local pixels.
+export function projectLabelPoint(
+  anchor: Vector3,
+  camera: Camera,
+  size: { width: number; height: number },
+  magnify: number,
+): [number, number] {
+  lensAxis.copy(camera.position).normalize();
+  lensPoint(lensedAt, anchor, lensAxis, magnify).project(camera);
+  return [((lensedAt.x + 1) / 2) * size.width, ((1 - lensedAt.y) / 2) * size.height];
+}
+
+export function inScreenBounds([x, y]: readonly [number, number], bounds: ScreenBounds): boolean {
+  return (
+    bounds.right > bounds.left &&
+    bounds.bottom > bounds.top &&
+    x >= bounds.left &&
+    x <= bounds.right &&
+    y >= bounds.top &&
+    y <= bounds.bottom
+  );
+}
+
+// Hover and press both test the exposed land, even before its label has rendered.
+export function pickVisibleCountry(
+  camera: Camera,
+  size: { width: number; height: number },
+  index: readonly IndexedCountry[],
+  magnify: number,
+  bounds: ScreenBounds,
+  x: number,
+  y: number,
+) {
+  if (!inScreenBounds([x, y], bounds)) return null;
+  return pickHoverCountry(camera, size.width, size.height, x, y, index, magnify);
+}
+
+export function labelPosition(
+  anchor: Vector3,
+  camera: Camera,
+  size: { width: number; height: number },
+  magnify: number,
+  bounds: ScreenBounds,
+  cursor: Point | null,
+  label: { offsetWidth: number; offsetHeight: number },
+): [number, number] | null {
+  if (facesCamera(anchor, camera.position)) {
+    const point = projectLabelPoint(anchor, camera, size, magnify);
+    if (inScreenBounds(point, bounds)) return point;
+  }
+  // Outlying land can be visible even when the country's main label is not.
+  if (!cursor || !inScreenBounds([cursor.x, cursor.y], bounds)) return null;
+  const halfWidth = label.offsetWidth / 2;
+  const halfHeight = label.offsetHeight / 2;
+  const gap = halfHeight + 12;
+  const y = cursor.y - gap < bounds.top + halfHeight ? cursor.y + gap : cursor.y - gap;
+  return [
+    Math.max(bounds.left + halfWidth, Math.min(bounds.right - halfWidth, cursor.x)),
+    Math.min(bounds.bottom - halfHeight, y),
+  ];
 }

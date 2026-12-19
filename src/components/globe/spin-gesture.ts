@@ -1,5 +1,12 @@
 import { COUNTRIES } from '@/lib/countries';
 
+import {
+  type HoverPointer,
+  holdsName,
+  isPrimaryClick,
+  moveHover,
+  NO_HOVER_POINTER,
+} from './hover-pointer';
 import { flickToSpin } from './spin-feel';
 import { pickSnapCountry, pickStep, rankNearest } from './spin-select';
 import { isTap } from './tap-detect';
@@ -14,7 +21,7 @@ import { isTap } from './tap-detect';
 //
 // Purity contract: `reduce` never touches the DOM, the camera, the chart store,
 // or `Math.random`. Anything impure enters as event payload the shell resolves
-// first (the tap's `side`, the snap draw's `rng`) or leaves as a command the
+// first (the country a press names, the tap's `side`, the snap draw's `rng`) or leaves as a command the
 // shell runs (`settle`, `capturePointer`, `releasePointer`).
 
 const DEG = Math.PI / 180;
@@ -27,7 +34,6 @@ const SNAP_OMEGA = 17; // snap spring frequency: higher settles faster
 // the globe; the cap turns that into a steady glide. Small post-fling snaps
 // stay under it, so their feel is untouched.
 const MAX_SETTLE_VEL = 7;
-export const TAP_MAX_PX = 8; // press-to-release drift under which a gesture is a tap
 // Provisional until tuned on a device: the release spin speed (rad/s) above which
 // the centred country can no longer be read, so the landing is drawn rather than
 // promised.
@@ -67,6 +73,10 @@ export interface GestureState {
   // Whether the press in progress stopped a fling, which leaves the globe on no landing
   // until the press promises one.
   caughtFling: boolean;
+  // The country the hover named when a primary mouse or pen press went down, which a
+  // click there selects; null for a touch, or where a click steps instead.
+  pointedCode: string | null;
+  hover: HoverPointer;
   // The step cursor, a rest direction on the row that taps walk: a step moves
   // it along the row, and any other landing restarts the row on that landing.
   stepAz: number;
@@ -99,7 +109,19 @@ export interface GestureConfig {
 }
 
 export type GestureEvent =
-  | { type: 'pointerDown'; id: number; x: number; y: number; t: number }
+  | {
+      type: 'pointerDown';
+      id: number;
+      x: number;
+      y: number;
+      t: number;
+      pointerType: string;
+      button: number;
+      // The charted country the hover names under the pointer, or null.
+      named: string | null;
+    }
+  | { type: 'hover'; id: number; pointerType: string; x: number; y: number }
+  | { type: 'pointerLeave'; id: number }
   | { type: 'pointerMove'; id: number; x: number; y: number; t: number }
   | {
       type: 'pointerUp';
@@ -155,6 +177,8 @@ export function initGestureState(code: string): GestureState {
     settledCode: code,
     centredCode: null,
     caughtFling: false,
+    pointedCode: null,
+    hover: NO_HOVER_POINTER,
     stepAz: startAz,
     stepEl: startEl,
     activePointerId: null,
@@ -227,17 +251,21 @@ function settleTo(
     origin,
   });
 
-  if (cfg.reducedMotion) {
-    // Instant cut: jump to the spring's end state so the next draw shows the
-    // target country with no in-between frames.
-    s.az = s.settleAz;
-    s.el = s.settleEl;
-    s.vAz = 0;
-    s.vEl = 0;
-    s.mode = 'idle';
-  } else {
+  returnToSettle(s, cfg);
+}
+
+// Head for the settle target: the snap spring, or under reduced motion an instant
+// cut to the spring's end state, so the next draw shows no in-between frames.
+function returnToSettle(s: GestureState, cfg: GestureConfig): void {
+  if (!cfg.reducedMotion) {
     s.mode = 'settle';
+    return;
   }
+  s.az = s.settleAz;
+  s.el = s.settleEl;
+  s.vAz = 0;
+  s.vEl = 0;
+  s.mode = 'idle';
 }
 
 // Step one country toward the tapped side, unless read mode holds the globe
@@ -259,6 +287,17 @@ function runStep(
   settleTo(s, commands, cfg, step.code, true);
 }
 
+// Select the country a click names. A click on the selected country returns to it
+// without landing; read mode holds the globe still, which settles it in place.
+function runPick(s: GestureState, commands: GestureCommand[], cfg: GestureConfig, code: string) {
+  if (cfg.readMode) {
+    s.mode = 'settle';
+    return;
+  }
+  if (code === s.settledCode) returnToSettle(s, cfg);
+  else settleTo(s, commands, cfg, code);
+}
+
 // A spin that stopped short of a landing rests where it stopped, so the camera
 // becomes both the settle target and the start of a new row.
 function anchorAtCamera(s: GestureState): void {
@@ -273,6 +312,26 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
   const commands: GestureCommand[] = [];
 
   switch (event.type) {
+    case 'hover': {
+      const next = moveHover(
+        s.hover,
+        { pointerId: event.id, pointerType: event.pointerType },
+        { x: event.x, y: event.y },
+      );
+      // A different pointer can leave its hold radius without taking over the drag.
+      if (s.activePointerId === null) s.hover = next;
+      else if (next.hold !== s.hover.hold) s.hover = { ...s.hover, hold: next.hold };
+      break;
+    }
+
+    case 'pointerLeave':
+      if (s.activePointerId === event.id) break;
+      if (s.hover.hold?.owner.pointerId === event.id) s.hover = { ...s.hover, hold: null };
+      if (s.hover.owner?.pointerId === event.id) {
+        s.hover = { ...s.hover, cursor: null, owner: null };
+      }
+      break;
+
     case 'pointerDown': {
       // Read mode covers the globe; ignore presses so reading never grabs it.
       if (cfg.readMode) break;
@@ -281,6 +340,13 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       if (s.activePointerId !== null) break;
       s.caughtFling = s.mode === 'fling';
       if (s.caughtFling) anchorAtCamera(s);
+      // A press can cross the hold boundary before the next hover move.
+      const at = { x: event.x, y: event.y };
+      const hover = isPrimaryClick(event)
+        ? moveHover(s.hover, { pointerId: event.id, pointerType: event.pointerType }, at)
+        : NO_HOVER_POINTER;
+      s.pointedCode = hover.owner && !s.caughtFling && !holdsName(hover) ? event.named : null;
+      s.hover = { ...hover, cursor: s.pointedCode === s.settledCode ? at : null };
       s.mode = 'drag';
       s.vAz = 0;
       s.vEl = 0;
@@ -298,6 +364,9 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
 
     case 'pointerMove': {
       if (s.activePointerId === null || !owns(s, event.id)) break;
+      if (s.hover.cursor && (event.x !== s.downX || event.y !== s.downY)) {
+        s.hover = { ...s.hover, cursor: null };
+      }
       // Read mode can flip on mid-drag; a move writes az directly, bypassing the
       // frame suspend, so don't rotate. Keep the pointer baseline current so a
       // flip back off doesn't read the whole gap as one jump.
@@ -321,7 +390,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       s.lastY = event.y;
       s.lastT = event.t;
       // A press inside the tap distance steps if released there, so it promises nothing.
-      s.centredCode = isTap({ x: s.downX, y: s.downY }, event, TAP_MAX_PX) ? null : centredAt(s);
+      s.centredCode = isTap({ x: s.downX, y: s.downY }, event) ? null : centredAt(s);
       break;
     }
 
@@ -332,22 +401,28 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       s.centredCode = null;
       commands.push({ kind: 'releasePointer', id: event.id });
 
-      if (isTap({ x: s.downX, y: s.downY }, { x: event.x, y: event.y }, TAP_MAX_PX)) {
-        runStep(s, commands, cfg, event.side);
-        break;
+      if (isTap({ x: s.downX, y: s.downY }, event)) {
+        if (s.pointedCode === null) runStep(s, commands, cfg, event.side);
+        else runPick(s, commands, cfg, s.pointedCode);
+      } else {
+        const still = event.t - s.lastT > RELEASE_STILL_MS;
+        s.vAz = still ? 0 : -flickToSpin(s.vx) * cfg.sensitivity;
+        s.vEl = still || cfg.horizontalLock ? 0 : flickToSpin(s.vy) * cfg.sensitivity;
+        // Read mode parks a fling on the next frame, so it must never land on release.
+        if (cfg.readMode || Math.hypot(s.vAz, s.vEl) > RELEASE_SPEED) {
+          s.mode = 'fling';
+        } else {
+          settleTo(s, commands, cfg, promised ?? centredAt(s));
+        }
       }
 
-      const still = event.t - s.lastT > RELEASE_STILL_MS;
-      s.vAz = still ? 0 : -flickToSpin(s.vx) * cfg.sensitivity;
-      s.vEl = still || cfg.horizontalLock ? 0 : flickToSpin(s.vy) * cfg.sensitivity;
-      // A release slow enough to read keeps the promise, carrying its speed into
-      // the settle spring. A faster one flings, and the draw picks its landing.
-      // Under read mode every release flings, so the next frame parks it unlanded.
-      if (cfg.readMode || Math.hypot(s.vAz, s.vEl) > RELEASE_SPEED) {
-        s.mode = 'fling';
-        break;
+      if (s.hover.owner) {
+        const cursor = { x: event.x, y: event.y };
+        const landed = commands.some((command) => command.kind === 'settle');
+        const { owner, hold } = s.hover;
+        const previous = s.mode === 'fling' ? null : hold;
+        s.hover = { cursor, owner, hold: landed ? { owner, at: cursor } : previous };
       }
-      settleTo(s, commands, cfg, promised ?? centredAt(s));
       break;
     }
 
@@ -357,6 +432,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       // drag was promising, so it never rests on open ocean and never draws.
       if (s.activePointerId === null || !owns(s, event.id)) break;
       s.activePointerId = null;
+      s.hover = NO_HOVER_POINTER;
       const promised = s.centredCode;
       s.centredCode = null;
       commands.push({ kind: 'releasePointer', id: event.id });
@@ -373,11 +449,14 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       if (!event.code || event.code === s.settledCode || !COUNTRY_BY_CODE.has(event.code)) {
         break;
       }
+      // A different URL country ends the previous landing's hold, even under a still cursor.
+      if (s.hover.hold) s.hover = { ...s.hover, hold: null };
       // A landing ends any press in progress, so the finger's later moves,
       // release, or cancel can't pull the globe off it.
       if (s.activePointerId !== null) {
         commands.push({ kind: 'releasePointer', id: s.activePointerId });
         s.activePointerId = null;
+        s.hover = NO_HOVER_POINTER;
         s.centredCode = null;
       }
       settleTo(s, commands, cfg, event.code, false, 'external');

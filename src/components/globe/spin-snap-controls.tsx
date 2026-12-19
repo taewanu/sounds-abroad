@@ -1,8 +1,14 @@
 'use client';
 
 import { useFrame, useThree } from '@react-three/fiber';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 
+import {
+  type HoverPointer,
+  type PickNamedCountry,
+  isHoverMove,
+  isPrimaryClick,
+} from './hover-pointer';
 import {
   type Emphasis,
   emphasisOf,
@@ -42,12 +48,15 @@ interface SpinSnapControlsProps {
   // Called only when the emphasis changes, so a drag re-renders once per country
   // it crosses rather than once per frame.
   onEmphasisChange: (emphasis: Emphasis) => void;
+  pickRef: RefObject<PickNamedCountry | null>;
+  hoverRef: RefObject<HoverPointer>;
 }
 
 // Drives the camera as a spun globe: drag to rotate, release to fling with
 // momentum, and on coming to rest snap to a country: the centred one after a
-// release slow enough to read, a fair draw after a faster one. A tap on either
-// half steps one country west or east. There is no free-rotate; it never rests
+// release slow enough to read, a fair draw after a faster one. A mouse or pen
+// click on a country the hover names selects it; any other tap steps one country
+// west or east by the half it lands on. There is no free-rotate; it never rests
 // on open ocean. The gesture machine itself lives in the pure `spin-gesture`
 // reducer; this component owns only the impure edges: DOM pointer events in,
 // commands and the camera draw out.
@@ -64,6 +73,8 @@ export function SpinSnapControls({
   readMode,
   onSettle,
   onEmphasisChange,
+  pickRef,
+  hoverRef,
 }: SpinSnapControlsProps) {
   const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
@@ -138,16 +149,15 @@ export function SpinSnapControls({
       const el = gl.domElement;
       const { state, commands } = reduce(sim.current, event, cfg.current);
       sim.current = state;
-      for (const command of commands) {
-        runCommand(command, el);
-      }
+      hoverRef.current = state.hover;
+      for (const command of commands) runCommand(command, el);
       const next = emphasisOf(state);
       if (!sameEmphasis(next, emphasis.current)) {
         emphasis.current = next;
         onEmphasisChangeRef.current(next);
       }
     },
-    [gl, runCommand],
+    [gl, runCommand, hoverRef],
   );
 
   // Follow external selection: when the URL country changes (the a11y list, a
@@ -167,10 +177,23 @@ export function SpinSnapControls({
         x: e.clientX,
         y: e.clientY,
         t: e.timeStamp,
+        pointerType: e.pointerType,
+        button: e.button,
+        named: isPrimaryClick(e) && pickRef.current ? pickRef.current(e.clientX, e.clientY) : null,
       });
     };
 
     const onMove = (e: PointerEvent) => {
+      if (isHoverMove(e)) {
+        dispatch({
+          type: 'hover',
+          id: e.pointerId,
+          pointerType: e.pointerType,
+          x: e.clientX,
+          y: e.clientY,
+        });
+        return;
+      }
       dispatch({
         type: 'pointerMove',
         id: e.pointerId,
@@ -196,17 +219,23 @@ export function SpinSnapControls({
       dispatch({ type: 'pointerCancel', id: e.pointerId });
     };
 
+    const onLeave = (e: PointerEvent) => {
+      dispatch({ type: 'pointerLeave', id: e.pointerId });
+    };
+
+    el.addEventListener('pointerleave', onLeave);
     el.addEventListener('pointerdown', onDown);
     el.addEventListener('pointermove', onMove);
     el.addEventListener('pointerup', onUp);
     el.addEventListener('pointercancel', onCancel);
     return () => {
+      el.removeEventListener('pointerleave', onLeave);
       el.removeEventListener('pointerdown', onDown);
       el.removeEventListener('pointermove', onMove);
       el.removeEventListener('pointerup', onUp);
       el.removeEventListener('pointercancel', onCancel);
     };
-  }, [gl, dispatch]);
+  }, [gl, dispatch, pickRef]);
 
   useFrame((_, dt) => {
     dispatch({ type: 'frame', dt, rng: Math.random });

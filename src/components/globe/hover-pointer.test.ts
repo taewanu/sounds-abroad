@@ -1,29 +1,10 @@
 import { expect, test } from 'vitest';
 
-import {
-  type HoverPointer,
-  type HoverPointerEvent,
-  isHoverMove,
-  NO_HOVER_POINTER,
-  nextHoverPointer,
-  LANDING_NAME_HOLD_PX,
-} from './hover-pointer';
-import type { Point } from './tap-detect';
+import { holdsName, isHoverMove, LANDING_NAME_HOLD_PX, moveHover } from './hover-pointer';
 
 const CLICK = { x: 300, y: 200 };
-
-function pointer(type: 'down' | 'up' | 'move', at: Point, pointerType = 'mouse', button = 0) {
-  const buttons = type === 'move' ? 0 : 1;
-  return { type, at, pointerType, button, buttons } satisfies HoverPointerEvent;
-}
-
-function clickStep(at: Point): HoverPointerEvent[] {
-  return [pointer('down', at), pointer('up', at)];
-}
-
-function replay(events: HoverPointerEvent[]): HoverPointer {
-  return events.reduce(nextHoverPointer, NO_HOVER_POINTER);
-}
+const mouse = { pointerId: 1, pointerType: 'mouse' };
+const landed = { cursor: CLICK, hold: { owner: mouse, at: CLICK }, owner: mouse };
 
 test.each(['mouse', 'pen'])('isHoverMove counts a %s moving with no button held', (pointerType) => {
   expect(isHoverMove({ pointerType, buttons: 0 })).toBe(true);
@@ -38,89 +19,23 @@ test('isHoverMove does not count a mouse dragging with a button held', () => {
   expect(isHoverMove({ pointerType: 'mouse', buttons: 1 })).toBe(false);
 });
 
-test('nextHoverPointer holds the name while the mouse stays within the hold distance of a click-step', () => {
+test('a landing holds the name through the hold distance and releases it permanently beyond it', () => {
   const edge = { x: CLICK.x + LANDING_NAME_HOLD_PX, y: CLICK.y };
+  const held = moveHover(landed, mouse, edge);
+  expect(held.cursor).toEqual(edge);
+  expect(held.hold?.at).toEqual(CLICK);
 
-  const state = replay([
-    ...clickStep(CLICK),
-    pointer('move', { x: CLICK.x + 3, y: CLICK.y }),
-    pointer('move', edge),
-  ]);
-
-  expect(state.cursor).toEqual(edge);
-  expect(state.aimedAt).toEqual(CLICK);
+  const away = moveHover(held, mouse, { ...edge, x: edge.x + 1 });
+  expect(away.hold).toBeNull();
+  expect(moveHover(away, mouse, CLICK).hold).toBeNull();
 });
 
-test('nextHoverPointer ends the hold once the mouse moves past the hold distance', () => {
-  const away = { x: CLICK.x, y: CLICK.y + LANDING_NAME_HOLD_PX + 1 };
-
-  const state = replay([...clickStep(CLICK), pointer('move', away), pointer('move', CLICK)]);
-
-  expect(state.cursor).toEqual(CLICK);
-  expect(state.aimedAt).toBeNull();
-});
-
-test('nextHoverPointer ends the hold when the pointer leaves the globe, even if it returns near the click', () => {
-  const state = replay([...clickStep(CLICK), { type: 'leave' }, pointer('move', CLICK)]);
-
-  expect(state.aimedAt).toBeNull();
-});
-
-test('nextHoverPointer measures the hold from the latest click-step', () => {
-  const secondClick = { x: CLICK.x + LANDING_NAME_HOLD_PX, y: CLICK.y };
-  const pastFirst = { x: secondClick.x + LANDING_NAME_HOLD_PX, y: CLICK.y };
-
-  const state = replay([
-    ...clickStep(CLICK),
-    ...clickStep(secondClick),
-    pointer('move', pastFirst),
-  ]);
-
-  expect(state.aimedAt).toEqual(secondClick);
-});
-
-test('nextHoverPointer holds the name from where a drag release kept its promise', () => {
-  const release = { x: CLICK.x + 120, y: CLICK.y };
-  const nearRelease = { x: release.x + 3, y: release.y };
-
-  const state = replay([
-    pointer('down', CLICK),
-    pointer('up', release),
-    pointer('move', nearRelease),
-  ]);
-
-  expect(state.aimedAt).toEqual(release);
-});
-
-test('nextHoverPointer holds nothing once the release turns out to fling', () => {
-  const release = { x: CLICK.x + 120, y: CLICK.y };
-
-  const state = replay([
-    pointer('down', CLICK),
-    pointer('up', release),
-    { type: 'flung' },
-    pointer('move', release),
-  ]);
-
-  expect(state.aimedAt).toBeNull();
-});
-
-test('nextHoverPointer holds nothing after a secondary-button click', () => {
-  const state = replay([
-    pointer('down', CLICK, 'mouse', 2),
-    pointer('up', CLICK, 'mouse', 2),
-    pointer('move', CLICK),
-  ]);
-
-  expect(state.aimedAt).toBeNull();
-});
-
-test('nextHoverPointer never hovers or holds a name for touch', () => {
-  const state = replay([
-    pointer('down', CLICK, 'touch'),
-    pointer('up', CLICK, 'touch'),
-    pointer('move', { x: CLICK.x + 1, y: CLICK.y }, 'touch'),
-  ]);
-
-  expect(state).toEqual(NO_HOVER_POINTER);
+test.each([
+  { pointerId: 2, pointerType: 'mouse' },
+  { pointerId: 1, pointerType: 'pen' },
+])('another pointer cannot borrow or end the landing hold (%o)', (pointer) => {
+  const switched = moveHover(landed, pointer, CLICK);
+  expect(holdsName(switched)).toBe(false);
+  const away = moveHover(switched, pointer, { x: 0, y: 0 });
+  expect(holdsName(moveHover(away, mouse, CLICK))).toBe(true);
 });

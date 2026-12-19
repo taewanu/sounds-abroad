@@ -329,8 +329,9 @@ describe('TourHost', () => {
 
     expect(getByTestId('tour-flick-hint')).toBeTruthy();
 
+    const globe = render(<canvas />).container.querySelector('canvas')!;
     act(() => {
-      fireEvent.pointerDown(document.body);
+      fireEvent.pointerDown(globe);
     });
 
     expect(queryByTestId('tour-flick-hint')).toBeNull();
@@ -357,6 +358,44 @@ describe('TourHost', () => {
     expect(getByTestId('tour-flick-hint')).toBeTruthy();
 
     document.body.removeChild(sheet);
+  });
+
+  test('a press on another control cannot block the globe click that restores the hand', () => {
+    stubMatchMedia(false);
+    const { queryByTestId } = renderHost();
+    const { container } = render(
+      <>
+        <button>Shuffle</button>
+        <canvas />
+      </>,
+    );
+    makeGlobeReady();
+    const control = container.querySelector('button')!;
+    const globe = container.querySelector('canvas')!;
+
+    fireEvent.pointerDown(control, { pointerId: 1, clientX: 100 });
+    fireEvent.pointerDown(globe, { pointerId: 2 });
+    expect(queryByTestId('tour-flick-hint')).toBeNull();
+    fireEvent.pointerUp(globe, { pointerId: 2 });
+    fireEvent.pointerUp(control, { pointerId: 1, clientX: 180 });
+    expect(queryByTestId('tour-flick-hint')).toBeTruthy();
+  });
+
+  test('a click without a landing restores the hand while a released spin waits for its landing', () => {
+    stubMatchMedia(false);
+    const { queryByTestId } = renderHost();
+    makeGlobeReady();
+
+    const globe = render(<canvas />).container.querySelector('canvas')!;
+    fireEvent.pointerDown(globe, { pointerId: 1, clientX: 100 });
+    fireEvent.pointerUp(globe, { pointerId: 2, clientX: 100 });
+    expect(queryByTestId('tour-flick-hint')).toBeNull();
+    fireEvent.pointerUp(globe, { pointerId: 1, clientX: 104 });
+    expect(queryByTestId('tour-flick-hint')).toBeTruthy();
+
+    fireEvent.pointerDown(globe, { pointerId: 1, clientX: 100 });
+    fireEvent.pointerUp(globe, { pointerId: 1, clientX: 180 });
+    expect(queryByTestId('tour-flick-hint')).toBeNull();
   });
 });
 
