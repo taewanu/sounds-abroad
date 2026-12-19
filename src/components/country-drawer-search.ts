@@ -11,7 +11,7 @@ function searchableName(name: string): string {
     .replace(/['’]/g, '');
 }
 
-const COUNTRIES_BY_REGION = REGION_ORDER.map((region) => ({
+export const COUNTRIES_BY_REGION = REGION_ORDER.map((region) => ({
   region,
   countries: COUNTRIES.filter((country) => country.region === region)
     .sort((a, b) => a.name.localeCompare(b.name))

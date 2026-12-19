@@ -105,6 +105,47 @@ describe('CountrySelector', () => {
     expect(screen.getByRole('button', { name: 'Japan' })).toBeDefined();
   });
 
+  test('tapping land and chart highlights toggles the same filter without changing the chart', () => {
+    globeChartStore.setState({ pickerCharts: songsCharts('br', 'fr', 'jp') });
+    render(<CountrySelector />);
+    openDrawer();
+
+    const map = screen.getByRole('group', { name: 'Regions on the world map' });
+    const filter = within(map).getByRole('button', { name: 'Europe' });
+    fireEvent.click(map.querySelector('use[href$="#fr"]')!);
+    expect(filter.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('button', { name: 'Japan' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'France' })).toBeDefined();
+
+    fireEvent.click(map.querySelector('use[href$="#Europe"]')!);
+    expect(filter.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('button', { name: 'Japan' })).toBeDefined();
+    expect(pushState).not.toHaveBeenCalled();
+    expect(globeChartStore.getState().selectedCountry).toBe('br');
+  });
+
+  test('map coverage tracks published charts, including playlist-only markets', () => {
+    render(<CountrySelector />);
+    openDrawer();
+    const map = screen.getByRole('group', { name: 'Regions on the world map' });
+    const highlights = () =>
+      [...map.querySelectorAll('use[href*="#"]')]
+        .map((node) => node.getAttribute('href')!.split('#')[1])
+        .filter((id) => id.length === 2);
+    expect(highlights()).toEqual([]);
+    act(() =>
+      globeChartStore.setState({
+        pickerCharts: new Map([
+          ['fr', SONGS_CHART],
+          ['sg', 'pl.example'],
+        ]),
+      }),
+    );
+    expect(highlights()).toEqual(['fr', 'sg']);
+    act(() => globeChartStore.setState({ pickerCharts: new Map() }));
+    expect(highlights()).toEqual([]);
+  });
+
   test('random country picks a different chart market even when the globe is unavailable', () => {
     globeChartStore.setState({ pickerCharts: songsCharts('br', 'jp') });
     tourBridge.getState().setGlobeStatus('unavailable');
@@ -119,7 +160,7 @@ describe('CountrySelector', () => {
     }
   });
 
-  test('keeps the France map marker in an inset separate from the Europe button', () => {
+  test('keeps the current marker separate from the region controls', () => {
     globeChartStore.setState({ selectedCountry: 'fr' });
     render(<CountrySelector />);
     openDrawer();
@@ -127,7 +168,8 @@ describe('CountrySelector', () => {
     const map = screen.getByRole('group', { name: 'Regions on the world map' });
     const marker = within(map).getByRole('img', { name: 'Current country on map: France' });
     const europe = within(map).getByRole('button', { name: 'Europe' });
-    expect(marker.parentElement?.nextElementSibling?.contains(europe)).toBe(true);
+    expect(marker.parentElement?.contains(europe)).toBe(false);
+    expect(marker.className).toContain('pointer-events-none');
     fireEvent.click(europe);
     expect(europe.getAttribute('aria-pressed')).toBe('true');
   });
