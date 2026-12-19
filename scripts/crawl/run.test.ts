@@ -208,8 +208,6 @@ test('crawlCountry inserts a placeholder with previewUrl=null for an id the look
 });
 
 test('crawlCountry returns valid=false when every lookup fails, keeping the placeholders', async () => {
-  // Zero playable previews means a lookup-host outage, not a real chart:
-  // the entry must read as failed so carry-forward can prefer prior data.
   const lookupTracks = vi.fn<BatchLookup>(async (ids, cc) => {
     throw new ItunesLookupError(ids, cc, 'http', '503 Service Unavailable');
   });
@@ -264,7 +262,6 @@ test('crawlCountry rethrows non-ItunesLookupError from lookupTracks', async () =
 const FROZEN_NOW = new Date('2026-05-15T12:00:00.000Z');
 const BLOB_URL = 'https://blob/charts/v1/charts.json';
 
-/** A storefront ranking `count` songs, for splitting the eager rows from the tail. */
 function deepRssFor(cc: string, count: number): AppleRssTrack[] {
   return Array.from({ length: count }, (_, i) => ({
     rank: i + 1,
@@ -524,8 +521,6 @@ test('crawlAll publishes a zero-playable country as invalid when no prior data e
 });
 
 test('crawlAll snapshots the outgoing charts before overwriting them', async () => {
-  // Order is the invariant: once the in-place overwrite runs, the outgoing
-  // payload is unrecoverable and the movement diff loses a generation.
   const events: string[] = [];
   const previous = previousChartFile({ kr: priorCountry(KR.name, 2) });
   const uploadPrevious = vi.fn(async () => {
@@ -891,8 +886,6 @@ test('publishes an empty tail for a country that ranks no deeper than the payloa
   const result = await crawlAll(deps);
 
   expect(result.chartFile.countries[KR.code].tracks).toHaveLength(EAGER_TRACK_COUNT);
-  // Written rather than skipped: an earlier run's rows are still in the store,
-  // and a reader finding them would take them as this chart's.
   expect(uploadSongsTail).toHaveBeenCalledTimes(1);
   expect(uploadSongsTail.mock.calls[0][0].tracks).toEqual([]);
 });
@@ -908,8 +901,6 @@ test('writes no tail for a country carried forward from an earlier run', async (
 
   const result = await crawlAll(deps);
 
-  // Its chart is the earlier run's, so the tail that run left still belongs to
-  // the rows the payload carries; an empty write would drop rows still current.
   expect(result.carriedCodes).toEqual([NG.code]);
   expect(uploadSongsTail.mock.calls.map((call) => call[0].code)).toEqual([KR.code]);
 });
@@ -931,8 +922,6 @@ test('counts spread across the whole chart, not only the eager rows', async () =
   const shared = 'shared song';
   const rssWithSharedDeepTrack = (cc: string): AppleRssTrack[] => {
     const tracks = deepRssFor(cc, 30);
-    // The same song sits deep in one country and deep in the other, so it is
-    // only visible to spread if the counting reaches past the eager rows.
     tracks[29] = {
       ...tracks[29],
       id: 'shared-id',
@@ -955,7 +944,6 @@ test('counts spread across the whole chart, not only the eager rows', async () =
   expect(tail.at(-1)?.spread).toBe(2);
 });
 
-/** Two storefronts sharing every eager row, each with an exclusive song below them. */
 function rssSharingTheEagerRows(cc: string): AppleRssTrack[] {
   return deepRssFor(cc, EAGER_TRACK_COUNT + 5).map((track) =>
     track.rank <= EAGER_TRACK_COUNT
@@ -1008,7 +996,6 @@ test('counts each row with commentary, including shared tracks and Local Gems pa
   expect(result.bakedCommentaryRows).toBe(3);
 });
 
-/** A carried-forward prior whose one eager row KR's fake chart also carries. */
 function priorSharingKrRow(): Country {
   const prior = priorCountry(NG.name, 1);
   return {
@@ -1108,7 +1095,6 @@ test("a carried-forward gem gives way to an eager row this run's charts leave to
 });
 
 describe('countryGem over a payload the crawl baked and split', () => {
-  // A fixed seed lets a failing chart be replayed.
   function generator(seed: number) {
     let state = seed;
     return (below: number) => {
@@ -1140,9 +1126,7 @@ describe('countryGem over a payload the crawl baked and split', () => {
     const next = generator(373);
     for (let run = 0; run < 2000; run++) {
       const length = 1 + next(100);
-      // Spreads run wider in the eager rows, as widely charted hits sit there, so
-      // charts whose only spread-1 tracks lie deeper come up often; the ranges
-      // stay small enough for ties and every tier.
+      // Higher spreads near the top exercise charts whose only exclusive tracks are in the tail.
       const chart = Array.from({ length }, (_, i) => {
         const widest = i < EAGER_TRACK_COUNT ? 40 : 6;
         return chartRow(i + 1, next(10) === 0 ? undefined : 1 + next(widest));

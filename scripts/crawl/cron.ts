@@ -29,12 +29,8 @@ assertObjectStoreEnv('Set them as workflow secrets.');
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-// Public URL of the last published payload, read back for carry-forward.
-// Absent locally → carry-forward skipped.
 const previousUrl = process.env.CHARTS_BLOB_URL;
 
-// App-only Spotify credentials for resolving exact track deeplinks (ADR-0012).
-// Both absent → Spotify links fall back to the search URL (no regression).
 const spotifyClientId = process.env.SPOTIFY_CLIENT_ID;
 const spotifyClientSecret = process.env.SPOTIFY_CLIENT_SECRET;
 const spotify: SpotifyResolution | undefined =
@@ -51,7 +47,6 @@ if (!spotify) {
   console.warn('[crawl] SPOTIFY_CLIENT_ID/SECRET not set: Spotify links fall back to search URLs.');
 }
 
-// Without the store, only eligible cards on carried rows can survive.
 const commentaryUrl = process.env.COMMENTARY_BLOB_URL;
 if (!commentaryUrl) {
   console.warn('[crawl] COMMENTARY_BLOB_URL not set: commentary will not be baked this run.');
@@ -65,8 +60,7 @@ async function crawlAndPublish(): Promise<void> {
     throttle: createThrottle(),
     sleep,
   });
-  // The feed shares the iTunes throttle (same per-IP budget); pages come
-  // from music.apple.com and get their own, so they do not queue behind it.
+  // Feed requests share the iTunes limit, while playlist pages use a separate host.
   const pageThrottle = createPlaylistPageThrottle();
   const result = await crawlAll({
     countries: COUNTRIES,
@@ -80,9 +74,7 @@ async function crawlAndPublish(): Promise<void> {
     spotify,
     uploadCharts,
     uploadSongsTail,
-    // Never rejects: a lost snapshot generation only lags the movement
-    // diff one run, which must not abort a finished crawl. It still pages,
-    // because a silently dead snapshot is how the triggers went inert.
+    // A missed snapshot delays movement comparisons but should not block fresh charts.
     uploadPrevious: async (chartFile) => {
       try {
         await uploadPreviousCharts(chartFile);
@@ -98,9 +90,6 @@ async function crawlAndPublish(): Promise<void> {
     },
     triggerRevalidate,
     fetchPrevious: previousUrl ? () => fetchPublishedCharts(previousUrl) : undefined,
-    // A configured store that reads back null means the bake silently
-    // skips and freshly-crawled cards ship without commentary, so the
-    // degradation must surface in Sentry, not just the run log.
     fetchCommentary: commentaryUrl
       ? withCommentaryDegradationSignal(
           () => fetchCommentaryStore(commentaryUrl),
@@ -126,17 +115,12 @@ async function crawlAndPublish(): Promise<void> {
       carried_codes: result.carriedCodes,
       carried_playlist_codes: result.carriedPlaylistCodes,
       invalid_playlist_codes: result.invalidPlaylistCodes,
-      // Unthresholded on purpose; see LookupTally.
       lookups_requested: result.lookups.requested,
       lookups_resolved: result.lookups.resolved,
       blob_url: result.url,
     },
   });
-  // Carried-forward entries republish stale data as valid, so validity
-  // alone under-reports degradation: a run that carried anything is a
-  // degraded run even when every published entry parses as healthy.
-  // The playlist axis carries independently, so it counts here too or a
-  // fully-stale chart list would report as a healthy run.
+  // Carried songs and playlists can both be stale even when every entry is valid.
   const degraded =
     summary.invalidCodes.length > 0 ||
     result.carriedCodes.length > 0 ||
@@ -159,9 +143,7 @@ async function crawlAndPublish(): Promise<void> {
   throwPostPublishFaults(result.postPublishFaults);
 }
 
-// Short-lived process: must flush before exit so the check-in + the
-// charts:published message actually reach Sentry. captureCheckIn returning is
-// not the same as the events being transmitted.
+// Flush before process exit so Sentry receives the final check-in.
 try {
   await crawlWithHeartbeat(crawlAndPublish, Sentry);
 } finally {
