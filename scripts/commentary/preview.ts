@@ -22,6 +22,7 @@ if (!track) {
   console.log(`Preview only. Chart snapshot ${current.lastUpdated}`);
   const batch = await draftBatch([track], draftWithCodex, judgeWithCodex);
   const passed = Object.keys(batch.published).length;
+  if (batch.sourceLimits) throw new Error('Citation read limit reached.');
   if (!passed && !batch.dropped.length && !batch.noStatedCauseKeys.length) {
     throw new Error(batch.judgeFailures ? 'Judge failed.' : 'Research failed.');
   }

@@ -6,7 +6,7 @@ import { fetchPublishedCharts } from '../crawl/published-charts';
 import { copyObject, getJson, getJsonSnapshot, putJson } from '../lib/object-store';
 import { draftBatch, publishBatch, selectBatch } from './batch';
 import { DROPS_PATHNAME } from './drops';
-import { fetchSourceText } from './ground';
+import { fetchSourceText, SOURCE_LIMIT } from './ground';
 import { PUBLISHES_PATHNAME, PublishesStoreSchema, type PublishesStore } from './publishes';
 import { COMMENTARY_PATHNAME } from './upload-commentary';
 
@@ -250,4 +250,25 @@ test('a rejected card write preserves the models recorded by a concurrent publis
   });
   await expect(publishBatch(selected, batch)).rejects.toThrow('precondition failed');
   expect(ledger[key]).toEqual(winner);
+});
+
+test('limited evidence never consumes an attempt when the remaining text cannot support the claim', async () => {
+  vi.mocked(fetchSourceText).mockResolvedValueOnce(SOURCE_LIMIT);
+  judge.mockResolvedValue({ status: 'ungrounded', reason: 'Insufficient evidence.' });
+  await expect(run()).rejects.toThrow('Citation read limit');
+  expect(putJson).not.toHaveBeenCalled();
+});
+
+test('limited evidence still allows a card supported by another source', async () => {
+  vi.mocked(fetchSourceText).mockResolvedValueOnce(SOURCE_LIMIT);
+  const batch = await run();
+  expect(Object.keys(batch.published)).toHaveLength(1);
+  expect(batch.sourceLimits).toBe(0);
+});
+
+test('a batch with only limited sources never calls the judge or updates the retry ledger', async () => {
+  vi.mocked(fetchSourceText).mockResolvedValue(SOURCE_LIMIT);
+  await expect(run()).rejects.toThrow('Citation read limit');
+  expect(judge).not.toHaveBeenCalled();
+  expect(putJson).not.toHaveBeenCalled();
 });

@@ -8,6 +8,7 @@ import {
   fetchSourceText,
   groundEntry,
   SOURCE_TEXT_CEILING,
+  SOURCE_LIMIT,
   type GroundEntryDeps,
 } from './ground';
 
@@ -182,7 +183,7 @@ test('a citation deadline also cancels a stalled response body', async () => {
       );
     });
     controller.abort();
-    expect(await read).toBeNull();
+    expect(await read).toBe(SOURCE_LIMIT);
     expect(deadline).toHaveBeenCalledWith(30_000);
   } finally {
     deadline.mockRestore();
@@ -199,7 +200,7 @@ test('oversized citations stop streaming without passing partial evidence to the
     cancel,
   });
   const result = await fetchSourceText('https://example.org/story', async () => new Response(body));
-  expect(result).toBeNull();
+  expect(result).toBe(SOURCE_LIMIT);
   expect(cancel).toHaveBeenCalledOnce();
 });
 

@@ -117,13 +117,14 @@ export async function draftBatch(
     console.warn(`Dropped "${key}": ${reasons.join('; ')}`);
   }
 
-  const gateDrops = dropped.filter((drop) => !drop.judgeFailed);
+  const gateDrops = dropped.filter((drop) => !drop.judgeFailed && !drop.sourceLimited);
   return {
     generatedAt,
     published,
     dropped: gateDrops,
     judgeCalls,
-    judgeFailures: dropped.length - gateDrops.length,
+    judgeFailures: dropped.filter((drop) => drop.judgeFailed).length,
+    sourceLimits: dropped.filter((drop) => drop.sourceLimited).length,
     noStatedCauseKeys,
     answeredBy,
   };
@@ -137,6 +138,7 @@ export async function publishBatch(
     dropped,
     judgeCalls,
     judgeFailures,
+    sourceLimits,
     noStatedCauseKeys,
     answeredBy,
   }: Awaited<ReturnType<typeof draftBatch>>,
@@ -145,6 +147,7 @@ export async function publishBatch(
   const keys = [...Object.keys(published), ...noStatedCauseKeys, ...dropped.map(({ key }) => key)];
   if (keys.length === 0) {
     if (judgeFailures) throw new Error('Judge failed. The live store is unchanged.');
+    if (sourceLimits) throw new Error('Citation read limit reached. The live store is unchanged.');
     if (original.length > 0) throw new Error('Every draft failed. The live store is unchanged.');
     console.log('Nothing to draft (worklist empty or no --grep match).');
     return;

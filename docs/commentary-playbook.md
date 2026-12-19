@@ -84,7 +84,7 @@ The automated accuracy guard, added by [ADR-0008](adr/0008-risk-tiered-commentar
 
 **Scope.** It grounds the lead, the optional detail and the tag against the cited sources, counting a claim as grounded when any one source states it. On a partial fetch failure the judge reads whichever sources loaded: a claim whose only support was unreachable simply reads as ungrounded and drops. A non-HTTPS citation fails the schema, which blocks the whole file. The card is dropped without judging in two cases: every source is unreachable, or any cited source is a refused target (an address the pipeline must not dial). A blurb citing a forbidden target is suspect as a whole, so none of its sources are fetched.
 
-**Backend.** Research and judging run in separate [Codex CLI sessions](https://developers.openai.com/codex/noninteractive/) with ChatGPT sign-in. Only research enables live search. The judge reads the claim and the text fetched by the guarded source reader. A source that exceeds 4 MiB or 30 seconds counts as unavailable.
+**Backend.** Research and judging run in separate [Codex CLI sessions](https://developers.openai.com/codex/noninteractive/) with ChatGPT sign-in. Only research enables live search. The judge reads the claim and the text fetched by the guarded source reader. A source that exceeds 4 MiB or 30 seconds counts as unavailable. If the remaining sources cannot support the card, defer it without spending a gate attempt.
 
 **Model.** Both calls request the model in `scripts/commentary/codex.ts`. The CLI event stream does not confirm which model answered. Ledger entries prefixed with `requested:` record the request. Earlier entries retain the model reported by the previous backend.
 

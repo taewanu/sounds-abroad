@@ -9,14 +9,17 @@ import { assertAllowedTarget, guardedFetch, RefusedTargetError } from '../lib/ou
 import { MODEL, runCodex } from './codex';
 
 export const SOURCE_TEXT_CEILING = 40_000;
+export const SOURCE_LIMIT = Symbol('source limit');
+type SourceResult = string | null | typeof SOURCE_LIMIT;
 const MAX_SOURCE_BYTES = 4 * 1024 * 1024;
 
 export async function fetchSourceText(
   url: string,
   fetchImpl?: typeof fetch,
-): Promise<string | null> {
+): Promise<SourceResult> {
+  const signal = AbortSignal.timeout(30_000);
   try {
-    const res = await guardedFetch(url, { fetchImpl, signal: AbortSignal.timeout(30_000) });
+    const res = await guardedFetch(url, { fetchImpl, signal });
     if (!res.ok || !res.body) {
       await res.body?.cancel();
       return null;
@@ -30,8 +33,8 @@ export async function fetchSourceText(
       if (done) break;
       bytes += value.byteLength;
       if (bytes > MAX_SOURCE_BYTES) {
-        await reader.cancel();
-        return null;
+        await reader.cancel().catch(() => undefined);
+        return SOURCE_LIMIT;
       }
       html += decoder.decode(value, { stream: true });
     }
@@ -44,7 +47,7 @@ export async function fetchSourceText(
     return text.length > 0 ? text : null;
   } catch (err) {
     if (err instanceof RefusedTargetError) throw err;
-    return null;
+    return signal.aborted ? SOURCE_LIMIT : null;
   }
 }
 
@@ -86,7 +89,7 @@ function refusedVerdict(err: unknown): GroundingVerdict {
 }
 
 export interface GroundEntryDeps {
-  fetchSourceText: (url: string) => Promise<string | null>;
+  fetchSourceText: (url: string) => Promise<SourceResult>;
   judge: GroundingClient;
 }
 
@@ -103,7 +106,7 @@ export async function groundEntry(
     }
   }
 
-  let texts: Array<string | null>;
+  let texts: SourceResult[];
   try {
     texts = await Promise.all(
       entry.sources.map(async (url) => {
@@ -120,10 +123,19 @@ export async function groundEntry(
     return refusedVerdict(err);
   }
 
-  const combined = combineSourceTexts(texts);
-  if (!combined.ok) return combined.verdict;
+  const combined = combineSourceTexts(texts.map((text) => (text === SOURCE_LIMIT ? null : text)));
   try {
-    return await gradeGrounding(entry, combined.sourceText, deps.judge);
+    const verdict = combined.ok
+      ? await gradeGrounding(entry, combined.sourceText, deps.judge)
+      : combined.verdict;
+    if (!verdict.grounded && !verdict.judgeFailed && texts.includes(SOURCE_LIMIT)) {
+      return {
+        ...verdict,
+        sourceLimited: true,
+        reason: 'Citation read limit reached. No attempt charged.',
+      };
+    }
+    return verdict;
   } catch {
     return {
       grounded: false,

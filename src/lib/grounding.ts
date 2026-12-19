@@ -5,6 +5,7 @@ import { fenceUntrusted } from './prompt-fence';
 
 export interface GroundingVerdict {
   judgeFailed?: true;
+  sourceLimited?: true;
   grounded: boolean;
   reason: string;
   model?: string;
