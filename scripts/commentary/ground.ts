@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 
 import type { Commentary } from '../../src/lib/chart-schema';
@@ -12,42 +13,13 @@ import {
 } from '../../src/lib/grounding';
 import { assertAllowedTarget, guardedFetch, RefusedTargetError } from '../lib/outbound-fetch';
 
-/**
- * The grounding shell: the network-and-subprocess half of the check whose pure
- * verdict logic lives in `src/lib/grounding.ts`. It fetches a blurb's cited
- * sources, runs the `claude -p` judge, and routes the result through the seam.
- * Kept out of unit tests on purpose: it touches the network and a subprocess;
- * the tested seam holds the decision logic.
- */
-
 const execFileAsync = promisify(execFile);
 
-/**
- * How much of one fetched source may reach the judge prompt (#322). Bounds the
- * page, not the article: press articles run well under this, while an oversized
- * page would otherwise be one prompt. Cutting a legitimate long page loses at
- * worst one card, the cheap mistake this pipeline already errs toward; several
- * sources at this ceiling still sit far below the judge's context window.
- */
+// Cap each page to leave room for the other sources.
 export const SOURCE_TEXT_CEILING = 40_000;
 
-/**
- * The model alias the judge asks for. An alias, not a pinned id, so the judge
- * follows the current Opus; the model that judged is recorded in the ledgers
- * for every card it judged, and `pnpm commentary:judge-eval` reruns when it
- * changes (ADR-0026).
- */
 export const JUDGE_MODEL = 'opus';
 
-/**
- * Fetch a cited source and reduce it to plain text for the judge. Strips markup
- * and collapses whitespace, crude on purpose, since the judge reads prose, not
- * HTML. Returns null on any failure (bad status, network error, empty body) so
- * the caller can fail closed rather than judge a claim against nothing. A
- * refused target is the exception: it throws, because a citation the guard
- * turned away is a different fact about the entry than a source that happened
- * to be down, and the caller has to be able to tell them apart.
- */
 export async function fetchSourceText(
   url: string,
   fetchImpl?: typeof fetch,
@@ -68,25 +40,13 @@ export async function fetchSourceText(
   }
 }
 
-/**
- * A GroundingClient backed by the local Claude Code binary. `claude -p` is the
- * only sanctioned way to spend the Max subscription programmatically: the raw
- * API rejects subscription OAuth and the ToS forbids it. `--tools ''` and
- * `--setting-sources ''` strip the agentic surface to a single classification
- * turn; `--json-schema` forces the verdict into `.structured_output`.
- *
- * Fail-closed: any non-zero exit or timeout, and any output `parseJudgeEnvelope`
- * rejects, yields a status the seam treats as not-grounded, which drops the
- * card (ADR-0009).
- */
 export function createClaudeJudge(timeoutMs = 60_000): GroundingClient {
   return async (prompt) => {
     try {
-      const { stdout } = await execFileAsync(
+      const command = execFileAsync(
         'claude',
         [
           '-p',
-          prompt,
           ...CLAUDE_OUTPUT_ARGS,
           '--json-schema',
           JUDGE_JSON_SCHEMA,
@@ -96,11 +56,12 @@ export function createClaudeJudge(timeoutMs = 60_000): GroundingClient {
           '',
           ...CLAUDE_ISOLATION_ARGS,
         ],
-        // The judge's stream holds no tool results, only its init event, a few
-        // short messages and the verdict (about 33 KB); sized to that, not to the
-        // fetched pages, which go in the prompt the stream never echoes (#322).
         { timeout: timeoutMs, maxBuffer: 1024 * 1024 },
       );
+      // A multilingual prompt can exceed Linux's limit for one command-line argument.
+      const { stdin } = command.child;
+      if (!stdin) throw new Error('Judge stdin unavailable.');
+      const [{ stdout }] = await Promise.all([command, pipeline([prompt], stdin)]);
       return parseJudgeEnvelope(stdout);
     } catch {
       return { status: 'error', reason: 'Judge invocation failed.' };
@@ -108,15 +69,7 @@ export function createClaudeJudge(timeoutMs = 60_000): GroundingClient {
   };
 }
 
-/**
- * Reduce the fetched source bodies to either the text the judge should read, or
- * a not-grounded verdict that skips the judge entirely. Lenient on a partial
- * fetch failure: judge against the sources that loaded, since the STATES
- * threshold drops any claim those live sources do not support, so a claim whose
- * only support was an unreachable source is dropped anyway. Only when every
- * source is unreachable is there nothing to judge, which drops the card
- * (ADR-0009: fail-closed means no card).
- */
+// The judge can accept partial evidence only if the available sources still state every claim.
 export function combineSourceTexts(
   texts: Array<string | null>,
 ): { ok: true; sourceText: string } | { ok: false; verdict: GroundingVerdict } {
@@ -150,24 +103,11 @@ export interface GroundEntryDeps {
   judge: GroundingClient;
 }
 
-/**
- * Ground one blurb end to end: fetch its cited sources, then ask the judge
- * whether they STATE its claims. Tier-agnostic (ADR-0009): both tiers are
- * grounded the same way, and a not-grounded verdict drops the card rather than
- * routing to a person. This function is the fail-closed boundary: a throw from
- * either dependency drops only this card, never aborting the publish pass. A
- * thrown fetch is treated as an unreachable source, the same as a null, except
- * for a refusal, which drops the card.
- */
 export async function groundEntry(
   entry: Commentary,
   deps: GroundEntryDeps,
 ): Promise<GroundingVerdict> {
-  // A refused citation drops the whole entry: a blurb citing a target the
-  // pipeline must not dial is suspect as a whole, so no verdict is reached on
-  // its acceptable-looking neighbours either. What the URL alone reveals is
-  // caught here, before any fetch; a host that only reveals itself when it
-  // resolves is caught below, once the guard refuses the connection.
+  // One refused citation disqualifies the whole card even if other sources support it.
   for (const url of entry.sources) {
     try {
       assertAllowedTarget(url);
@@ -200,6 +140,7 @@ export async function groundEntry(
   } catch {
     return {
       grounded: false,
+      judgeFailed: true,
       reason: 'Grounding judge failed; dropping the card.',
     };
   }
