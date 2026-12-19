@@ -180,7 +180,7 @@ export async function publishBatch(
       dropped,
       publishedKeys: Object.keys(published),
       noStatedCauseKeys,
-      sourceLimitedKeys,
+      sourceDeferral: { keys: sourceLimitedKeys, at: new Date().toISOString() },
       answeredBy,
     },
     generatedAt,

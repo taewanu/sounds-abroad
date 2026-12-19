@@ -68,6 +68,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
@@ -254,6 +255,14 @@ test('a rejected card write preserves the models recorded by a concurrent publis
 
 test('a limited source lets the next single-track batch advance without charging a retry', async () => {
   await raiseNewTrack();
+  const started = new Date('2026-05-11T09:00:00.000Z');
+  const recorded = new Date('2026-05-11T09:08:00.000Z');
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(started);
+  drafter.mockImplementationOnce(async () => {
+    vi.setSystemTime(recorded);
+    return card;
+  });
   const deferred = 'en:artist|arrival';
   const prior = { attempts: 1, reasons: ['grounding'] };
   let ledger: DropsStore = { [deferred]: prior };
@@ -265,15 +274,17 @@ test('a limited source lets the next single-track batch advance without charging
   vi.mocked(fetchSourceText).mockResolvedValueOnce(SOURCE_LIMIT);
   judge.mockResolvedValueOnce({ status: 'ungrounded', reason: 'Insufficient evidence.' });
   const first = await run();
-  expect(ledger[deferred]).toEqual({ ...prior, sourceLimitedAt: first.generatedAt });
+  expect(first.generatedAt).toBe(started.toISOString());
+  expect(ledger[deferred]).toEqual({ ...prior, sourceLimitedAt: recorded.toISOString() });
   expect(putJson).toHaveBeenCalledExactlyOnceWith(
     DROPS_PATHNAME,
     expect.any(String),
     'current-version',
   );
+  vi.setSystemTime(new Date('2026-05-13T09:00:00.000Z'));
   const second = await run();
   expect(Object.keys(second.published)).toEqual(['en:artist|track']);
-  expect(ledger[deferred]).toEqual({ ...prior, sourceLimitedAt: first.generatedAt });
+  expect(ledger[deferred]).toEqual({ ...prior, sourceLimitedAt: recorded.toISOString() });
 });
 
 test('limited evidence still allows a card supported by another source', async () => {
@@ -284,6 +295,7 @@ test('limited evidence still allows a card supported by another source', async (
 });
 
 test('a batch with only limited sources records just the deferral without judging', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
   vi.mocked(fetchSourceText).mockResolvedValue(SOURCE_LIMIT);
   const batch = await run();
   expect(judge).not.toHaveBeenCalled();

@@ -36,19 +36,13 @@ export interface BatchOutcomes {
   dropped: DropRecord[];
   publishedKeys: readonly string[];
   noStatedCauseKeys: readonly string[];
-  sourceLimitedKeys?: readonly string[];
+  sourceDeferral?: { keys: readonly string[]; at: string };
   answeredBy?: Readonly<Record<string, AnsweredBy>>;
 }
 
 export function recordOutcomes(
   prior: DropsStore,
-  {
-    dropped,
-    publishedKeys,
-    noStatedCauseKeys,
-    sourceLimitedKeys = [],
-    answeredBy = {},
-  }: BatchOutcomes,
+  { dropped, publishedKeys, noStatedCauseKeys, sourceDeferral, answeredBy = {} }: BatchOutcomes,
   triedAt: string,
 ): DropsStore {
   const next: DropsStore = { ...prior };
@@ -71,11 +65,13 @@ export function recordOutcomes(
       noStatedCauseBy: answeredBy[key]?.drafter,
     };
   }
-  for (const key of sourceLimitedKeys) {
-    next[key] = {
-      ...(prior[key] ?? { attempts: 0, reasons: [] }),
-      sourceLimitedAt: triedAt,
-    };
+  if (sourceDeferral) {
+    for (const key of sourceDeferral.keys) {
+      next[key] = {
+        ...(prior[key] ?? { attempts: 0, reasons: [] }),
+        sourceLimitedAt: sourceDeferral.at,
+      };
+    }
   }
   return next;
 }
