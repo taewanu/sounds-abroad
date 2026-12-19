@@ -4,7 +4,7 @@ import { expect, test } from 'vitest';
 import { COUNTRIES } from '@/lib/countries';
 
 import { visibleCountryName } from './country-name-pick';
-import { NO_HOVER_POINTER, nextHoverPointer } from './hover-pointer';
+import { NO_HOVER_POINTER, targetForPointer } from './hover-pointer';
 import { flickToSpin } from './spin-feel';
 import {
   emphasisOf,
@@ -243,6 +243,7 @@ test('a moved release flings with velocity from the flick, not a step', () => {
   ]);
 
   expect(state.mode).toBe('fling');
+  expect(state.hover.aimedAt).toBeNull();
   expect(state.activePointerId).toBeNull();
   expect(landings(commands)).toEqual([]);
 });
@@ -506,92 +507,111 @@ test('repeated clicks on the named selected country never step', () => {
   expect(state.settledCode).toBe(START);
 });
 
-test('a second stationary click steps even when the newly landed country stays under the cursor', () => {
-  const cam = new Vector3(0, 0, 3.5);
-  const entry = (code: string) => ({ country: country(code), anchor: new Vector3(0, 0, 1) });
-  const at = { x: 100, y: 100 };
-  const mouse = { pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1 };
+test('a stationary click steps after a landing even when the cursor still points at that country', () => {
   const pointed = pointedEast();
-
-  // First click on another named country commits a landing and keeps the hold armed.
-  let hover = nextHoverPointer(NO_HOVER_POINTER, { type: 'move', at, ...mouse, buttons: 0 });
-  const firstNamed = visibleCountryName(entry(pointed), entry(START), cam, hover.aimedAt !== null, {
-    hovered: true,
-    selected: true,
-  }).pointedCode;
-  expect(firstNamed).toBe(pointed);
-
-  hover = nextHoverPointer(hover, { type: 'down', at, ...mouse });
   const first = run(initGestureState(START), [
-    down(1, at.x, at.y, 0, { named: firstNamed }),
-    up(1, at.x, at.y, 16, 'left'),
+    down(1, 100, 100, 0, { named: pointed }),
+    up(1, 100, 100, 16, 'left'),
   ]);
-  hover = nextHoverPointer(hover, { type: 'up', at, ...mouse });
-  if (landings(first.commands).length === 0) {
-    hover = nextHoverPointer(hover, { type: 'noLanding' });
-  }
   expect(first.state.settledCode).toBe(pointed);
-  expect(hover.aimedAt).toEqual(at);
+  expect(first.state.hover.aimedAt).toEqual({ x: 100, y: 100 });
 
-  // Landed country remains under the cursor: the landing hold suppresses the click target,
-  // so a second stationary click steps instead of stalling on the no-op branch.
-  const secondNamed = visibleCountryName(
-    entry(pointed),
-    entry(first.state.settledCode),
-    cam,
-    hover.aimedAt !== null,
+  const selected = { country: country(pointed), anchor: new Vector3(0, 0, 1) };
+  const { pointedCode } = visibleCountryName(
+    selected,
+    selected,
+    new Vector3(0, 0, 3.5),
+    first.state.hover.aimedAt !== null,
     { hovered: true, selected: true },
-  ).pointedCode;
-  expect(secondNamed).toBeNull();
-
+  );
   const second = run(first.state, [
-    down(1, at.x, at.y, 200, { named: secondNamed }),
-    up(1, at.x, at.y, 216, 'left'),
+    down(1, 100, 100, 200, { named: pointedCode }),
+    up(1, 100, 100, 216, 'left'),
   ]);
   expect(landings(second.commands)).toEqual([ringOf(pointed, -1)[0]]);
 });
 
-test('repeated stationary clicks on the already-selected country at rest never arm the hold or step', () => {
-  const cam = new Vector3(0, 0, 3.5);
-  const entry = (code: string) => ({ country: country(code), anchor: new Vector3(0, 0, 1) });
-  const at = { x: 100, y: 100 };
-  const mouse = { pointerId: 1, pointerType: 'mouse', button: 0, buttons: 1 };
+test('a landing suppresses the previous frame’s target until the pointer moves away', () => {
+  const landed = run(initGestureState(START), tap('left')).state;
+  const press = down(1, 100, 100, 50, { named: START });
+  expect(reduce(landed, press, CFG).state.pointedCode).toBeNull();
 
-  let hover = nextHoverPointer(NO_HOVER_POINTER, { type: 'move', at, ...mouse, buttons: 0 });
-  const firstNamed = visibleCountryName(entry(START), entry(START), cam, hover.aimedAt !== null, {
-    hovered: true,
-    selected: true,
-  }).pointedCode;
-  expect(firstNamed).toBe(START);
-
-  hover = nextHoverPointer(hover, { type: 'down', at, ...mouse });
-  const first = run(initGestureState(START), [
-    down(1, at.x, at.y, 0, { named: firstNamed }),
-    up(1, at.x, at.y, 16, 'left'),
-  ]);
-  hover = nextHoverPointer(hover, { type: 'up', at, ...mouse });
-  if (landings(first.commands).length === 0) {
-    hover = nextHoverPointer(hover, { type: 'noLanding' });
-  }
-  expect(landings(first.commands)).toEqual([]);
-  expect(hover.aimedAt).toBeNull();
-
-  const secondNamed = visibleCountryName(
-    entry(START),
-    entry(first.state.settledCode),
-    cam,
-    hover.aimedAt !== null,
-    { hovered: true, selected: true },
-  ).pointedCode;
-  expect(secondNamed).toBe(START);
-
-  const second = run(first.state, [
-    down(1, at.x, at.y, 24, { named: secondNamed }),
-    up(1, at.x, at.y, 32, 'left'),
-  ]);
-  expect(landings(second.commands)).toEqual([]);
-  expect(second.state.settledCode).toBe(START);
+  const away = reduce(
+    landed,
+    { type: 'hover', id: 1, pointerType: 'mouse', x: 500, y: 100 },
+    CFG,
+  ).state;
+  expect(reduce(away, press, CFG).state.pointedCode).toBe(START);
 });
+
+test.each(['mouse', 'pen'])(
+  'a stationary %s re-click before the next frame keeps the selected country',
+  (pointerType) => {
+    const held = run(initGestureState(START), [
+      down(1, 100, 100, 0, { named: START, pointerType }),
+      ...frames(3),
+    ]).state;
+    const { cursor, owner } = held.hover;
+    const selected = { country: country(START), anchor: new Vector3(0, 0, 1) };
+    const { pointedCode } = visibleCountryName(
+      cursor && selected,
+      selected,
+      new Vector3(0, 0, 3.5),
+      held.hover.aimedAt !== null,
+      { hovered: false, selected: true },
+    );
+    const target = owner && pointedCode ? { ...owner, code: pointedCode } : null;
+    const named = targetForPointer(target, { pointerId: 1, pointerType });
+    const second = run(held, [
+      up(1, 100, 100, 50, 'left'),
+      down(1, 100, 100, 51, { named, pointerType }),
+      up(1, 100, 100, 60, 'left'),
+    ]);
+    expect(landings(second.commands)).toEqual([]);
+    expect(second.state.hover.aimedAt).toBeNull();
+    expect(second.state.hover.cursor).toEqual({ x: 100, y: 100 });
+  },
+);
+
+test('only the pointer that owns the gesture can set or clear its landing hold', () => {
+  const { state, commands } = run(initGestureState(START), [
+    down(2, 100, 100, 0, { pointerType: 'pen' }),
+    down(1, 200, 200, 1),
+    { type: 'hover', id: 1, pointerType: 'mouse', x: 200, y: 200 },
+    { type: 'pointerLeave', id: 1 },
+    up(2, 100, 100, 10, 'left'),
+    up(1, 200, 200, 15, 'right'),
+  ]);
+  expect(landings(commands)).toHaveLength(1);
+  expect(state.hover.owner).toEqual({ pointerId: 2, pointerType: 'pen' });
+  expect(state.hover.aimedAt).toEqual({ x: 100, y: 100 });
+
+  const left = reduce(state, { type: 'pointerLeave', id: 2 }, CFG);
+  expect(left.state.hover).toEqual(NO_HOVER_POINTER);
+});
+
+test('a drag clears the cursor and holds the name from its release until the next landing', () => {
+  const held = run(initGestureState(START), [
+    down(1, 100, 100, 0, { named: START }),
+    move(1, 180, 100, 50),
+  ]).state;
+  expect(held.hover.cursor).toBeNull();
+  const released = reduce(held, up(1, 180, 100, 200 + RELEASE_STILL_MS, 'left'), CFG).state;
+  expect(released.hover.aimedAt).toEqual({ x: 180, y: 100 });
+  const next = run(released, [down(1, 190, 100, 400), up(1, 190, 100, 420, 'left')]);
+  expect(next.state.hover.aimedAt).toEqual({ x: 190, y: 100 });
+});
+
+test.each([{ pointerType: 'touch' }, { button: 2 }])(
+  'a press without a primary hover click never holds a name (%o)',
+  (press) => {
+    const { state } = run(initGestureState(START), [
+      down(1, 100, 100, 0, press),
+      up(1, 100, 100, 10, 'left'),
+    ]);
+    expect(state.hover).toEqual(NO_HOVER_POINTER);
+  },
+);
 
 test('under reduced motion a click on the selected country cuts back onto it with no spring', () => {
   const { state, commands } = run(

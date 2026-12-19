@@ -3,7 +3,12 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 
-import { type HoverTarget, targetForPointer } from './hover-pointer';
+import {
+  type HoverPointer,
+  type HoverTarget,
+  isHoverMove,
+  targetForPointer,
+} from './hover-pointer';
 import {
   type Emphasis,
   emphasisOf,
@@ -45,8 +50,7 @@ interface SpinSnapControlsProps {
   onEmphasisChange: (emphasis: Emphasis) => void;
   // The charted country the hover names under the cursor, or null; a click on it selects it.
   pointedRef: RefObject<HoverTarget | null>;
-  // Written on pointer release: true only when that release committed a landing.
-  releaseLandedRef: RefObject<boolean>;
+  hoverRef: RefObject<HoverPointer>;
 }
 
 // Drives the camera as a spun globe: drag to rotate, release to fling with
@@ -71,7 +75,7 @@ export function SpinSnapControls({
   onSettle,
   onEmphasisChange,
   pointedRef,
-  releaseLandedRef,
+  hoverRef,
 }: SpinSnapControlsProps) {
   const camera = useThree((s) => s.camera);
   const gl = useThree((s) => s.gl);
@@ -142,13 +146,13 @@ export function SpinSnapControls({
   // Fold an event into the sim, then run its commands. Stable across renders
   // (gl and runCommand are), so the listener effect subscribes once.
   const dispatch = useCallback(
-    (event: GestureEvent): boolean => {
+    (event: GestureEvent) => {
       const el = gl.domElement;
       const { state, commands } = reduce(sim.current, event, cfg.current);
       sim.current = state;
-      let landed = false;
+      hoverRef.current = state.hover;
       for (const command of commands) {
-        if (command.kind === 'settle') landed = true;
+        if (command.kind === 'settle') pointedRef.current = null;
         runCommand(command, el);
       }
       const next = emphasisOf(state);
@@ -156,9 +160,8 @@ export function SpinSnapControls({
         emphasis.current = next;
         onEmphasisChangeRef.current(next);
       }
-      return landed;
     },
-    [gl, runCommand],
+    [gl, runCommand, hoverRef, pointedRef],
   );
 
   // Follow external selection: when the URL country changes (the a11y list, a
@@ -185,6 +188,16 @@ export function SpinSnapControls({
     };
 
     const onMove = (e: PointerEvent) => {
+      if (isHoverMove(e)) {
+        dispatch({
+          type: 'hover',
+          id: e.pointerId,
+          pointerType: e.pointerType,
+          x: e.clientX,
+          y: e.clientY,
+        });
+        return;
+      }
       dispatch({
         type: 'pointerMove',
         id: e.pointerId,
@@ -196,7 +209,7 @@ export function SpinSnapControls({
 
     const onUp = (e: PointerEvent) => {
       const rect = el.getBoundingClientRect();
-      const landed = dispatch({
+      dispatch({
         type: 'pointerUp',
         id: e.pointerId,
         x: e.clientX,
@@ -204,25 +217,29 @@ export function SpinSnapControls({
         t: e.timeStamp,
         side: e.clientX - rect.left < rect.width / 2 ? 'left' : 'right',
       });
-      releaseLandedRef.current = landed;
-      if (landed) pointedRef.current = null;
     };
 
     const onCancel = (e: PointerEvent) => {
       dispatch({ type: 'pointerCancel', id: e.pointerId });
     };
 
+    const onLeave = (e: PointerEvent) => {
+      dispatch({ type: 'pointerLeave', id: e.pointerId });
+    };
+
+    el.addEventListener('pointerleave', onLeave);
     el.addEventListener('pointerdown', onDown);
     el.addEventListener('pointermove', onMove);
     el.addEventListener('pointerup', onUp);
     el.addEventListener('pointercancel', onCancel);
     return () => {
+      el.removeEventListener('pointerleave', onLeave);
       el.removeEventListener('pointerdown', onDown);
       el.removeEventListener('pointermove', onMove);
       el.removeEventListener('pointerup', onUp);
       el.removeEventListener('pointercancel', onCancel);
     };
-  }, [gl, dispatch, pointedRef, releaseLandedRef]);
+  }, [gl, dispatch, pointedRef]);
 
   useFrame((_, dt) => {
     dispatch({ type: 'frame', dt, rng: Math.random });

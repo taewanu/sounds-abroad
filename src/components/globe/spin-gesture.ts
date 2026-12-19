@@ -1,6 +1,6 @@
 import { COUNTRIES } from '@/lib/countries';
 
-import { isPrimaryClick } from './hover-pointer';
+import { type HoverPointer, isPrimaryClick, moveHover, NO_HOVER_POINTER } from './hover-pointer';
 import { flickToSpin } from './spin-feel';
 import { pickSnapCountry, pickStep, rankNearest } from './spin-select';
 import { isTap } from './tap-detect';
@@ -71,6 +71,7 @@ export interface GestureState {
   // The country the hover named when a primary mouse or pen press went down, which a
   // click there selects; null for a touch, or where a click steps instead.
   pointedCode: string | null;
+  hover: HoverPointer;
   // The step cursor, a rest direction on the row that taps walk: a step moves
   // it along the row, and any other landing restarts the row on that landing.
   stepAz: number;
@@ -114,6 +115,8 @@ export type GestureEvent =
       // The charted country the hover names under the pointer, or null.
       named: string | null;
     }
+  | { type: 'hover'; id: number; pointerType: string; x: number; y: number }
+  | { type: 'pointerLeave'; id: number }
   | { type: 'pointerMove'; id: number; x: number; y: number; t: number }
   | {
       type: 'pointerUp';
@@ -170,6 +173,7 @@ export function initGestureState(code: string): GestureState {
     centredCode: null,
     caughtFling: false,
     pointedCode: null,
+    hover: NO_HOVER_POINTER,
     stepAz: startAz,
     stepEl: startEl,
     activePointerId: null,
@@ -303,6 +307,22 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
   const commands: GestureCommand[] = [];
 
   switch (event.type) {
+    case 'hover':
+      if (s.activePointerId === null) {
+        s.hover = moveHover(
+          s.hover,
+          { pointerId: event.id, pointerType: event.pointerType },
+          { x: event.x, y: event.y },
+        );
+      }
+      break;
+
+    case 'pointerLeave':
+      if (s.activePointerId === null && s.hover.owner?.pointerId === event.id) {
+        s.hover = NO_HOVER_POINTER;
+      }
+      break;
+
     case 'pointerDown': {
       // Read mode covers the globe; ignore presses so reading never grabs it.
       if (cfg.readMode) break;
@@ -312,7 +332,14 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       s.caughtFling = s.mode === 'fling';
       if (s.caughtFling) anchorAtCamera(s);
       // A flick names nothing, so a click that catches one points at nothing.
-      s.pointedCode = isPrimaryClick(event) && !s.caughtFling ? event.named : null;
+      const primary = isPrimaryClick(event);
+      s.pointedCode = primary && !s.caughtFling && !s.hover.aimedAt ? event.named : null;
+      // Keep the selected label clickable between a stationary release and the next frame.
+      s.hover = {
+        cursor: s.pointedCode === s.settledCode ? { x: event.x, y: event.y } : null,
+        aimedAt: null,
+        owner: primary ? { pointerId: event.id, pointerType: event.pointerType } : null,
+      };
       s.mode = 'drag';
       s.vAz = 0;
       s.vEl = 0;
@@ -330,6 +357,9 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
 
     case 'pointerMove': {
       if (s.activePointerId === null || !owns(s, event.id)) break;
+      if (s.hover.cursor && (event.x !== s.downX || event.y !== s.downY)) {
+        s.hover = { ...s.hover, cursor: null };
+      }
       // Read mode can flip on mid-drag; a move writes az directly, bypassing the
       // frame suspend, so don't rotate. Keep the pointer baseline current so a
       // flip back off doesn't read the whole gap as one jump.
@@ -367,20 +397,23 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       if (isTap({ x: s.downX, y: s.downY }, { x: event.x, y: event.y }, TAP_MAX_PX)) {
         if (s.pointedCode === null) runStep(s, commands, cfg, event.side);
         else runPick(s, commands, cfg, s.pointedCode);
-        break;
+      } else {
+        const still = event.t - s.lastT > RELEASE_STILL_MS;
+        s.vAz = still ? 0 : -flickToSpin(s.vx) * cfg.sensitivity;
+        s.vEl = still || cfg.horizontalLock ? 0 : flickToSpin(s.vy) * cfg.sensitivity;
+        // Read mode parks a fling on the next frame, so it must never land on release.
+        if (cfg.readMode || Math.hypot(s.vAz, s.vEl) > RELEASE_SPEED) {
+          s.mode = 'fling';
+        } else {
+          settleTo(s, commands, cfg, promised ?? centredAt(s));
+        }
       }
 
-      const still = event.t - s.lastT > RELEASE_STILL_MS;
-      s.vAz = still ? 0 : -flickToSpin(s.vx) * cfg.sensitivity;
-      s.vEl = still || cfg.horizontalLock ? 0 : flickToSpin(s.vy) * cfg.sensitivity;
-      // A release slow enough to read keeps the promise, carrying its speed into
-      // the settle spring. A faster one flings, and the draw picks its landing.
-      // Under read mode every release flings, so the next frame parks it unlanded.
-      if (cfg.readMode || Math.hypot(s.vAz, s.vEl) > RELEASE_SPEED) {
-        s.mode = 'fling';
-        break;
+      if (s.hover.owner) {
+        const cursor = { x: event.x, y: event.y };
+        const landed = commands.some((command) => command.kind === 'settle');
+        s.hover = { cursor, aimedAt: landed ? cursor : null, owner: s.hover.owner };
       }
-      settleTo(s, commands, cfg, promised ?? centredAt(s));
       break;
     }
 
@@ -390,6 +423,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       // drag was promising, so it never rests on open ocean and never draws.
       if (s.activePointerId === null || !owns(s, event.id)) break;
       s.activePointerId = null;
+      s.hover = NO_HOVER_POINTER;
       const promised = s.centredCode;
       s.centredCode = null;
       commands.push({ kind: 'releasePointer', id: event.id });
@@ -411,6 +445,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       if (s.activePointerId !== null) {
         commands.push({ kind: 'releasePointer', id: s.activePointerId });
         s.activePointerId = null;
+        s.hover = NO_HOVER_POINTER;
         s.centredCode = null;
       }
       settleTo(s, commands, cfg, event.code, false, 'external');

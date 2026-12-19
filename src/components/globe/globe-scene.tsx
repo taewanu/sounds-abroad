@@ -31,10 +31,8 @@ import { CountryNameLabel } from './country-name-label';
 import { CountryOutlinesLayer } from './country-outlines';
 import {
   type HoverPointer,
-  type HoverPointerEvent,
   type HoverTarget,
   NO_HOVER_POINTER,
-  nextHoverPointer,
   type PointerIdentity,
 } from './hover-pointer';
 import { triggerLandingHaptic } from './landing-haptic';
@@ -63,9 +61,7 @@ interface EmphasisedLayersProps {
   hoverable: boolean;
   // Written each frame with the country a click would select, for the spin controls to read.
   pointedRef: RefObject<HoverTarget | null>;
-  // True only when the latest pointer release committed a landing, so no-op clicks and
-  // flings never hold the landed name.
-  releaseLandedRef: RefObject<boolean>;
+  hoverRef: RefObject<HoverPointer>;
 }
 
 function CountryLayers(props: EmphasisedLayersProps) {
@@ -80,7 +76,7 @@ function LoadedCountryLayers({
   emphasisedIsoNum,
   hoverable,
   pointedRef,
-  releaseLandedRef,
+  hoverRef,
 }: EmphasisedLayersProps & { outlines: CountryOutlines }) {
   const index = useMemo(() => indexCountryRings(outlines.byIsoRings), [outlines.byIsoRings]);
   const [hover, setHover] = useState<Hover>(NO_HOVER);
@@ -102,7 +98,7 @@ function LoadedCountryLayers({
         hoverOwner={hover.owner}
         pointedRef={pointedRef}
       />
-      <PointerHover index={index} releaseLandedRef={releaseLandedRef} onHoverChange={setHover} />
+      <PointerHover index={index} hoverRef={hoverRef} onHoverChange={setHover} />
     </>
   );
 }
@@ -118,7 +114,7 @@ function SceneContent() {
 
   const [emphasis, setEmphasis] = useState<Emphasis>(REST);
   const pointedRef = useRef<HoverTarget | null>(null);
-  const releaseLandedRef = useRef(false);
+  const hoverRef = useRef<HoverPointer>(NO_HOVER_POINTER);
   const emphasisedCode =
     emphasis.kind === 'promise' ? emphasis.code : emphasis.kind === 'rest' ? selectedCode : null;
   const emphasisedIsoNum =
@@ -199,7 +195,7 @@ function SceneContent() {
           emphasisedIsoNum={emphasisedIsoNum}
           hoverable={emphasis.kind !== 'off'}
           pointedRef={pointedRef}
-          releaseLandedRef={releaseLandedRef}
+          hoverRef={hoverRef}
         />
       </Suspense>
       <SpinSnapControls
@@ -216,7 +212,7 @@ function SceneContent() {
         onSettle={handleSettle}
         onEmphasisChange={setEmphasis}
         pointedRef={pointedRef}
-        releaseLandedRef={releaseLandedRef}
+        hoverRef={hoverRef}
       />
       <LensDriver emphasis={emphasis.kind} reducedMotion={reducedMotion} />
     </>
@@ -235,67 +231,30 @@ const NO_HOVER: Hover = { hoveredCode: null, selectedHoldsName: false, owner: nu
 // per pointer event, so it also follows the land as the globe turns under a still cursor.
 function PointerHover({
   index,
-  releaseLandedRef,
+  hoverRef,
   onHoverChange,
 }: {
   index: readonly IndexedCountry[];
-  // True only when the latest pointer release committed a landing.
-  releaseLandedRef: RefObject<boolean>;
+  hoverRef: RefObject<HoverPointer>;
   onHoverChange: (hover: Hover) => void;
 }) {
-  const gl = useThree((s) => s.gl);
-  const pointer = useRef<HoverPointer>(NO_HOVER_POINTER);
   const reported = useRef(NO_HOVER);
 
-  useEffect(() => {
-    const el = gl.domElement;
-    const feed = (event: HoverPointerEvent) => {
-      pointer.current = nextHoverPointer(pointer.current, event);
-    };
-    const feedPointer = (type: 'down' | 'up' | 'move') => (e: PointerEvent) => {
-      const rect = el.getBoundingClientRect();
-      const at = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-      feed({
-        type,
-        at,
-        pointerType: e.pointerType,
-        pointerId: e.pointerId,
-        button: e.button,
-        buttons: e.buttons,
-      });
-    };
-    const onDown = feedPointer('down');
-    const onUp = feedPointer('up');
-    const onMove = feedPointer('move');
-    const onLeave = () => feed({ type: 'leave' });
-    el.addEventListener('pointerdown', onDown);
-    el.addEventListener('pointerup', onUp);
-    el.addEventListener('pointermove', onMove);
-    el.addEventListener('pointerleave', onLeave);
-    return () => {
-      el.removeEventListener('pointerdown', onDown);
-      el.removeEventListener('pointerup', onUp);
-      el.removeEventListener('pointermove', onMove);
-      el.removeEventListener('pointerleave', onLeave);
-    };
-  }, [gl]);
-
-  useFrame(({ camera, size }) => {
-    if (!releaseLandedRef.current && pointer.current.aimedAt !== null) {
-      pointer.current = nextHoverPointer(pointer.current, { type: 'noLanding' });
-    }
-    const { cursor, aimedAt, owner } = pointer.current;
-    const hoveredCode = cursor
-      ? pickHoverCountry(
-          camera,
-          size.width,
-          size.height,
-          cursor.x,
-          cursor.y,
-          index,
-          lensUniforms.uLensMagnify.value,
-        )
-      : null;
+  useFrame(({ camera, size, gl }) => {
+    const { cursor, aimedAt, owner } = hoverRef.current;
+    const rect = cursor && gl.domElement.getBoundingClientRect();
+    const hoveredCode =
+      cursor && rect
+        ? pickHoverCountry(
+            camera,
+            size.width,
+            size.height,
+            cursor.x - rect.left,
+            cursor.y - rect.top,
+            index,
+            lensUniforms.uLensMagnify.value,
+          )
+        : null;
     const selectedHoldsName = aimedAt !== null;
     const last = reported.current;
     if (
