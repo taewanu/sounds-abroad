@@ -97,3 +97,14 @@ test('the landing pointer leaving ends its hold even while another pointer hover
   click(pen);
   expect(onSettle).toHaveBeenCalledTimes(1);
 });
+
+test('the landing pointer can move beyond its hold while another press owns the globe', () => {
+  const onSettle = renderControls();
+  click(mouse);
+  fireEvent.pointerDown(canvas, pen);
+  fireEvent.pointerMove(canvas, { ...mouse, clientX: 150 });
+  fireEvent.pointerUp(canvas, pen);
+  fireEvent.pointerMove(canvas, mouse);
+  click(mouse);
+  expect(onSettle).toHaveBeenCalledTimes(1);
+});

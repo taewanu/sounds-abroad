@@ -312,15 +312,17 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
   const commands: GestureCommand[] = [];
 
   switch (event.type) {
-    case 'hover':
-      if (s.activePointerId === null) {
-        s.hover = moveHover(
-          s.hover,
-          { pointerId: event.id, pointerType: event.pointerType },
-          { x: event.x, y: event.y },
-        );
-      }
+    case 'hover': {
+      const next = moveHover(
+        s.hover,
+        { pointerId: event.id, pointerType: event.pointerType },
+        { x: event.x, y: event.y },
+      );
+      // A different pointer can leave its hold radius without taking over the drag.
+      if (s.activePointerId === null) s.hover = next;
+      else if (next.hold !== s.hover.hold) s.hover = { ...s.hover, hold: next.hold };
       break;
+    }
 
     case 'pointerLeave':
       if (s.activePointerId === event.id) break;

@@ -105,8 +105,8 @@ function TourRunner({ beats, snap, currentTrackKey, selectedCode, onDone }: Tour
   useEffect(() => {
     if (beat !== 'gesture') return;
     const onDown = (e: PointerEvent) => {
-      if (press) return;
-      const target = e.target as HTMLElement | null;
+      const target = e.target;
+      if (press || !(target instanceof HTMLCanvasElement)) return;
       // Engage on a globe grab, not on the other interactive surfaces in view:
       // a tap on the badge, the X, or the peek sheet isn't the user flicking.
       if (target?.closest('[data-testid="tour-badge"], [data-testid="chart-sheet"]')) return;
