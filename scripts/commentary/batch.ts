@@ -1,12 +1,10 @@
-import { z } from 'zod';
-
 import type { Commentary } from '../../src/lib/chart-schema';
-import { CommentaryStoreSchema, type CommentaryStore } from '../../src/lib/commentary-store';
+import type { CommentaryStore } from '../../src/lib/commentary-store';
 import type { DraftClient } from '../../src/lib/drafting';
 import type { GroundingClient } from '../../src/lib/grounding';
 import { fetchPublishedCharts } from '../crawl/published-charts';
 import { draftEntry } from './draft';
-import { AnsweredBySchema, recordOutcomes, type AnsweredBy } from './drops';
+import { recordOutcomes, type AnsweredBy } from './drops';
 import { salvageCommentaryStore } from './fetch-commentary';
 import { readDrops } from './fetch-drops';
 import { fetchSourceText, groundEntry } from './ground';
@@ -67,25 +65,14 @@ export async function selectBatch(
       : worklist.filter(matches).slice(0, filter.limit);
 
   console.log(`Selected ${selected.length} of ${worklist.length} worklist item(s).`);
-  return { selected, existing, priorDrops, priorPublishes, movement: previous !== null };
+  return { selected, existing, priorDrops, priorPublishes };
 }
-
-export const BatchSchema = z.object({
-  generatedAt: z.iso.datetime(),
-  published: CommentaryStoreSchema,
-  judgeCalls: z.int().nonnegative(),
-  judgeFailures: z.int().nonnegative(),
-  dropped: z.array(z.object({ key: z.string(), reasons: z.array(z.string()) })),
-  noStatedCauseKeys: z.array(z.string()),
-  answeredBy: z.record(z.string(), AnsweredBySchema),
-});
-type Batch = z.infer<typeof BatchSchema>;
 
 export async function draftBatch(
   selected: WorklistItem[],
   drafter: DraftClient,
   judge: GroundingClient,
-): Promise<Batch> {
+) {
   const generatedAt = new Date().toISOString();
 
   const candidates: CommentaryStore = {};
@@ -130,13 +117,14 @@ export async function draftBatch(
     console.warn(`Dropped "${key}": ${reasons.join('; ')}`);
   }
 
-  const gateDrops = dropped.filter((drop) => !drop.judgeFailed);
+  const gateDrops = dropped.filter((drop) => !drop.judgeFailed && !drop.sourceLimited);
   return {
     generatedAt,
     published,
     dropped: gateDrops,
     judgeCalls,
-    judgeFailures: dropped.length - gateDrops.length,
+    judgeFailures: dropped.filter((drop) => drop.judgeFailed).length,
+    sourceLimitedKeys: dropped.filter((drop) => drop.sourceLimited).map(({ key }) => key),
     noStatedCauseKeys,
     answeredBy,
   };
@@ -150,12 +138,18 @@ export async function publishBatch(
     dropped,
     judgeCalls,
     judgeFailures,
+    sourceLimitedKeys,
     noStatedCauseKeys,
     answeredBy,
-  }: Batch,
+  }: Awaited<ReturnType<typeof draftBatch>>,
   onWrite?: () => void,
 ) {
-  const keys = [...Object.keys(published), ...noStatedCauseKeys, ...dropped.map(({ key }) => key)];
+  const keys = [
+    ...Object.keys(published),
+    ...sourceLimitedKeys,
+    ...noStatedCauseKeys,
+    ...dropped.map(({ key }) => key),
+  ];
   if (keys.length === 0) {
     if (judgeFailures) throw new Error('Judge failed. The live store is unchanged.');
     if (original.length > 0) throw new Error('Every draft failed. The live store is unchanged.');
@@ -182,7 +176,13 @@ export async function publishBatch(
 
   const nextDrops = recordOutcomes(
     priorDrops.value,
-    { dropped, publishedKeys: Object.keys(published), noStatedCauseKeys, answeredBy },
+    {
+      dropped,
+      publishedKeys: Object.keys(published),
+      noStatedCauseKeys,
+      sourceDeferral: { keys: sourceLimitedKeys, at: new Date().toISOString() },
+      answeredBy,
+    },
     generatedAt,
   );
   const dropsLedgerUrl = await write(uploadDrops(nextDrops, priorDrops.etag));
@@ -191,13 +191,11 @@ export async function publishBatch(
   const survivors = Object.keys(published).length;
   const noCause = noStatedCauseKeys.length;
   if (judgeFailures && judgeFailures === judgeCalls) {
-    throw new Error(
-      'All judge calls failed. Only completed gate drops and no-cause outcomes were recorded.',
-    );
+    throw new Error('All judge calls failed. Other completed outcomes were recorded.');
   }
   if (survivors === 0) {
     console.log(
-      `No cards published (${dropped.length} dropped by the gate, ${noCause} with no stated cause). The live store is unchanged.`,
+      `No cards published (${dropped.length} dropped by the gate, ${sourceLimitedKeys.length} deferred, ${noCause} with no stated cause). The live store is unchanged.`,
     );
     return;
   }
@@ -221,6 +219,6 @@ export async function publishBatch(
   if (backupUrl) console.log(`Backed up current store -> ${backupUrl}`);
   console.log(`Publish ledger updated -> ${publishesUrl}`);
   console.log(
-    `Published ${survivors} new blurb(s), dropped ${dropped.length}, ${noCause} with no stated cause; store now ${total} -> ${url}`,
+    `Published ${survivors} new blurb(s), dropped ${dropped.length}, ${sourceLimitedKeys.length} deferred, ${noCause} with no stated cause; store now ${total} -> ${url}`,
   );
 }

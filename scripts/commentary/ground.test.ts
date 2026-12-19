@@ -5,14 +5,12 @@ import type { GroundingClient } from '../../src/lib/grounding';
 import { RefusedTargetError } from '../lib/outbound-fetch';
 import {
   combineSourceTexts,
+  fetchSourceText,
   groundEntry,
   SOURCE_TEXT_CEILING,
+  SOURCE_LIMIT,
   type GroundEntryDeps,
 } from './ground';
-
-// The real fetch and the claude -p subprocess stay out of these tests (the
-// injectable shell exists so they can); the pure verdict logic and the
-// fail-closed orchestration are exercised with injected dependencies.
 
 function entry(claim: Commentary['claim'], sources: string[]): Commentary {
   return {
@@ -169,4 +167,53 @@ test('groundEntry drops the card when a cited host is refused at connect time', 
   expect(verdict.grounded).toBe(false);
   expect(verdict.reason).toMatch(/refused target/);
   expect(judge).not.toHaveBeenCalled();
+});
+
+test('a citation deadline also cancels a stalled response body', async () => {
+  const controller = new AbortController();
+  const deadline = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
+  try {
+    const read = fetchSourceText('https://example.org/story', async (_, options) => {
+      return new Response(
+        new ReadableStream({
+          start(stream) {
+            options?.signal?.addEventListener('abort', () => stream.error(new Error('timeout')));
+          },
+        }),
+      );
+    });
+    controller.abort();
+    expect(await read).toBe(SOURCE_LIMIT);
+    expect(deadline).toHaveBeenCalledWith(30_000);
+  } finally {
+    deadline.mockRestore();
+  }
+});
+
+test('oversized citations stop streaming without passing partial evidence to the judge', async () => {
+  const cancel = vi.fn();
+  const body = new ReadableStream({
+    start(stream) {
+      stream.enqueue(new TextEncoder().encode('Something the judge could read.'));
+      stream.enqueue(new Uint8Array(4 * 1024 * 1024));
+    },
+    cancel,
+  });
+  const result = await fetchSourceText('https://example.org/story', async () => new Response(body));
+  expect(result).toBe(SOURCE_LIMIT);
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
+test('a citation preserves characters split across chunks', async () => {
+  const bytes = new TextEncoder().encode('<p>文</p>');
+  const body = new ReadableStream({
+    start(stream) {
+      stream.enqueue(bytes.slice(0, 4));
+      stream.enqueue(bytes.slice(4));
+      stream.close();
+    },
+  });
+  expect(await fetchSourceText('https://example.org/story', async () => new Response(body))).toBe(
+    '文',
+  );
 });

@@ -1,82 +1,19 @@
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
-
-import { CLAUDE_ISOLATION_ARGS, CLAUDE_OUTPUT_ARGS } from '../../src/lib/claude-output';
 import {
   draftBlurb,
-  parseDraftEnvelope,
-  RAW_DRAFT_JSON_SCHEMA,
+  RawDraftSchema,
   type DraftClient,
   type DraftInput,
   type DraftResult,
 } from '../../src/lib/drafting';
+import { MODEL, runCodex } from './codex';
 import type { WorklistItem, WorklistReason } from './worklist';
 
-const execFileAsync = promisify(execFile);
-
-export const DRAFTER_MODEL = 'opus';
-
-export function describeSubprocessFailure(error: unknown, timeoutMs: number): string {
-  const e = error as {
-    killed?: boolean;
-    signal?: unknown;
-    code?: unknown;
-    stderr?: unknown;
-  };
-  const stderr = typeof e.stderr === 'string' ? e.stderr.trim().split('\n').at(-1) : '';
-  const tail = stderr ? `: ${stderr}` : '';
-  // The timeout sends SIGTERM, so other signals indicate a different failure.
-  if (e.killed) {
-    const signal = typeof e.signal === 'string' ? e.signal : null;
-    return signal && signal !== 'SIGTERM'
-      ? `drafter killed by ${signal}${tail}`
-      : `drafter timed out after ${timeoutMs / 1000}s${tail}`;
-  }
-  // Node includes the entire prompt in the error message for a nonzero exit.
-  if (typeof e.code === 'number') {
-    return `drafter exited ${e.code}${tail}`;
-  }
-  return `drafter failed${tail || `: ${String(error)}`}`;
-}
-
-// Noninteractive research requires both enabling web tools and granting permission to use them.
-export function createClaudeDrafter(
-  timeoutMs = 180_000,
-  observe?: (stdout: string) => void,
-): DraftClient {
-  return async (prompt) => {
-    let stdout: string;
-    try {
-      ({ stdout } = await execFileAsync(
-        'claude',
-        [
-          '-p',
-          prompt,
-          ...CLAUDE_OUTPUT_ARGS,
-          '--json-schema',
-          RAW_DRAFT_JSON_SCHEMA,
-          '--model',
-          DRAFTER_MODEL,
-          '--tools',
-          'WebSearch,WebFetch',
-          '--allowedTools',
-          'WebSearch,WebFetch',
-          ...CLAUDE_ISOLATION_ARGS,
-        ],
-        { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 },
-      ));
-    } catch (error) {
-      observe?.(
-        error instanceof Error && 'stdout' in error && typeof error.stdout === 'string'
-          ? error.stdout
-          : '',
-      );
-      throw new Error(describeSubprocessFailure(error, timeoutMs), { cause: error });
-    }
-    observe?.(stdout);
-    return parseDraftEnvelope(stdout);
-  };
-}
+export const draftWithCodex: DraftClient = async (prompt) => {
+  const { draft } = await runCodex(prompt, RawDraftSchema, 'draft');
+  const model = `requested:${MODEL}`;
+  if (draft.outcome === 'no-stated-cause') return { ...draft, model };
+  return { ...draft, detail: draft.detail ?? undefined, model };
+};
 
 const SIGNIFICANCE: Record<WorklistReason, (bestRank: number) => string> = {
   'new-entry': (r) => `a new chart entry, peaking at #${r}`,

@@ -1,30 +1,19 @@
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
-import { claudeStdout } from '../../src/lib/__fixtures__/claude-stdout';
-import type { DraftReply } from '../../src/lib/drafting';
+import type { DraftReply, DraftClient } from '../../src/lib/drafting';
+import type { GroundingClient } from '../../src/lib/grounding';
 import { fetchPublishedCharts } from '../crawl/published-charts';
 import { copyObject, getJson, getJsonSnapshot, putJson } from '../lib/object-store';
 import { draftBatch, publishBatch, selectBatch } from './batch';
-import { createClaudeDrafter } from './draft';
-import { DROPS_PATHNAME } from './drops';
-import { createClaudeJudge, fetchSourceText } from './ground';
+import { DROPS_PATHNAME, DropsStoreSchema, type DropsStore } from './drops';
+import { fetchSourceText, SOURCE_LIMIT } from './ground';
 import { PUBLISHES_PATHNAME, PublishesStoreSchema, type PublishesStore } from './publishes';
 import { COMMENTARY_PATHNAME } from './upload-commentary';
-import { runWorkflow } from './workflow';
 
 vi.mock('../lib/object-store');
 vi.mock('../crawl/published-charts');
-vi.mock('./draft', async (original) => ({
-  ...(await original<typeof import('./draft')>()),
-  createClaudeDrafter: vi.fn(),
-}));
 vi.mock('./ground', async (original) => ({
   ...(await original<typeof import('./ground')>()),
-  createClaudeJudge: vi.fn(),
   fetchSourceText: vi.fn(),
 }));
 
@@ -35,26 +24,14 @@ const card: DraftReply = {
   tag: 'film release',
   sources: ['https://www.billboard.com/a', 'https://pitchfork.com/b'],
 };
-let dir: string;
-const summary = () => readFile(join(dir, 'summary.md'), 'utf8');
+const drafter = vi.fn<DraftClient>();
+const judge = vi.fn<GroundingClient>();
+const onWrite = vi.fn();
 
-beforeEach(async () => {
+beforeEach(() => {
   vi.resetAllMocks();
-  dir = await mkdtemp(join(tmpdir(), 'commentary-'));
-  for (const env of [
-    'CHARTS_BLOB_URL',
-    'R2_PUBLIC_BASE_URL',
-    'R2_ACCOUNT_ID',
-    'CLAUDE_CODE_OAUTH_TOKEN',
-    'R2_ACCESS_KEY_ID',
-    'R2_SECRET_ACCESS_KEY',
-    'R2_SESSION_TOKEN',
-  ]) {
-    vi.stubEnv(env, 'configured');
-  }
-  vi.stubEnv('BATCH_LIMIT', '1');
-  vi.stubEnv('RUNNER_TEMP', dir);
-  vi.stubEnv('GITHUB_STEP_SUMMARY', join(dir, 'summary.md'));
+  vi.stubEnv('CHARTS_BLOB_URL', 'configured');
+  vi.stubEnv('CHARTS_PREV_BLOB_URL', '');
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Network disabled')));
   vi.mocked(fetchPublishedCharts).mockResolvedValue({
     lastUpdated: new Date().toISOString(),
@@ -81,34 +58,31 @@ beforeEach(async () => {
     const value = await getJson(key);
     return { value, etag: value === null ? null : 'current-version' };
   });
-  vi.mocked(createClaudeDrafter).mockImplementation((_, observe) => async () => {
-    observe?.(
-      claudeStdout(card, {
-        result: {
-          modelUsage: { main: { webSearchRequests: 2 }, helper: { webSearchRequests: 1 } },
-        },
-      }),
-    );
-    return card;
-  });
+  drafter.mockResolvedValue(card);
   vi.mocked(fetchSourceText).mockResolvedValue('The single came out with the film.');
-  vi.mocked(createClaudeJudge).mockReturnValue(async () => ({
+  judge.mockResolvedValue({
     status: 'grounded',
     model: 'judge',
     reason: 'Supported.',
-  }));
+  });
 });
 
-afterEach(async () => {
+afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
-  await rm(dir, { recursive: true, force: true });
 });
 
-async function run() {
-  await runWorkflow('select');
-  await runWorkflow('draft');
-  await runWorkflow('publish');
+async function prepare(limit = 1) {
+  const { selected } = await selectBatch({ limit });
+  const batch = await draftBatch(selected, drafter, judge);
+  return { selected, batch };
+}
+
+async function run(limit = 1) {
+  const { selected, batch } = await prepare(limit);
+  await publishBatch(selected, batch, onWrite);
+  return batch;
 }
 
 test('publication counts every confirmed write including the backup', async () => {
@@ -121,12 +95,8 @@ test('publication counts every confirmed write including the backup', async () =
     expect.stringMatching(/^commentary\/v1\/backups\//),
   );
   expect(putJson).toHaveBeenCalledTimes(3);
-  const report = await summary();
-  expect(report).toContain('Web searches 3');
-  expect(report).toContain('judge calls 1');
-  expect(report).toContain('Published **1**');
-  expect(report).toContain('Completed store writes 4');
-  expect(report).not.toContain('A single released with the film.');
+  expect(onWrite).toHaveBeenCalledTimes(4);
+  expect(judge).toHaveBeenCalledOnce();
 });
 
 test('an empty queue spends no calls or writes and reports a normal zero', async () => {
@@ -135,42 +105,32 @@ test('an empty queue spends no calls or writes and reports a normal zero', async
   );
   await run();
   expect(putJson).not.toHaveBeenCalled();
-  expect(await summary()).toContain('Drafter calls 0, judge calls 0');
-  expect(await summary()).toContain('No cards published');
+  expect(drafter).not.toHaveBeenCalled();
+  expect(judge).not.toHaveBeenCalled();
 });
 
-test('no stated cause writes only the retry ledger and leaves missing search counts explicit', async () => {
-  vi.mocked(createClaudeDrafter).mockImplementation((_, observe) => async () => {
-    observe?.('');
-    return { outcome: 'no-stated-cause', model: 'drafter' };
-  });
+test('no stated cause writes only the retry ledger', async () => {
+  drafter.mockResolvedValue({ outcome: 'no-stated-cause', model: 'drafter' });
   await run();
   expect(putJson).toHaveBeenCalledExactlyOnceWith(
     DROPS_PATHNAME,
     expect.stringContaining('noStatedCauseAt'),
     null,
   );
-  expect(await summary()).toContain('incomplete');
-  expect(await summary()).toContain('no stated cause 1');
-  expect(await summary()).toContain('No cards published');
 });
 
 test('all failed drafts stop before publication', async () => {
-  vi.mocked(createClaudeDrafter).mockReturnValue(async () => {
-    throw new Error('offline');
-  });
+  drafter.mockRejectedValue(new Error('offline'));
   await expect(run()).rejects.toThrow('Every draft failed');
   expect(putJson).not.toHaveBeenCalled();
-  expect(await summary()).toContain('All drafts failed');
 });
 
 test('a newly exhausted key cannot be published from an earlier selection', async () => {
-  await runWorkflow('select');
-  await runWorkflow('draft');
+  const { selected, batch } = await prepare();
   vi.mocked(getJson).mockImplementation(async (key) =>
     key === DROPS_PATHNAME ? { 'en:artist|track': { attempts: 2, reasons: [] } } : null,
   );
-  await expect(runWorkflow('publish')).rejects.toThrow('worklist');
+  await expect(publishBatch(selected, batch)).rejects.toThrow('worklist');
   expect(putJson).not.toHaveBeenCalled();
 });
 
@@ -180,24 +140,21 @@ test('a failed final upload reports only completed writes and never claims publi
     return key;
   });
   await expect(run()).rejects.toThrow('offline');
-  expect(await summary()).toContain('Completed store writes 2');
-  expect(await summary()).not.toContain('Published');
+  expect(onWrite).toHaveBeenCalledTimes(2);
 });
 
 test('a rejected judgment updates the drop ledger without touching the live cards', async () => {
-  vi.mocked(createClaudeJudge).mockReturnValue(async () => ({
+  judge.mockResolvedValue({
     status: 'ungrounded',
     model: 'judge',
     reason: 'Insufficient evidence.',
-  }));
+  });
   await run();
   expect(putJson).toHaveBeenCalledExactlyOnceWith(
     DROPS_PATHNAME,
     expect.stringContaining('grounding'),
     null,
   );
-  expect(await summary()).toContain('Gate drops 1');
-  expect(await summary()).toContain('No cards published');
 });
 
 async function raiseNewTrack() {
@@ -209,10 +166,9 @@ async function raiseNewTrack() {
 }
 
 test('an originally selected track remains eligible when another moves ahead of the batch limit', async () => {
-  await runWorkflow('select');
-  await runWorkflow('draft');
+  const { selected, batch } = await prepare();
   await raiseNewTrack();
-  await runWorkflow('publish');
+  await publishBatch(selected, batch);
   expect(putJson).toHaveBeenCalledWith(
     COMMENTARY_PATHNAME,
     expect.stringContaining('en:artist|track'),
@@ -224,70 +180,53 @@ test('the empty selection stays a successful zero when the worklist grows during
   vi.mocked(getJson).mockImplementation(async (key) =>
     key === DROPS_PATHNAME ? { 'en:artist|track': { attempts: 2, reasons: [] } } : null,
   );
-  await runWorkflow('select');
-  await runWorkflow('draft');
+  const { selected, batch } = await prepare();
   await raiseNewTrack();
-  await runWorkflow('publish');
+  await publishBatch(selected, batch);
   expect(putJson).not.toHaveBeenCalled();
-  expect(await summary()).toContain('No cards published');
 });
 
 test('a judge outage fails the run without spending gate attempts', async () => {
-  vi.mocked(createClaudeJudge).mockReturnValue(async () => ({
+  judge.mockResolvedValue({
     status: 'error',
     reason: 'Judge invocation failed.',
-  }));
+  });
   await expect(run()).rejects.toThrow(/judge/i);
   expect(putJson).not.toHaveBeenCalled();
-  expect(await summary()).toContain('judge failures 1');
-  expect(await summary()).toContain('Gate drops 0');
 });
 
 test('a failed judge call leaves its key eligible while a valid judgment still publishes', async () => {
-  vi.stubEnv('BATCH_LIMIT', '2');
   await raiseNewTrack();
-  const judge = vi
-    .fn()
+  judge
     .mockRejectedValueOnce(new Error('Offline'))
     .mockResolvedValue({ status: 'grounded', reason: 'Supported.', model: 'judge' });
-  vi.mocked(createClaudeJudge).mockReturnValue(judge);
-  await run();
+  const batch = await run(2);
+  expect(batch.judgeFailures).toBe(1);
+  expect(Object.keys(batch.published)).toHaveLength(1);
   expect(putJson).toHaveBeenCalledWith(DROPS_PATHNAME, '{}', null);
-  expect(await summary()).toContain('judge failures 1');
-  expect(await summary()).toContain('Published **1**');
-});
-
-test('an absent R2 session token stops the store read before any quota is spent', async () => {
-  vi.stubEnv('R2_SESSION_TOKEN', '');
-  await expect(run()).rejects.toThrow(/session token/);
-  expect(getJsonSnapshot).not.toHaveBeenCalled();
-  expect(createClaudeDrafter).not.toHaveBeenCalled();
 });
 
 test('a judge outage still records independent no-cause results', async () => {
-  vi.stubEnv('BATCH_LIMIT', '2');
   await raiseNewTrack();
-  const drafter = vi
-    .fn()
+  drafter
     .mockResolvedValueOnce({ outcome: 'no-stated-cause', model: 'drafter' })
     .mockResolvedValue(card);
-  vi.mocked(createClaudeDrafter).mockReturnValue(drafter);
-  vi.mocked(createClaudeJudge).mockReturnValue(async () => ({
+  judge.mockResolvedValue({
     status: 'error',
     reason: 'Unavailable.',
-  }));
-  await expect(run()).rejects.toThrow(/judge/i);
+  });
+  await expect(run(2)).rejects.toThrow(/judge/i);
   expect(putJson).toHaveBeenCalledExactlyOnceWith(
     DROPS_PATHNAME,
     expect.stringContaining('noStatedCauseAt'),
     null,
   );
-  expect(await summary()).toContain('Completed store writes 1');
+  expect(onWrite).toHaveBeenCalledOnce();
 });
 
 test('a local draft preserves a card published during research', async () => {
   const selection = await selectBatch({ limit: 1 });
-  const batch = await draftBatch(selection.selected, createClaudeDrafter(), createClaudeJudge());
+  const batch = await draftBatch(selection.selected, drafter, judge);
   vi.mocked(getJson).mockImplementation(async (key) =>
     key === COMMENTARY_PATHNAME ? { concurrent: { lead: 'Other run' } } : null,
   );
@@ -298,8 +237,7 @@ test('a local draft preserves a card published during research', async () => {
 });
 
 test('a rejected card write preserves the models recorded by a concurrent publisher', async () => {
-  await runWorkflow('select');
-  await runWorkflow('draft');
+  const { selected, batch } = await prepare();
   const key = 'en:artist|track';
   const winner = { judge: 'other judge', publishedAt: new Date().toISOString() };
   let ledger: PublishesStore = { [key]: winner };
@@ -311,6 +249,58 @@ test('a rejected card write preserves the models recorded by a concurrent publis
     if (path === COMMENTARY_PATHNAME) throw new Error('precondition failed');
     return path;
   });
-  await expect(runWorkflow('publish')).rejects.toThrow('precondition failed');
+  await expect(publishBatch(selected, batch)).rejects.toThrow('precondition failed');
   expect(ledger[key]).toEqual(winner);
+});
+
+test('a limited source lets the next single-track batch advance without charging a retry', async () => {
+  await raiseNewTrack();
+  const started = new Date('2026-05-11T09:00:00.000Z');
+  const recorded = new Date('2026-05-11T09:08:00.000Z');
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(started);
+  drafter.mockImplementationOnce(async () => {
+    vi.setSystemTime(recorded);
+    return card;
+  });
+  const deferred = 'en:artist|arrival';
+  const prior = { attempts: 1, reasons: ['grounding'] };
+  let ledger: DropsStore = { [deferred]: prior };
+  vi.mocked(getJson).mockImplementation(async (key) => (key === DROPS_PATHNAME ? ledger : null));
+  vi.mocked(putJson).mockImplementation(async (key, body) => {
+    if (key === DROPS_PATHNAME) ledger = DropsStoreSchema.parse(JSON.parse(body));
+    return key;
+  });
+  vi.mocked(fetchSourceText).mockResolvedValueOnce(SOURCE_LIMIT);
+  judge.mockResolvedValueOnce({ status: 'ungrounded', reason: 'Insufficient evidence.' });
+  const first = await run();
+  expect(first.generatedAt).toBe(started.toISOString());
+  expect(ledger[deferred]).toEqual({ ...prior, sourceLimitedAt: recorded.toISOString() });
+  expect(putJson).toHaveBeenCalledExactlyOnceWith(
+    DROPS_PATHNAME,
+    expect.any(String),
+    'current-version',
+  );
+  vi.setSystemTime(new Date('2026-05-13T09:00:00.000Z'));
+  const second = await run();
+  expect(Object.keys(second.published)).toEqual(['en:artist|track']);
+  expect(ledger[deferred]).toEqual({ ...prior, sourceLimitedAt: recorded.toISOString() });
+});
+
+test('limited evidence still allows a card supported by another source', async () => {
+  vi.mocked(fetchSourceText).mockResolvedValueOnce(SOURCE_LIMIT);
+  const batch = await run();
+  expect(Object.keys(batch.published)).toHaveLength(1);
+  expect(batch.sourceLimitedKeys).toEqual([]);
+});
+
+test('a batch with only limited sources records just the deferral without judging', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.mocked(fetchSourceText).mockResolvedValue(SOURCE_LIMIT);
+  const batch = await run();
+  expect(judge).not.toHaveBeenCalled();
+  expect(putJson).toHaveBeenCalledExactlyOnceWith(DROPS_PATHNAME, expect.any(String), null);
+  expect(JSON.parse(vi.mocked(putJson).mock.calls[0][1])).toEqual({
+    'en:artist|track': { attempts: 0, reasons: [], sourceLimitedAt: batch.generatedAt },
+  });
 });

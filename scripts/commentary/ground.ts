@@ -1,33 +1,44 @@
-import { execFile } from 'node:child_process';
-import { pipeline } from 'node:stream/promises';
-import { promisify } from 'node:util';
-
 import type { Commentary } from '../../src/lib/chart-schema';
-import { CLAUDE_ISOLATION_ARGS, CLAUDE_OUTPUT_ARGS } from '../../src/lib/claude-output';
 import {
   gradeGrounding,
-  JUDGE_JSON_SCHEMA,
-  parseJudgeEnvelope,
+  JudgeAnswerSchema,
   type GroundingClient,
   type GroundingVerdict,
 } from '../../src/lib/grounding';
 import { assertAllowedTarget, guardedFetch, RefusedTargetError } from '../lib/outbound-fetch';
+import { MODEL, runCodex } from './codex';
 
-const execFileAsync = promisify(execFile);
-
-// Cap each page to leave room for the other sources.
 export const SOURCE_TEXT_CEILING = 40_000;
-
-export const JUDGE_MODEL = 'opus';
+export const SOURCE_LIMIT = Symbol('source limit');
+type SourceResult = string | null | typeof SOURCE_LIMIT;
+const MAX_SOURCE_BYTES = 4 * 1024 * 1024;
 
 export async function fetchSourceText(
   url: string,
   fetchImpl?: typeof fetch,
-): Promise<string | null> {
+): Promise<SourceResult> {
+  const signal = AbortSignal.timeout(30_000);
   try {
-    const res = await (fetchImpl ? fetchImpl(url) : guardedFetch(url));
-    if (!res.ok) return null;
-    const text = (await res.text())
+    const res = await guardedFetch(url, { fetchImpl, signal });
+    if (!res.ok || !res.body) {
+      await res.body?.cancel();
+      return null;
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let html = '';
+    let bytes = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > MAX_SOURCE_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        return SOURCE_LIMIT;
+      }
+      html += decoder.decode(value, { stream: true });
+    }
+    const text = (html + decoder.decode())
       .replace(/<script[\s\S]*?<\/script>/gi, ' ')
       .replace(/<style[\s\S]*?<\/style>/gi, ' ')
       .replace(/<[^>]+>/g, ' ')
@@ -36,40 +47,19 @@ export async function fetchSourceText(
     return text.length > 0 ? text : null;
   } catch (err) {
     if (err instanceof RefusedTargetError) throw err;
-    return null;
+    return signal.aborted ? SOURCE_LIMIT : null;
   }
 }
 
-export function createClaudeJudge(timeoutMs = 60_000): GroundingClient {
-  return async (prompt) => {
-    try {
-      const command = execFileAsync(
-        'claude',
-        [
-          '-p',
-          ...CLAUDE_OUTPUT_ARGS,
-          '--json-schema',
-          JUDGE_JSON_SCHEMA,
-          '--model',
-          JUDGE_MODEL,
-          '--tools',
-          '',
-          ...CLAUDE_ISOLATION_ARGS,
-        ],
-        { timeout: timeoutMs, maxBuffer: 1024 * 1024 },
-      );
-      // A multilingual prompt can exceed Linux's limit for one command-line argument.
-      const { stdin } = command.child;
-      if (!stdin) throw new Error('Judge stdin unavailable.');
-      const [{ stdout }] = await Promise.all([command, pipeline([prompt], stdin)]);
-      return parseJudgeEnvelope(stdout);
-    } catch {
-      return { status: 'error', reason: 'Judge invocation failed.' };
-    }
-  };
-}
+export const judgeWithCodex: GroundingClient = async (prompt) => {
+  try {
+    const answer = await runCodex(prompt, JudgeAnswerSchema, 'judge');
+    return { ...answer, model: `requested:${MODEL}` };
+  } catch {
+    return { status: 'error', reason: 'Judge invocation failed.' };
+  }
+};
 
-// The judge can accept partial evidence only if the available sources still state every claim.
 export function combineSourceTexts(
   texts: Array<string | null>,
 ): { ok: true; sourceText: string } | { ok: false; verdict: GroundingVerdict } {
@@ -99,7 +89,7 @@ function refusedVerdict(err: unknown): GroundingVerdict {
 }
 
 export interface GroundEntryDeps {
-  fetchSourceText: (url: string) => Promise<string | null>;
+  fetchSourceText: (url: string) => Promise<SourceResult>;
   judge: GroundingClient;
 }
 
@@ -116,7 +106,7 @@ export async function groundEntry(
     }
   }
 
-  let texts: Array<string | null>;
+  let texts: SourceResult[];
   try {
     texts = await Promise.all(
       entry.sources.map(async (url) => {
@@ -133,10 +123,19 @@ export async function groundEntry(
     return refusedVerdict(err);
   }
 
-  const combined = combineSourceTexts(texts);
-  if (!combined.ok) return combined.verdict;
+  const combined = combineSourceTexts(texts.map((text) => (text === SOURCE_LIMIT ? null : text)));
   try {
-    return await gradeGrounding(entry, combined.sourceText, deps.judge);
+    const verdict = combined.ok
+      ? await gradeGrounding(entry, combined.sourceText, deps.judge)
+      : combined.verdict;
+    if (!verdict.grounded && !verdict.judgeFailed && texts.includes(SOURCE_LIMIT)) {
+      return {
+        ...verdict,
+        sourceLimited: true,
+        reason: 'Citation read limit reached. No attempt charged.',
+      };
+    }
+    return verdict;
   } catch {
     return {
       grounded: false,

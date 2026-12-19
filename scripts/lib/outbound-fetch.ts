@@ -137,6 +137,7 @@ const guardingAgent = new Agent({
 });
 
 export interface GuardedFetchOptions extends AllowedTargetOptions {
+  signal?: AbortSignal;
   fetchImpl?: typeof fetch;
 }
 
@@ -165,7 +166,7 @@ export async function guardedFetch(
 
   let res: Response;
   try {
-    res = await doFetch(url, { redirect: 'manual' });
+    res = await doFetch(url, { redirect: 'manual', signal: options.signal });
   } catch (err) {
     // A connect-time refusal surfaces as undici's generic "fetch failed" with
     // the real error in its cause; unwrap it so callers classify it as a

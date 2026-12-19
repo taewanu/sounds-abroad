@@ -12,6 +12,7 @@ export interface DropRecord {
   key: string;
   reasons: string[];
   judgeFailed?: true;
+  sourceLimited?: true;
 }
 
 export interface RouteResult {
@@ -47,6 +48,10 @@ export async function routeStore(store: CommentaryStore, deps: RouteDeps): Promi
     let groundingReason: string | undefined;
     if (detFailures.length === 0) {
       const verdict = await deps.ground(entry);
+      if (verdict.sourceLimited) {
+        dropped.push({ key, reasons: [verdict.reason], sourceLimited: true });
+        continue;
+      }
       if (verdict.judgeFailed) {
         dropped.push({ key, reasons: [`grounding: ${verdict.reason}`], judgeFailed: true });
         continue;

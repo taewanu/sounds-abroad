@@ -520,3 +520,20 @@ test('a local-gem sorts ahead of similarly thin non-gems despite a worse rank', 
   expect(items.map((i) => i.name)).toEqual(['Local Hit', 'Filler', 'Thin Mover']);
   expect(items[0].isGem).toBe(true);
 });
+
+test('a source-limited track returns at the end of the two-day wait', () => {
+  const current = chart({ aa: country('Market', [track(1, 'Artist', 'Song')]) });
+  const eligible = (age: number) =>
+    computeWorklist({
+      current,
+      previous: null,
+      commentary: {},
+      now: NOW,
+      drops: {
+        'en:artist|song': { attempts: 1, reasons: ['grounding'], sourceLimitedAt: agedBy(age) },
+      },
+    });
+  const wait = 48 * 60 * 60 * 1000;
+  expect(eligible(wait - 1)).toEqual([]);
+  expect(eligible(wait).map((item) => item.key)).toEqual(['en:artist|song']);
+});
