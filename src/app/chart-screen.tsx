@@ -655,27 +655,29 @@ function ChartScreenInner({
         }
         return rollOutOfCountry(currentCountryCode, currentChartRef, currentTrack);
       }
+      const playbackMode = heardIn();
       const back = backRollTarget(
         rollRecord,
         currentTrack,
         currentCountryCode,
         currentChartRef,
-        seatIn(heardIn()),
+        seatIn(playbackMode),
       );
       if (!back) return null;
       toggle(back.track, {
         countryCode: back.countryCode,
         chartRef: back.chartRef,
-        mode: heardIn(),
+        mode: playbackMode,
       });
       setRollRecord(null);
       const store = globeChartStore.getState();
       if (back.countryCode !== store.selectedCountry) suppressResurfaceRef.current = true;
       store.setSelectedCountry(back.countryCode);
-      // The songs chart rather than back.chartRef, because the country change
-      // opens the sheet on it (ADR-0017): the URL names the screen, and the
-      // mini-player names what plays.
-      window.history.replaceState(null, '', chartPath(back.countryCode, SONGS_CHART, heardIn()));
+      window.history.replaceState(
+        null,
+        '',
+        chartPath(back.countryCode, back.chartRef, playbackMode),
+      );
       signalStep(dir);
       flashSkip(-1);
       trackEvent('next_executed', {

@@ -1,6 +1,6 @@
 # ADR-0017: Charts are peers within a country, and only within one
 
-**Status:** Accepted (2026-07-21). Governs how a country's charts relate to each other and to the country. [ADR-0015](0015-apple-storefront-playlists-as-chart-axis.md) established that a playlist is a chart; this decides what that makes the songs chart, and why a chart selection cannot cross a country boundary. Amended 2026-11-29: the unread genre histogram is no longer baked.
+**Status:** Accepted (2026-07-21). Governs how a country's charts relate to each other and to the country. [ADR-0015](0015-apple-storefront-playlists-as-chart-axis.md) established that a playlist is a chart; this decides what that makes the songs chart, and why a chart selection cannot cross a country boundary. Amended 2026-11-29: the unread genre histogram is no longer baked. Amended 2026-12-19 to cover back-rolls.
 
 ## Context
 
@@ -37,3 +37,9 @@ A chart that fails to open is an ordinary outcome rather than a defect, since a 
 ## Amendment (2026-11-29): the genre histogram is gone
 
 The Consequences kept the unread histogram because it was cheap and removing it would foreclose a later rule. Neither held. It was 226,953 bytes, 14.6% of an eager file at 98.82% of its cache entry cap ([ADR-0016](0016-eager-songs-lazy-playlist-tracks.md)'s amendment of the same date). And removing it forecloses nothing: the crawl recomputes every playlist each run, so a genre rule that needs it can bring it back and see it after one crawl ([ADR-0015](0015-apple-storefront-playlists-as-chart-axis.md)'s amendment).
+
+## Amendment (2026-12-19) on returning to the previous chart
+
+After playback rolls into another country, pressing Previous on its first playable track returns to the chart the listener left. The sheet and URL follow the resumed chart and playback mode, including when that chart is a playlist. Opening the songs chart there would show a different list from the one the listener hears.
+
+This back-roll restores a choice within its original country. Arriving in a new country still opens its songs chart.
