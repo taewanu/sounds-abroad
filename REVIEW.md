@@ -52,9 +52,9 @@ Sources: Martin Fowler, _Refactoring_, chapter 3; Kent Beck, _Tidy First?_. The 
 
 ## Intent
 
-Use the PR's stated intent as the spec. Ask three questions:
+Check the change against the issue and PR description. Before a PR exists, use the issue or, if there is none, the draft description.
 
-1. **Which requirements are missing or only partly met?** Check concrete promises and constraints in the PR description and linked issue.
+1. **Which requirements are missing or only partly met?** Check the stated promises and constraints.
 2. **Which material behavior changes are outside the stated scope?** Flag an undisclosed change only when it would affect what a reviewer weighs.
 3. **Which requirements look implemented but are implemented incorrectly?** Check whether the diff matches claims about what changed and why. Verify that the implementation has the mechanism the author cites. Check that any commit claiming to be a refactor preserves observable behavior, and cite the commit claim and the behavior delta if it does not.
 
