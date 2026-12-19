@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 
 import { COUNTRIES } from '@/lib/countries';
 
-import { LANDING_NAME_HOLD_PX, NO_HOVER_POINTER, targetForPointer } from './hover-pointer';
+import { LANDING_NAME_HOLD_PX, NO_HOVER_POINTER } from './hover-pointer';
 import { flickToSpin } from './spin-feel';
 import {
   emphasisOf,
@@ -241,7 +241,7 @@ test('a moved release flings with velocity from the flick, not a step', () => {
   ]);
 
   expect(state.mode).toBe('fling');
-  expect(state.hover.aimedAt).toBeNull();
+  expect(state.hover.hold).toBeNull();
   expect(state.activePointerId).toBeNull();
   expect(landings(commands)).toEqual([]);
 });
@@ -512,7 +512,7 @@ test('a stationary click steps after a landing even when the cursor still points
     up(1, 100, 100, 16, 'left'),
   ]);
   expect(first.state.settledCode).toBe(pointed);
-  expect(first.state.hover.aimedAt).toEqual({ x: 100, y: 100 });
+  expect(first.state.hover.hold?.at).toEqual({ x: 100, y: 100 });
 
   const second = run(first.state, [
     down(1, 100, 100, 200, { named: pointed }),
@@ -526,10 +526,10 @@ test('navigating back releases the landing hold for a click at the same point', 
   const pick = click(target, 'left');
   const landed = run(initGestureState(START), pick).state;
   const echo = reduce(landed, { type: 'externalSelect', code: target }, CFG).state;
-  expect(echo.hover.aimedAt).toEqual({ x: 100, y: 100 });
+  expect(echo.hover.hold?.at).toEqual({ x: 100, y: 100 });
 
   const back = reduce(echo, { type: 'externalSelect', code: START }, CFG).state;
-  expect(back.hover.aimedAt).toBeNull();
+  expect(back.hover.hold).toBeNull();
   expect(run(back, pick).state.settledCode).toBe(target);
 });
 
@@ -564,19 +564,13 @@ test.each(['mouse', 'pen'])(
       down(1, 100, 100, 0, { named: START, pointerType }),
       ...frames(3),
     ]).state;
-    const { owner } = held.hover;
-    const named = targetForPointer(
-      owner,
-      { pointerId: 1, pointerType, clientX: 100, clientY: 100 },
-      () => START,
-    );
     const second = run(held, [
       up(1, 100, 100, 50, 'left'),
-      down(1, 100, 100, 51, { named, pointerType }),
+      down(1, 100, 100, 51, { named: START, pointerType }),
       up(1, 100, 100, 60, 'left'),
     ]);
     expect(landings(second.commands)).toEqual([]);
-    expect(second.state.hover.aimedAt).toBeNull();
+    expect(second.state.hover.hold).toBeNull();
     expect(second.state.hover.cursor).toEqual({ x: 100, y: 100 });
   },
 );
@@ -592,7 +586,7 @@ test('only the pointer that owns the gesture can set or clear its landing hold',
   ]);
   expect(landings(commands)).toHaveLength(1);
   expect(state.hover.owner).toEqual({ pointerId: 2, pointerType: 'pen' });
-  expect(state.hover.aimedAt).toEqual({ x: 100, y: 100 });
+  expect(state.hover.hold?.at).toEqual({ x: 100, y: 100 });
 
   const left = reduce(state, { type: 'pointerLeave', id: 2 }, CFG);
   expect(left.state.hover).toEqual(NO_HOVER_POINTER);
@@ -605,9 +599,9 @@ test('a drag clears the cursor and holds the name from its release until the nex
   ]).state;
   expect(held.hover.cursor).toBeNull();
   const released = reduce(held, up(1, 180, 100, 200 + RELEASE_STILL_MS, 'left'), CFG).state;
-  expect(released.hover.aimedAt).toEqual({ x: 180, y: 100 });
+  expect(released.hover.hold?.at).toEqual({ x: 180, y: 100 });
   const next = run(released, [down(1, 190, 100, 400), up(1, 190, 100, 420, 'left')]);
-  expect(next.state.hover.aimedAt).toEqual({ x: 190, y: 100 });
+  expect(next.state.hover.hold?.at).toEqual({ x: 190, y: 100 });
 });
 
 test.each([{ pointerType: 'touch' }, { button: 2 }])(

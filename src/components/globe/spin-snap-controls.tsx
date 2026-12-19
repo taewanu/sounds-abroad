@@ -7,7 +7,7 @@ import {
   type HoverPointer,
   type PickNamedCountry,
   isHoverMove,
-  targetForPointer,
+  isPrimaryClick,
 } from './hover-pointer';
 import {
   type Emphasis,
@@ -179,7 +179,7 @@ export function SpinSnapControls({
         t: e.timeStamp,
         pointerType: e.pointerType,
         button: e.button,
-        named: targetForPointer(hoverRef.current.owner, e, pickRef.current),
+        named: isPrimaryClick(e) && pickRef.current ? pickRef.current(e.clientX, e.clientY) : null,
       });
     };
 
@@ -235,7 +235,7 @@ export function SpinSnapControls({
       el.removeEventListener('pointerup', onUp);
       el.removeEventListener('pointercancel', onCancel);
     };
-  }, [gl, dispatch, pickRef, hoverRef]);
+  }, [gl, dispatch, pickRef]);
 
   useFrame((_, dt) => {
     dispatch({ type: 'frame', dt, rng: Math.random });

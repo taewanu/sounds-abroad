@@ -13,7 +13,7 @@ import {
   pickVisibleCountry,
   type ScreenBounds,
 } from './country-name-pick';
-import type { HoverPointer, PickNamedCountry } from './hover-pointer';
+import { holdsName, type HoverPointer, type PickNamedCountry } from './hover-pointer';
 
 // The uncovered part of the viewport in canvas-local pixels: the canvas rises with
 // --globe-lift while the opaque chart sheet covers its bottom edge.
@@ -65,7 +65,8 @@ export function CountryNameLabel({
     const pick = (x: number, y: number, area = readBounds()) =>
       pickVisibleCountry(camera, size, index, magnify, area, x + area.left, y + area.top);
     pickRef.current = hoverable ? pick : null;
-    const { cursor, aimedAt } = hoverRef.current;
+    const hover = hoverRef.current;
+    const { cursor } = hover;
     const code = hoverable && cursor ? pick(cursor.x, cursor.y, bounds) : null;
     if (reported.current !== code) {
       reported.current = code;
@@ -74,7 +75,7 @@ export function CountryNameLabel({
 
     const label = tag.current;
     if (!label) return [0, 0];
-    const hovered = !aimedAt && code ? namedEntry(code, byIsoRings) : null;
+    const hovered = !holdsName(hover) && code ? namedEntry(code, byIsoRings) : null;
     const entry = hovered ?? selected;
     if (entry && label.textContent !== entry.country.name) label.textContent = entry.country.name;
     const point =

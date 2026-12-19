@@ -1,10 +1,10 @@
 import { expect, test } from 'vitest';
 
-import { isHoverMove, LANDING_NAME_HOLD_PX, moveHover, targetForPointer } from './hover-pointer';
+import { holdsName, isHoverMove, LANDING_NAME_HOLD_PX, moveHover } from './hover-pointer';
 
 const CLICK = { x: 300, y: 200 };
 const mouse = { pointerId: 1, pointerType: 'mouse' };
-const landed = { cursor: CLICK, aimedAt: CLICK, owner: mouse };
+const landed = { cursor: CLICK, hold: { owner: mouse, at: CLICK }, owner: mouse };
 
 test.each(['mouse', 'pen'])('isHoverMove counts a %s moving with no button held', (pointerType) => {
   expect(isHoverMove({ pointerType, buttons: 0 })).toBe(true);
@@ -23,37 +23,19 @@ test('a landing holds the name through the hold distance and releases it permane
   const edge = { x: CLICK.x + LANDING_NAME_HOLD_PX, y: CLICK.y };
   const held = moveHover(landed, mouse, edge);
   expect(held.cursor).toEqual(edge);
-  expect(held.aimedAt).toEqual(CLICK);
+  expect(held.hold?.at).toEqual(CLICK);
 
   const away = moveHover(held, mouse, { ...edge, x: edge.x + 1 });
-  expect(away.aimedAt).toBeNull();
-  expect(moveHover(away, mouse, CLICK).aimedAt).toBeNull();
-});
-
-test('a pen cannot inherit a mouse target or landing hold', () => {
-  const point = { clientX: 123, clientY: 456 };
-  const pick = (x: number, y: number) =>
-    x === point.clientX && y === point.clientY ? 'selected' : null;
-  const pen = { pointerId: 2, pointerType: 'pen' };
-
-  expect(targetForPointer(mouse, { ...mouse, ...point }, pick)).toBe('selected');
-  expect(targetForPointer(mouse, { ...pen, ...point }, pick)).toBeNull();
-  expect(
-    targetForPointer(mouse, { ...pen, ...point, pointerId: mouse.pointerId }, pick),
-  ).toBeNull();
-  expect(moveHover(landed, pen, CLICK)).toEqual({ owner: pen, cursor: CLICK, aimedAt: null });
+  expect(away.hold).toBeNull();
+  expect(moveHover(away, mouse, CLICK).hold).toBeNull();
 });
 
 test.each([
-  ['mouse', 'selected'],
-  ['pen', 'selected'],
-  ['touch', null],
-])(
-  'a first %s press picks by position only for hover-capable pointers',
-  (pointerType, expected) => {
-    const press = { pointerId: 1, pointerType, clientX: 123, clientY: 456 };
-    const pick = (x: number, y: number) =>
-      x === press.clientX && y === press.clientY ? 'selected' : null;
-    expect(targetForPointer(null, press, pick)).toBe(expected);
-  },
-);
+  { pointerId: 2, pointerType: 'mouse' },
+  { pointerId: 1, pointerType: 'pen' },
+])('another pointer cannot borrow or end the landing hold (%o)', (pointer) => {
+  const switched = moveHover(landed, pointer, CLICK);
+  expect(holdsName(switched)).toBe(false);
+  const away = moveHover(switched, pointer, { x: 0, y: 0 });
+  expect(holdsName(moveHover(away, mouse, CLICK))).toBe(true);
+});

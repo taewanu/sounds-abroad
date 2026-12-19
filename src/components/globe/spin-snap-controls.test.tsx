@@ -1,0 +1,99 @@
+import { fireEvent, render } from '@testing-library/react';
+import { expect, test, vi } from 'vitest';
+
+import { COUNTRIES } from '@/lib/countries';
+
+import { NO_HOVER_POINTER } from './hover-pointer';
+import { SpinSnapControls } from './spin-snap-controls';
+
+const canvas = document.createElement('canvas');
+const gl = { domElement: canvas };
+
+vi.mock('@react-three/fiber', () => ({
+  useThree: (select: (state: { gl: typeof gl }) => unknown) => select({ gl }),
+  useFrame: () => {},
+}));
+
+const [initial, hovered, other] = COUNTRIES;
+const mouse = { pointerType: 'mouse', pointerId: 1, clientX: 100, clientY: 100 };
+const pen = { ...mouse, pointerType: 'pen', pointerId: 2 };
+
+function renderControls() {
+  const onSettle = vi.fn();
+  const pick = (x: number, y: number) =>
+    x === mouse.clientX && y === mouse.clientY ? hovered.code : other.code;
+  render(
+    <SpinSnapControls
+      initialCode={initial.code}
+      targetCode={initial.code}
+      reducedMotion={false}
+      sensitivity={1}
+      friction={4}
+      horizontalLock={false}
+      bounce={0}
+      fair={false}
+      visited={new Set()}
+      readMode={false}
+      onSettle={onSettle}
+      onEmphasisChange={vi.fn()}
+      pickRef={{ current: pick }}
+      hoverRef={{ current: NO_HOVER_POINTER }}
+    />,
+  );
+  return onSettle;
+}
+
+function click(pointer: typeof mouse) {
+  fireEvent.pointerDown(canvas, pointer);
+  fireEvent.pointerUp(canvas, pointer);
+}
+
+test.each(['mouse', 'pen'])('a first %s press picks land without a hover move', (pointerType) => {
+  const onSettle = renderControls();
+  click({ ...mouse, pointerType });
+  expect(onSettle).toHaveBeenCalledWith(hovered.code, true, false, 'gesture');
+});
+
+test('a touch tap steps even after mouse hover', () => {
+  const onSettle = renderControls();
+  fireEvent.pointerMove(canvas, mouse);
+  click({ ...pen, pointerType: 'touch' });
+  expect(onSettle).toHaveBeenCalledWith(expect.any(String), true, true, 'gesture');
+});
+
+test.each([
+  [pen, hovered.code],
+  [{ ...pen, clientY: 110 }, other.code],
+] as const)('a pen press after mouse hover picks its own coordinates (%#)', (press, expected) => {
+  const onSettle = renderControls();
+  fireEvent.pointerMove(canvas, mouse);
+  click(press);
+  expect(onSettle).toHaveBeenCalledWith(expected, true, false, 'gesture');
+});
+
+test('another pointer hovering cannot erase a stationary repeat step', () => {
+  const onSettle = renderControls();
+  click(pen);
+  fireEvent.pointerMove(canvas, mouse);
+  fireEvent.pointerMove(canvas, pen);
+  click(pen);
+  expect(onSettle).toHaveBeenNthCalledWith(2, expect.any(String), true, true, 'gesture');
+});
+
+test('a press on the selected country neither borrows nor clears another pointer’s hold', () => {
+  const onSettle = renderControls();
+  click(mouse);
+  click(pen);
+  expect(onSettle).toHaveBeenCalledTimes(1);
+  click(mouse);
+  expect(onSettle).toHaveBeenNthCalledWith(2, expect.any(String), true, true, 'gesture');
+});
+
+test('the landing pointer leaving ends its hold even while another pointer hovers', () => {
+  const onSettle = renderControls();
+  click(pen);
+  fireEvent.pointerMove(canvas, mouse);
+  fireEvent.pointerLeave(canvas, pen);
+  click(pen);
+  expect(onSettle).toHaveBeenCalledTimes(1);
+});

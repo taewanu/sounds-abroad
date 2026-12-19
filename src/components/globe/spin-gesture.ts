@@ -1,6 +1,12 @@
 import { COUNTRIES } from '@/lib/countries';
 
-import { type HoverPointer, isPrimaryClick, moveHover, NO_HOVER_POINTER } from './hover-pointer';
+import {
+  type HoverPointer,
+  holdsName,
+  isPrimaryClick,
+  moveHover,
+  NO_HOVER_POINTER,
+} from './hover-pointer';
 import { flickToSpin } from './spin-feel';
 import { pickSnapCountry, pickStep, rankNearest } from './spin-select';
 import { isTap } from './tap-detect';
@@ -317,8 +323,10 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       break;
 
     case 'pointerLeave':
-      if (s.activePointerId === null && s.hover.owner?.pointerId === event.id) {
-        s.hover = NO_HOVER_POINTER;
+      if (s.activePointerId === event.id) break;
+      if (s.hover.hold?.owner.pointerId === event.id) s.hover = { ...s.hover, hold: null };
+      if (s.hover.owner?.pointerId === event.id) {
+        s.hover = { ...s.hover, cursor: null, owner: null };
       }
       break;
 
@@ -335,12 +343,8 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       const hover = isPrimaryClick(event)
         ? moveHover(s.hover, { pointerId: event.id, pointerType: event.pointerType }, at)
         : NO_HOVER_POINTER;
-      s.pointedCode = hover.owner && !s.caughtFling && !hover.aimedAt ? event.named : null;
-      s.hover = {
-        cursor: s.pointedCode === s.settledCode ? at : null,
-        aimedAt: null,
-        owner: hover.owner,
-      };
+      s.pointedCode = hover.owner && !s.caughtFling && !holdsName(hover) ? event.named : null;
+      s.hover = { ...hover, cursor: s.pointedCode === s.settledCode ? at : null };
       s.mode = 'drag';
       s.vAz = 0;
       s.vEl = 0;
@@ -413,7 +417,9 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       if (s.hover.owner) {
         const cursor = { x: event.x, y: event.y };
         const landed = commands.some((command) => command.kind === 'settle');
-        s.hover = { cursor, aimedAt: landed ? cursor : null, owner: s.hover.owner };
+        const { owner, hold } = s.hover;
+        const previous = s.mode === 'fling' ? null : hold;
+        s.hover = { cursor, owner, hold: landed ? { owner, at: cursor } : previous };
       }
       break;
     }
@@ -442,7 +448,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
         break;
       }
       // A different URL country ends the previous landing's hold, even under a still cursor.
-      if (s.hover.aimedAt) s.hover = { ...s.hover, aimedAt: null };
+      if (s.hover.hold) s.hover = { ...s.hover, hold: null };
       // A landing ends any press in progress, so the finger's later moves,
       // release, or cancel can't pull the globe off it.
       if (s.activePointerId !== null) {
