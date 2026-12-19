@@ -160,7 +160,6 @@ function renderAtPeek(country: Country, currentTrackRank: number) {
   );
 }
 
-// `alongside` renders next to the sheet, for overlays that stack above it.
 function renderSheet(
   snap: SnapState,
   { country = COUNTRY_KR, alongside }: { country?: Country; alongside?: ReactNode } = {},
@@ -338,7 +337,6 @@ describe('ChartSheet', () => {
       );
     }
 
-    // Reports each observed block as on or off screen the moment it is observed.
     function stubViewport(onScreen: (block: Element) => boolean) {
       vi.stubGlobal(
         'IntersectionObserver',
@@ -695,7 +693,6 @@ describe('ChartSheet', () => {
       Element.prototype.scrollIntoView = scrollIntoViewMock;
       const { rerender } = render(playingAtPeek('only_here'));
       scrollIntoViewMock.mockClear();
-      // The row sits inside the viewport, so the switch has no reason to move it.
       stubRects(rect(0, 300), rect(40, 80));
 
       rerender(playingAtPeek('most_played'));
@@ -714,7 +711,6 @@ describe('ChartSheet', () => {
     Element.prototype.scrollIntoView = scrollIntoViewMock;
     renderAtPeek(SPREAD_COUNTRY, 3);
     scrollIntoViewMock.mockClear();
-    // The tapped row sits below the viewport, clipped.
     stubRects(rect(0, 100), rect(200, 240));
 
     fireEvent.click(playButtonFor(SPREAD_COUNTRY.tracks[2]));
@@ -1262,7 +1258,6 @@ describe('ChartSheet', () => {
       </AudioStoreProvider>,
     );
 
-    // That track ends and the chart falls silent.
     rerender(
       <AudioStoreProvider>
         <ChartSheet
@@ -1280,7 +1275,6 @@ describe('ChartSheet', () => {
       </AudioStoreProvider>,
     );
 
-    // The user taps a row of the displayed country.
     rerender(
       <AudioStoreProvider>
         <ChartSheet
@@ -1305,7 +1299,6 @@ describe('ChartSheet', () => {
   test('does not scroll when the track changes while open but the row is already fully visible', async () => {
     const scrollIntoViewMock = vi.fn();
     Element.prototype.scrollIntoView = scrollIntoViewMock;
-    // Row sits inside the peek viewport, so reveal-only leaves the list put.
     stubRects(rect(0, 100), rect(10, 50));
     const first = COUNTRY_KR.tracks[0].rank;
     const next = COUNTRY_KR.tracks[2].rank;
@@ -1486,7 +1479,6 @@ describe('ChartSheet commentary focus', () => {
     rerender(view(2));
     expect(container.querySelector('[data-commentary-card]')).toBeNull();
 
-    // Pressed once more: it opens again.
     rerender(view(3));
     expect(container.querySelector('[data-commentary-card]')).not.toBeNull();
   });

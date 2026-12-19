@@ -472,7 +472,6 @@ test('reports how many ids the run asked about against how many resolved', async
 
   const result = await crawlAll(deps);
 
-  // Two countries: one songs track and one playlist track each.
   expect(result.lookups).toEqual({ requested: 4, resolved: 4 });
 });
 

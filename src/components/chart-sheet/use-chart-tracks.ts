@@ -197,8 +197,6 @@ export function useChartTracks(
     [countryCode],
   );
 
-  // Reads a chart and takes it once it lands, unless the listener has since
-  // asked for another.
   const commit = useCallback(
     (next: ChartRef, token: number, askedIn: string) => {
       read(askedIn, next)

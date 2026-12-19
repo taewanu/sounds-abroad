@@ -850,7 +850,6 @@ test('crawlAll sums the lookup tally across countries', async () => {
 
   const result = await crawlAll(deps);
 
-  // fakeRssFor gives each country a single track.
   expect(result.lookups).toEqual({ requested: 2, resolved: 2 });
 });
 
@@ -1044,7 +1043,7 @@ test("a carried-forward gem gives way to an eager row this run's charts leave to
 });
 
 describe('countryGem over a payload the crawl baked and split', () => {
-  // A fixed-seed generator, so a failing chart can be replayed.
+  // A fixed seed lets a failing chart be replayed.
   function generator(seed: number) {
     let state = seed;
     return (below: number) => {

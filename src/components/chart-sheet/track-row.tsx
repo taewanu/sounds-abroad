@@ -38,8 +38,6 @@ export interface TrackRowProps {
   // Capped a few rows in, so a chart of a hundred lands in one motion rather
   // than trickling for seconds.
   enterIndex?: number;
-  // True on the first commentary-bearing row of the current country: the one
-  // row eligible for the one-time discovery pulse.
   isHintTarget?: boolean;
   // Commentary focus state, owned by the sheet. `focused` makes this row the
   // reader card; `dimmed` recedes it while a sibling is focused. Absent for rows
@@ -52,8 +50,7 @@ export interface TrackRowProps {
   // row into view. Only ranked rows carry it; the gem card does not, so a gem
   // play never scrolls the list to its ranked-row duplicate.
   onPlay?: () => void;
-  // How the row is moving through a mode switch: collapsing away, opening in, or
-  // holding still. Drives the collapse/expand motion in globals.css.
+  // globals.css uses this state to animate rows through the mode switch.
   transition?: RowTransition;
 }
 
@@ -91,7 +88,6 @@ export function TrackRow({
   const hasPreview = track.previewUrl !== null;
   const state = isCurrent ? (isPlaying ? 'playing' : 'paused') : undefined;
 
-  // The current track always scrolls; a hovered row scrolls on pointer devices.
   const [hovered, setHovered] = useState(false);
   const {
     ref: titleRef,
