@@ -85,7 +85,10 @@ export function describeSubprocessFailure(error: unknown, timeoutMs: number): st
  * rejects, so the caller fails closed to no card rather than drafting against
  * nothing.
  */
-export function createClaudeDrafter(timeoutMs = 180_000): DraftClient {
+export function createClaudeDrafter(
+  timeoutMs = 180_000,
+  observe?: (stdout: string) => void,
+): DraftClient {
   return async (prompt) => {
     let stdout: string;
     try {
@@ -108,8 +111,14 @@ export function createClaudeDrafter(timeoutMs = 180_000): DraftClient {
         { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 },
       ));
     } catch (error) {
+      observe?.(
+        error instanceof Error && 'stdout' in error && typeof error.stdout === 'string'
+          ? error.stdout
+          : '',
+      );
       throw new Error(describeSubprocessFailure(error, timeoutMs), { cause: error });
     }
+    observe?.(stdout);
     return parseDraftEnvelope(stdout);
   };
 }

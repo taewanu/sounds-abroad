@@ -1,0 +1,73 @@
+name: Draft commentary
+
+permissions: {}
+
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: Maximum tracks to research using the Claude plan
+        required: true
+        type: choice
+        options: ['1', '2', '3', '4', '5']
+
+concurrency:
+  group: commentary-publish
+  cancel-in-progress: false
+
+jobs:
+  commentary:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      BATCH_LIMIT: ${{ inputs.limit }}
+    steps:
+      - name: Start measurement
+        run: echo "STARTED=$(date +%s)" >> "$GITHUB_ENV"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          standalone: true
+
+      - name: Install dependencies and Claude Code
+        run: |
+          pnpm install --frozen-lockfile
+          mkdir "$RUNNER_TEMP/cli"
+          pnpm --dir "$RUNNER_TEMP/cli" --allow-build=@anthropic-ai/claude-code add @anthropic-ai/claude-code@2.1.353
+          test -x "$RUNNER_TEMP/cli/node_modules/.bin/claude"
+
+      # Keep track names, generated text and provider errors out of public logs.
+      - name: Select tracks and check the store
+        env: &store
+          R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+          R2_PUBLIC_BASE_URL: ${{ secrets.R2_PUBLIC_BASE_URL }}
+          COMMENTARY_R2_API_TOKEN: ${{ secrets.COMMENTARY_R2_API_TOKEN }}
+          COMMENTARY_R2_ACCESS_KEY_ID: ${{ secrets.COMMENTARY_R2_ACCESS_KEY_ID }}
+          CHARTS_BLOB_URL: ${{ secrets.CHARTS_BLOB_URL }}
+          CHARTS_PREV_BLOB_URL: ${{ secrets.CHARTS_PREV_BLOB_URL }}
+          CHARTS_READ_KEY: ${{ secrets.CHARTS_READ_KEY }}
+        run: pnpm exec tsx scripts/commentary/workflow.ts select >/dev/null 2>&1
+
+      - name: Draft and check sources
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          test -n "$CLAUDE_CODE_OAUTH_TOKEN"
+          export PATH="$RUNNER_TEMP/cli/node_modules/.bin:$PATH"
+          pnpm exec tsx scripts/commentary/workflow.ts draft >/dev/null 2>&1
+
+      - name: Publish gate survivors
+        env: *store
+        run: pnpm exec tsx scripts/commentary/workflow.ts publish >/dev/null 2>&1
+
+      - name: Report outcome
+        if: always()
+        env:
+          STATUS: ${{ job.status }}
+        run: |
+          echo "Batch **$STATUS** in $(($(date +%s) - STARTED)) seconds including setup." >> "$GITHUB_STEP_SUMMARY"

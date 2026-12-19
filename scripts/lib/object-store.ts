@@ -13,7 +13,7 @@ import {
  */
 const CACHE_MAX_AGE_SECONDS = 60;
 
-const BUCKET = 'sounds-abroad-charts';
+export const BUCKET = 'sounds-abroad-charts';
 
 function requireEnv(name: string): string {
   const value = process.env[name];
@@ -55,6 +55,7 @@ function objectStore(): S3Client {
     credentials: {
       accessKeyId: requireEnv('R2_ACCESS_KEY_ID'),
       secretAccessKey: requireEnv('R2_SECRET_ACCESS_KEY'),
+      sessionToken: process.env.R2_SESSION_TOKEN,
     },
   });
   return client;
