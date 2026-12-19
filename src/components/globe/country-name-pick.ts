@@ -15,8 +15,7 @@ const lensAxis = new Vector3();
 
 const COUNTRY_BY_CODE = new Map(COUNTRIES.map((c) => [c.code, c]));
 
-// A hover can name a new country every frame, and the label search takes milliseconds
-// on the largest outlines, so each country's anchor is searched once.
+// Cache anchors because searching large outlines on every hover frame can take milliseconds.
 const ANCHORS = new WeakMap<CountryRings, Vector3>();
 
 function labelAnchor(rings: CountryRings, country: CountryEntry): Vector3 {
@@ -43,8 +42,7 @@ export function namedEntry(
   return country && rings ? { country, anchor: labelAnchor(rings, country) } : null;
 }
 
-// A point on the unit globe faces the camera only while its dot product with the
-// camera position exceeds 1; past that horizon the globe hides it.
+// On a unit sphere the horizon lies at a dot product of one with the camera position.
 export function facesCamera(point: Vector3, cameraPosition: Vector3): boolean {
   return point.dot(cameraPosition) > 1;
 }
@@ -56,7 +54,6 @@ export interface ScreenBounds {
   bottom: number;
 }
 
-// Projects an anchor where the lens draws its land, in canvas-local pixels.
 export function projectLabelPoint(
   anchor: Vector3,
   camera: Camera,
@@ -79,7 +76,6 @@ export function inScreenBounds([x, y]: readonly [number, number], bounds: Screen
   );
 }
 
-// Hover and press both test the exposed land, even before its label has rendered.
 export function pickVisibleCountry(
   camera: Camera,
   size: { width: number; height: number },

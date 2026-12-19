@@ -28,7 +28,6 @@ import { StarBackdrop } from './star-backdrop';
 
 const ISO_BY_CODE = new Map(COUNTRIES.map((c) => [c.code, c.isoNum]));
 
-// Locked feel values from the gesture spike (ADR-0011). Named, not tunable.
 const SPIN_SENSITIVITY = 1.4;
 const SPIN_FRICTION = 2.5;
 const SPIN_BOUNCE = 0.45;
@@ -39,11 +38,8 @@ const FALLBACK_CODE = 'us';
 interface CountryLayersProps {
   outlines: CountryOutlines;
   index: readonly IndexedCountry[];
-  // The one country named and filled: the one a drag promises, none during a flick,
-  // and otherwise the selected one.
   emphasisedCode: string | null;
   emphasisedIsoNum: number | null;
-  // False during a flick, when nothing is named, so a cursor cannot name a country either.
   hoverable: boolean;
   dragging: boolean;
   pickRef: RefObject<PickNamedCountry | null>;
@@ -85,7 +81,6 @@ function CountryLayers({
 }
 
 function SceneContent() {
-  // The layout persists across navigations, so the page publishes the current selection.
   const selectedCode = useGlobeChart((s) => s.selectedCountry);
   const previewCode = useGlobeChart((s) => s.previewCountry);
   const reducedMotion = usePrefersReducedMotion();
@@ -94,7 +89,7 @@ function SceneContent() {
 
   const [emphasis, setEmphasis] = useState<Emphasis>(REST);
   const [outlines, setOutlines] = useState<CountryOutlines | null>(null);
-  // A failed request can retry on the next gesture or navigation without remounting the globe.
+  // Selection and gesture changes retry failed requests because the globe stays mounted.
   useEffect(() => {
     if (!outlines) void getCountryOutlinesPromise().then(setOutlines);
   }, [outlines, selectedCode, emphasis.kind]);
@@ -110,7 +105,6 @@ function SceneContent() {
   const emphasisedIsoNum =
     emphasisedCode !== null ? (ISO_BY_CODE.get(emphasisedCode) ?? null) : null;
 
-  // Count the initial country as visited even before the first gesture.
   const [initialCode] = useState(() => selectedCode ?? FALLBACK_CODE);
   useState(() => {
     const store = globeChartStore.getState();
@@ -120,7 +114,6 @@ function SceneContent() {
 
   const handleSettle = useCallback(
     (code: string, changed: boolean, viaTap: boolean, origin: SettleOrigin) => {
-      // Even a return to the same country restores the sheet and tour hint.
       const via = viaTap ? 'step' : origin === 'gesture' ? 'drag' : 'external';
       globeChartStore.getState().signalSettle(via, changed);
       if (!changed) return;
@@ -192,8 +185,6 @@ function SceneContent() {
   );
 }
 
-// Keeps the globe a consistent size across aspect ratios on resize.
-// The FOV math lives in camera-fit.ts.
 function AspectCameraFit() {
   const width = useThree((s) => s.size.width);
   const height = useThree((s) => s.size.height);
@@ -210,8 +201,6 @@ function AspectCameraFit() {
 }
 
 export function GlobeScene() {
-  // Fade in once the renderer exists, so the globe arrives over the dark
-  // background instead of popping in when its chunk finishes loading.
   const [ready, setReady] = useState(false);
   return (
     <Canvas
@@ -220,15 +209,10 @@ export function GlobeScene() {
       gl={{ antialias: true }}
       onCreated={() => {
         setReady(true);
-        // The globe is live once the renderer exists. The tour's own "Watch"
-        // hold keeps the demo from moving until the fade plays, so readiness
-        // need not gate on the opacity transitionend (which an enter transition
-        // can skip if the start frame never paints).
+        // Waiting for transitionend can stall the tour if the first frame never paints.
         tourBridge.getState().setGlobeStatus('ready');
       }}
-      // touchAction stops scroll/zoom hijacking the drag; the user-select and
-      // touch-callout resets stop a long press from raising iOS Safari's text
-      // selection / callout over the canvas mid-gesture.
+      // Long presses on iOS can open a selection menu during a drag.
       style={{
         touchAction: 'none',
         userSelect: 'none',

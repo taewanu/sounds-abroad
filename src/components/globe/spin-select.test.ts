@@ -12,7 +12,6 @@ import { pickHoverCountry, pickSnapCountry, pickStep, rankNearest } from './spin
 
 const GLOBE_RADIUS = 3.5;
 const DEG = Math.PI / 180;
-// Past this angle from the camera direction, the unit globe's surface faces away from the camera.
 const HORIZON = Math.acos(1 / GLOBE_RADIUS);
 const SIZE = 600;
 const OFF_LIMB_PX = 6;
@@ -23,8 +22,6 @@ function directionOf(code: string): Vector3 {
   return latLonToVec3(country.lat, country.lon, 1).normalize();
 }
 
-// A camera looking at the globe centre from `direction`, with its matrices
-// updated so projection math is valid.
 function cameraFacing(direction: Vector3): PerspectiveCamera {
   const camera = new PerspectiveCamera(45, 1, 0.1, 100);
   camera.position.copy(direction.clone().normalize().multiplyScalar(GLOBE_RADIUS));
@@ -105,7 +102,6 @@ test.each(COUNTRIES.map((c) => [c.code, c] as const))(
   (_, country) => {
     const point = countryLabelPoint(byIsoRings.get(country.isoNum)!, country);
     const label = latLonToVec3(point.lat, point.lon);
-    // Aim the lens a third of its radius off the label point, where the lens moves land most.
     const tilt = new Vector3().crossVectors(label, new Vector3(0, 1, 0)).normalize();
     const camera = cameraFacing(label.clone().applyAxisAngle(tilt, LENS_RADIUS / 3));
     const axis = camera.position.clone().normalize();
@@ -177,22 +173,17 @@ test('pickSnapCountry returns a country from the nearest pool when fairness is o
 });
 
 test('pickSnapCountry fair draw is deterministic under an injected rng', () => {
-  // A dense region (the European cluster) keeps the whole pool inside the
-  // fairness radius, so the injected draw maps linearly across all of it.
+  // Keep every candidate within the fairness radius so each has equal weight.
   const target = COUNTRIES.find((c) => c.code === 'de')!;
   const el = target.lat * DEG;
   const az = target.lon * DEG;
   const pool = rankNearest(el, az, 10).map((e) => e.code);
 
-  // No visits → uniform weights, so r maps linearly across the pool.
   expect(pickSnapCountry(el, az, new Set(), true, () => 0)).toBe(pool[0]);
   expect(pickSnapCountry(el, az, new Set(), true, () => 0.95)).toBe(pool[9]);
 });
 
 test('over open water the fair snap holds the nearest country, never a far shore', () => {
-  // A mid-ocean rest point: every country is well beyond the fairness radius,
-  // so the pool straddles both coasts. The draw must collapse to the single
-  // nearest rather than randomly lurching across to the far shore.
   const el = 10 * DEG;
   const az = -150 * DEG;
   const nearest = rankNearest(el, az, 10)[0].code;
@@ -203,8 +194,8 @@ test('over open water the fair snap holds the nearest country, never a far shore
 });
 
 test('every country appears in some nearest pool over the reachable sphere', () => {
-  const POOL_SIZE = 10; // mirrors the snap pool size in spin-select.ts
-  const EL_LIMIT = 75 * DEG; // the spin elevation clamp
+  const POOL_SIZE = 10;
+  const EL_LIMIT = 75 * DEG;
   const STEP = 1.5 * DEG;
   const reached = new Set<string>();
 
@@ -221,7 +212,7 @@ test('every country appears in some nearest pool over the reachable sphere', () 
 });
 
 test('every country is the nearest one when the globe rests over it', () => {
-  const EL_LIMIT = 75 * DEG; // the spin elevation clamp
+  const EL_LIMIT = 75 * DEG;
 
   const unreachable = COUNTRIES.filter(
     (c) =>
@@ -253,7 +244,7 @@ test('pickStep moves every country to another one on the side it steps toward', 
 });
 
 test('pickStep lands on the first country a drag along the same latitude would centre', () => {
-  const FINE = 0.05 * DEG; // finer than the step's own sweep, so a skip shows
+  const FINE = 0.05 * DEG;
   const skipped: string[] = [];
 
   for (const country of COUNTRIES) {

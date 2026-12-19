@@ -15,8 +15,7 @@ import {
 } from './country-name-pick';
 import { holdsName, type HoverPointer, type PickNamedCountry } from './hover-pointer';
 
-// The uncovered part of the viewport in canvas-local pixels: the canvas rises with
-// --globe-lift while the opaque chart sheet covers its bottom edge.
+// The lifted canvas extends behind the opaque chart sheet.
 function visibleGlobeBounds(canvas: HTMLCanvasElement, sheet: Element | null): ScreenBounds {
   const canvasRect = canvas.getBoundingClientRect();
   const sheetTop = sheet ? sheet.getBoundingClientRect().top : window.innerHeight;
