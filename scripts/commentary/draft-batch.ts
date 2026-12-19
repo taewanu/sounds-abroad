@@ -22,4 +22,4 @@ const grep = flagValue('--grep')?.toLowerCase();
 
 const selection = await selectBatch({ limit, grep });
 const batch = await draftBatch(selection.selected, createClaudeDrafter(), createClaudeJudge());
-await publishBatch(selection, batch);
+await publishBatch(selection.selected, batch);

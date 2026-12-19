@@ -60,6 +60,9 @@ export async function readPublishes(
   return parsed.data;
 }
 
-export async function uploadPublishes(publishes: PublishesStore): Promise<string> {
-  return putJson(PUBLISHES_PATHNAME, JSON.stringify(publishes, null, 2));
+export async function uploadPublishes(
+  publishes: PublishesStore,
+  etag: string | null,
+): Promise<string> {
+  return putJson(PUBLISHES_PATHNAME, JSON.stringify(publishes, null, 2), etag);
 }

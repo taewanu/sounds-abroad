@@ -20,8 +20,11 @@ export async function readLiveCommentary(
   return json as CommentaryStore;
 }
 
-export async function uploadCommentary(store: CommentaryStore): Promise<string> {
-  return putJson(COMMENTARY_PATHNAME, JSON.stringify(store, null, 2));
+export async function uploadCommentary(
+  store: CommentaryStore,
+  etag: string | null,
+): Promise<string> {
+  return putJson(COMMENTARY_PATHNAME, JSON.stringify(store, null, 2), etag);
 }
 
 /**

@@ -71,24 +71,33 @@ export function publicUrl(key: string): string {
  * so a writer reads the same object it overwrites. Null when nothing is there.
  */
 export async function getJson(key: string): Promise<unknown> {
+  return (await getJsonSnapshot(key)).value;
+}
+
+export async function getJsonSnapshot(
+  key: string,
+): Promise<{ value: unknown; etag: string | null }> {
   try {
     const res = await objectStore().send(new GetObjectCommand({ Bucket: BUCKET, Key: key }));
     const body = await res.Body?.transformToString();
     if (body === undefined) throw new Error(`Empty body at ${key}.`);
-    return JSON.parse(body);
+    if (!res.ETag) throw new Error(`Missing version at ${key}.`);
+    return { value: JSON.parse(body), etag: res.ETag };
   } catch (error) {
-    if (error instanceof NoSuchKey) return null;
+    if (error instanceof NoSuchKey) return { value: null, etag: null };
     throw error;
   }
 }
 
-/** Publishes a JSON document at `key`, overwriting whatever was there. */
-export async function putJson(key: string, body: string): Promise<string> {
+/** A null version permits creation only. Omit the version for unconditional writes. */
+export async function putJson(key: string, body: string, etag?: string | null): Promise<string> {
   await objectStore().send(
     new PutObjectCommand({
       Bucket: BUCKET,
       Key: key,
       Body: body,
+      IfMatch: etag ?? undefined,
+      IfNoneMatch: etag === null ? '*' : undefined,
       ContentType: 'application/json',
       CacheControl: `max-age=${CACHE_MAX_AGE_SECONDS}`,
     }),

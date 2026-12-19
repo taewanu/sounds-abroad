@@ -13,6 +13,7 @@ import { fetchSourceText, groundEntry } from './ground';
 import { loadPreviousCharts } from './previous-charts';
 import { publishStore } from './publish-store';
 import { readPublishes, recordPublishes, uploadPublishes } from './publishes';
+import { readForUpdate } from './read-for-update';
 import { routeStore } from './route';
 import { backupCommentary, readLiveCommentary, uploadCommentary } from './upload-commentary';
 import { uploadDrops } from './upload-drops';
@@ -33,14 +34,14 @@ export async function selectBatch(
 
   const previous = await loadPreviousCharts(process.env.CHARTS_PREV_BLOB_URL);
 
-  const existing = await readLiveCommentary();
+  const existing = await readForUpdate(readLiveCommentary);
 
-  const priorDrops = await readDrops();
+  const priorDrops = await readForUpdate(readDrops);
   // Read the publish ledger before any draft too, so a failed read costs no quota.
-  const priorPublishes = await readPublishes();
+  const priorPublishes = await readForUpdate(readPublishes);
 
   // Requeue invalid cards without removing them from the merge base.
-  const { store: validExisting, droppedKeys } = salvageCommentaryStore(existing);
+  const { store: validExisting, droppedKeys } = salvageCommentaryStore(existing.value);
   if (droppedKeys.length > 0) {
     console.warn(
       `[draft] ${droppedKeys.length} invalid entr${droppedKeys.length === 1 ? 'y' : 'ies'} re-queued for drafting: ${droppedKeys.join(', ')}`,
@@ -51,7 +52,7 @@ export async function selectBatch(
     current,
     previous,
     commentary: validExisting,
-    drops: priorDrops,
+    drops: priorDrops.value,
   });
 
   const grep = 'grep' in filter ? filter.grep : undefined;
@@ -69,8 +70,6 @@ export async function selectBatch(
   console.log(`Selected ${selected.length} of ${worklist.length} worklist item(s).`);
   return { selected, existing, priorDrops, priorPublishes, movement: previous !== null };
 }
-
-type Selection = Awaited<ReturnType<typeof selectBatch>>;
 
 export const BatchSchema = z.object({
   generatedAt: z.iso.datetime(),
@@ -147,7 +146,7 @@ export async function draftBatch(
 }
 
 export async function publishBatch(
-  { selected, existing, priorDrops, priorPublishes }: Selection,
+  original: WorklistItem[],
   {
     generatedAt,
     published,
@@ -160,17 +159,22 @@ export async function publishBatch(
   onWrite?: () => void,
 ) {
   const keys = [...Object.keys(published), ...noStatedCauseKeys, ...dropped.map(({ key }) => key)];
+  if (keys.length === 0) {
+    if (judgeFailures) throw new Error('Judge failed. The live store is unchanged.');
+    if (original.length > 0) throw new Error('Every draft failed. The live store is unchanged.');
+    console.log('Nothing to draft (worklist empty or no --grep match).');
+    return;
+  }
+
+  // Both local and hosted research can outlive a concurrent publish.
+  const { selected, existing, priorDrops, priorPublishes } = await selectBatch({
+    keys: new Set(original.map((item) => item.key)),
+  });
   if (
     new Set(keys).size !== keys.length ||
     keys.some((key) => !selected.some((item) => item.key === key))
   ) {
     throw new Error('The batch no longer matches the worklist.');
-  }
-  if (keys.length === 0) {
-    if (judgeFailures) throw new Error('Judge failed. The live store is unchanged.');
-    if (selected.length > 0) throw new Error('Every draft failed. The live store is unchanged.');
-    console.log('Nothing to draft (worklist empty or no --grep match).');
-    return;
   }
 
   async function write(operation: Promise<string>) {
@@ -180,11 +184,11 @@ export async function publishBatch(
   }
 
   const nextDrops = recordOutcomes(
-    priorDrops,
+    priorDrops.value,
     { dropped, publishedKeys: Object.keys(published), noStatedCauseKeys, answeredBy },
     generatedAt,
   );
-  const dropsLedgerUrl = await write(uploadDrops(nextDrops));
+  const dropsLedgerUrl = await write(uploadDrops(nextDrops, priorDrops.etag));
   console.log(`Drop ledger now ${Object.keys(nextDrops).length} key(s) -> ${dropsLedgerUrl}`);
 
   const survivors = Object.keys(published).length;
@@ -203,17 +207,18 @@ export async function publishBatch(
 
   const { url, backupUrl, publishesUrl, total } = await publishStore(
     published,
-    existing,
+    existing.value,
     { replace: false },
     {
       backupLiveStore: () => write(backupCommentary(generatedAt)),
       uploadPublishLedger: () =>
         write(
           uploadPublishes(
-            recordPublishes(priorPublishes, Object.keys(published), answeredBy, generatedAt),
+            recordPublishes(priorPublishes.value, Object.keys(published), answeredBy, generatedAt),
+            priorPublishes.etag,
           ),
         ),
-      uploadStore: (store) => write(uploadCommentary(store)),
+      uploadStore: (store) => write(uploadCommentary(store, existing.etag)),
     },
   );
   if (backupUrl) console.log(`Backed up current store -> ${backupUrl}`);

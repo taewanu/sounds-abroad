@@ -66,19 +66,16 @@ export async function runWorkflow(stage: string) {
       );
     } else {
       const original = await readSelection();
-      const keys = new Set(original.map((item) => item.key));
-      if (!keys.size) {
+      if (!original.length) {
         await report('No cards published. Plan quota per card is undefined.');
         await report('Completed store writes 0');
         return;
       }
-      if (keys.size > limit) throw new Error('Stored selection exceeds the batch limit.');
-      // Recheck the original keys against the full queue, even if new tracks now rank ahead.
-      const selection = await selectBatch({ keys });
+      if (original.length > limit) throw new Error('Stored selection exceeds the batch limit.');
       const batch = BatchSchema.parse(JSON.parse(await readFile(batchFile, 'utf8')));
       let writes = 0;
       try {
-        await publishBatch(selection, batch, () => {
+        await publishBatch(original, batch, () => {
           writes++;
         });
         const count = Object.keys(batch.published).length;

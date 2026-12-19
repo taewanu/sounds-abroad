@@ -6,6 +6,7 @@ import { createClaudeJudge, fetchSourceText, groundEntry } from './ground';
 import { parseCandidateStore } from './parse-store';
 import { publishStore } from './publish-store';
 import { readPublishes, recordPublishes, uploadPublishes } from './publishes';
+import { readForUpdate } from './read-for-update';
 import { routeStore } from './route';
 import { backupCommentary, readLiveCommentary, uploadCommentary } from './upload-commentary';
 
@@ -32,8 +33,8 @@ if (!parsed.ok) {
 
 // Read the live store and the publish ledger before the gate spends a judge
 // call per blurb, so a failed read costs nothing.
-const live = await readLiveCommentary();
-const priorPublishes = await readPublishes();
+const live = await readForUpdate(readLiveCommentary);
+const priorPublishes = await readForUpdate(readPublishes);
 
 const judge = createClaudeJudge();
 const ground = (entry: Commentary) => groundEntry(entry, { fetchSourceText, judge });
@@ -59,20 +60,21 @@ const publishedAt = new Date().toISOString();
 // a replace: a failed store upload leaves the cards it would have removed live.
 const { url, backupUrl, publishesUrl, total } = await publishStore(
   published,
-  live,
+  live.value,
   { replace },
   {
     backupLiveStore: () => backupCommentary(publishedAt),
     uploadPublishLedger: () =>
       uploadPublishes(
         recordPublishes(
-          priorPublishes,
+          priorPublishes.value,
           Object.keys(published),
           Object.fromEntries(Object.entries(judgedBy).map(([key, judge]) => [key, { judge }])),
           publishedAt,
         ),
+        priorPublishes.etag,
       ),
-    uploadStore: uploadCommentary,
+    uploadStore: (store) => uploadCommentary(store, live.etag),
   },
 );
 if (backupUrl) console.log(`Backed up current store -> ${backupUrl}`);

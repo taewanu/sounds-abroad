@@ -21,7 +21,7 @@ It is never the song's lyrics. Commentary describes a song; it does not reproduc
 
 ### Measure a batch in GitHub Actions
 
-**Draft commentary** publishes to the live store from `main` on manual dispatch. Wait for the crawl to finish and avoid concurrent local publishes. The next crawl bakes the new cards.
+**Draft commentary** publishes to the live store from `main` on manual dispatch. Wait for the crawl to finish and avoid concurrent local publishes. The next crawl bakes the new cards. If another publisher changes a file after the final read, its conditional write fails. Earlier writes to other files can still have succeeded, so check the write count and refresh the worklist before retrying.
 
 1. **Configure the Claude token.** Store the output of [`claude setup-token`](https://code.claude.com/docs/en/authentication) as the repository secret `CLAUDE_CODE_OAUTH_TOKEN`. Only research receives this token. Renew it after a year.
 2. **Check the crawl settings.** The workflow reuses `R2_ACCOUNT_ID`, `R2_PUBLIC_BASE_URL`, `CHARTS_BLOB_URL` and `CHARTS_READ_KEY`. Set `CHARTS_PREV_BLOB_URL` to the previous snapshot for movement triggers.

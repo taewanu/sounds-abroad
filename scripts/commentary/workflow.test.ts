@@ -7,7 +7,8 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { claudeStdout } from '../../src/lib/__fixtures__/claude-stdout';
 import type { DraftReply } from '../../src/lib/drafting';
 import { fetchPublishedCharts } from '../crawl/published-charts';
-import { copyObject, getJson, putJson } from '../lib/object-store';
+import { copyObject, getJson, getJsonSnapshot, putJson } from '../lib/object-store';
+import { draftBatch, publishBatch, selectBatch } from './batch';
 import { createClaudeDrafter } from './draft';
 import { DROPS_PATHNAME } from './drops';
 import { createClaudeJudge, fetchSourceText } from './ground';
@@ -75,6 +76,10 @@ beforeEach(async () => {
     },
   });
   vi.mocked(getJson).mockResolvedValue(null);
+  vi.mocked(getJsonSnapshot).mockImplementation(async (key) => {
+    const value = await getJson(key);
+    return { value, etag: value === null ? null : 'current-version' };
+  });
   vi.mocked(createClaudeDrafter).mockImplementation((_, observe) => async () => {
     observe?.(
       claudeStdout(card, {
@@ -142,6 +147,7 @@ test('no stated cause writes only the retry ledger and leaves missing search cou
   expect(putJson).toHaveBeenCalledExactlyOnceWith(
     DROPS_PATHNAME,
     expect.stringContaining('noStatedCauseAt'),
+    null,
   );
   expect(await summary()).toContain('incomplete');
   expect(await summary()).toContain('no stated cause 1');
@@ -187,6 +193,7 @@ test('a rejected judgment updates the drop ledger without touching the live card
   expect(putJson).toHaveBeenCalledExactlyOnceWith(
     DROPS_PATHNAME,
     expect.stringContaining('grounding'),
+    null,
   );
   expect(await summary()).toContain('Gate drops 1');
   expect(await summary()).toContain('No cards published');
@@ -208,6 +215,7 @@ test('an originally selected track remains eligible when another moves ahead of 
   expect(putJson).toHaveBeenCalledWith(
     COMMENTARY_PATHNAME,
     expect.stringContaining('en:artist|track'),
+    null,
   );
 });
 
@@ -243,7 +251,7 @@ test('a failed judge call leaves its key eligible while a valid judgment still p
     .mockResolvedValue({ status: 'grounded', reason: 'Supported.', model: 'judge' });
   vi.mocked(createClaudeJudge).mockReturnValue(judge);
   await run();
-  expect(putJson).toHaveBeenCalledWith(DROPS_PATHNAME, '{}');
+  expect(putJson).toHaveBeenCalledWith(DROPS_PATHNAME, '{}', null);
   expect(await summary()).toContain('judge failures 1');
   expect(await summary()).toContain('Published **1**');
 });
@@ -251,7 +259,7 @@ test('a failed judge call leaves its key eligible while a valid judgment still p
 test('an absent R2 session token stops the store read before any quota is spent', async () => {
   vi.stubEnv('R2_SESSION_TOKEN', '');
   await expect(run()).rejects.toThrow(/session token/);
-  expect(getJson).not.toHaveBeenCalled();
+  expect(getJsonSnapshot).not.toHaveBeenCalled();
   expect(createClaudeDrafter).not.toHaveBeenCalled();
 });
 
@@ -271,6 +279,19 @@ test('a judge outage still records independent no-cause results', async () => {
   expect(putJson).toHaveBeenCalledExactlyOnceWith(
     DROPS_PATHNAME,
     expect.stringContaining('noStatedCauseAt'),
+    null,
   );
   expect(await summary()).toContain('Completed store writes 1');
+});
+
+test('a local draft preserves a card published during research', async () => {
+  const selection = await selectBatch({ limit: 1 });
+  const batch = await draftBatch(selection.selected, createClaudeDrafter(), createClaudeJudge());
+  vi.mocked(getJson).mockImplementation(async (key) =>
+    key === COMMENTARY_PATHNAME ? { concurrent: { lead: 'Other run' } } : null,
+  );
+  await publishBatch(selection.selected, batch);
+  const upload = vi.mocked(putJson).mock.calls.find(([path]) => path === COMMENTARY_PATHNAME);
+  expect(upload?.[1]).toContain('Other run');
+  expect(upload?.[2]).toBe('current-version');
 });
