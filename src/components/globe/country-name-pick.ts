@@ -99,7 +99,7 @@ export function labelPosition(
   size: { width: number; height: number },
   magnify: number,
   bounds: ScreenBounds,
-  cursor: Point | null,
+  cursor: Point | 'centre' | null,
   label: { offsetWidth: number; offsetHeight: number },
 ): [number, number] | null {
   if (facesCamera(anchor, camera.position)) {
@@ -107,6 +107,10 @@ export function labelPosition(
     if (inScreenBounds(point, bounds)) return point;
   }
   // Outlying land can be visible even when the country's main label is not.
+  if (cursor === 'centre') {
+    const centre: [number, number] = [size.width / 2, size.height / 2];
+    return inScreenBounds(centre, bounds) ? centre : null;
+  }
   if (!cursor || !inScreenBounds([cursor.x, cursor.y], bounds)) return null;
   const halfWidth = label.offsetWidth / 2;
   const halfHeight = label.offsetHeight / 2;

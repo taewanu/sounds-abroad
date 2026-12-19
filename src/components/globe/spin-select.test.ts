@@ -78,6 +78,18 @@ test('visible outlying land stays selectable when its main label is beyond the h
   ).toBeNull();
 });
 
+test('a drag names outlying land at the centre when the main label is beyond the horizon', () => {
+  const camera = cameraFacing(latLonToVec3(-21.12, 55.5));
+  const code = pickHoverCountry(camera, SIZE, SIZE, SIZE / 2, SIZE / 2, index);
+  const { anchor } = namedEntry(code, byIsoRings)!;
+  expect(facesCamera(anchor, camera.position)).toBe(false);
+  const size = { width: SIZE, height: SIZE };
+  const bounds = { left: 0, top: 0, right: SIZE, bottom: SIZE };
+  expect(
+    labelPosition(anchor, camera, size, 1, bounds, 'centre', { offsetWidth: 90, offsetHeight: 16 }),
+  ).toEqual([SIZE / 2, SIZE / 2]);
+});
+
 test.each(COUNTRIES.map((c) => [c.code, c] as const))(
   'pickHoverCountry names the country whose label point is under the cursor (%s)',
   (_, country) => {

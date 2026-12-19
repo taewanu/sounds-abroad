@@ -368,5 +368,7 @@ the globe. A slow release keeps that selection. A neighbouring capital can
 be closer than the capital of the country under the centre, so distance alone
 can send the listener across a border.
 
-Over ocean, uncharted land or while outlines are unavailable, the nearest
-charted country remains the fallback. Fast flicks keep their weighted draw.
+Over ocean or uncharted land the nearest charted country remains the fallback.
+Until the outlines load, a slow release keeps the current country. A held drag
+updates when the outlines arrive. If the main label is out of view, the name
+appears at the centre of the globe. Fast flicks keep their weighted draw.

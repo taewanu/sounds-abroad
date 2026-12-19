@@ -45,6 +45,7 @@ interface CountryLayersProps {
   emphasisedIsoNum: number | null;
   // False during a flick, when nothing is named, so a cursor cannot name a country either.
   hoverable: boolean;
+  dragging: boolean;
   pickRef: RefObject<PickNamedCountry | null>;
   hoverRef: RefObject<HoverPointer>;
 }
@@ -55,6 +56,7 @@ function CountryLayers({
   emphasisedCode,
   emphasisedIsoNum,
   hoverable,
+  dragging,
   pickRef,
   hoverRef,
 }: CountryLayersProps) {
@@ -70,6 +72,7 @@ function CountryLayers({
       <SelectedCountryFill selectedIsoNum={emphasisedIsoNum} byIsoRings={outlines.byIsoRings} />
       <CountryNameLabel
         hoverable={hoverable}
+        dragging={dragging}
         hoverRef={hoverRef}
         onHoverChange={setHoveredCode}
         selectedCode={emphasisedCode}
@@ -180,6 +183,7 @@ function SceneContent() {
           emphasisedCode={emphasisedCode}
           emphasisedIsoNum={emphasisedIsoNum}
           hoverable={emphasis.kind !== 'off'}
+          dragging={emphasis.kind === 'promise' && previewCode === null}
           pickRef={pickRef}
           hoverRef={hoverRef}
         />

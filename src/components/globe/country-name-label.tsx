@@ -31,6 +31,7 @@ function visibleGlobeBounds(canvas: HTMLCanvasElement, sheet: Element | null): S
 interface CountryNameLabelProps {
   selectedCode: string | null;
   hoverable: boolean;
+  dragging: boolean;
   byIsoRings: Map<number, CountryRings>;
   index: readonly IndexedCountry[];
   pickRef: RefObject<PickNamedCountry | null>;
@@ -41,6 +42,7 @@ interface CountryNameLabelProps {
 export function CountryNameLabel({
   selectedCode,
   hoverable,
+  dragging,
   byIsoRings,
   index,
   pickRef,
@@ -78,17 +80,14 @@ export function CountryNameLabel({
     const hovered = !holdsName(hover) && code ? namedEntry(code, byIsoRings) : null;
     const entry = hovered ?? selected;
     if (entry && label.textContent !== entry.country.name) label.textContent = entry.country.name;
+    const fallback =
+      hovered && cursor
+        ? { x: cursor.x + bounds.left, y: cursor.y + bounds.top }
+        : dragging
+          ? 'centre'
+          : null;
     const point =
-      entry &&
-      labelPosition(
-        entry.anchor,
-        camera,
-        size,
-        magnify,
-        bounds,
-        hovered && cursor ? { x: cursor.x + bounds.left, y: cursor.y + bounds.top } : null,
-        label,
-      );
+      entry && labelPosition(entry.anchor, camera, size, magnify, bounds, fallback, label);
     label.style.visibility = point ? 'visible' : 'hidden';
     return point ?? [0, 0];
   }

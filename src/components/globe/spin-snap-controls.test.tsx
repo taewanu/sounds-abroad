@@ -68,26 +68,27 @@ test('canvas presses follow read mode changes without remounting the globe', () 
 test.each(['pointerUp', 'pointerCancel'] as const)(
   'outlines arriving during a stationary drag update the highlight and %s landing',
   (end) => {
-    const props = controlProps();
+    const origin = COUNTRIES.find((country) => country.code === 'jp')!;
+    const props = { ...controlProps(), initialCode: origin.code, targetCode: origin.code };
     const { rerender } = render(<SpinSnapControls {...props} />);
     const degreesPerPixel = (0.005 * 180) / Math.PI;
     const held = {
       ...mouse,
       buttons: 1,
-      clientX: mouse.clientX + (initial.lon + 150) / degreesPerPixel,
-      clientY: mouse.clientY + (64 - initial.lat) / degreesPerPixel,
+      clientX: mouse.clientX + (origin.lon - 210) / degreesPerPixel,
+      clientY: mouse.clientY + (64 - origin.lat) / degreesPerPixel,
     };
     fireEvent.pointerDown(canvas, mouse);
     fireEvent.pointerMove(canvas, held);
     fireEvent.pointerMove(canvas, held);
-    expect(props.onEmphasisChange).toHaveBeenLastCalledWith({ kind: 'promise', code: 'ca' });
+    expect(props.onEmphasisChange).toHaveBeenLastCalledWith({ kind: 'promise', code: origin.code });
 
     rerender(<SpinSnapControls {...props} countryIndex={index} />);
     expect(props.onEmphasisChange).toHaveBeenLastCalledWith({ kind: 'promise', code: 'us' });
     fireEvent[end](canvas, { ...held, buttons: 0 });
     expect(props.onSettle).toHaveBeenCalledExactlyOnceWith(
       'us',
-      false,
+      true,
       false,
       end === 'pointerUp' ? 'gesture' : 'external',
     );

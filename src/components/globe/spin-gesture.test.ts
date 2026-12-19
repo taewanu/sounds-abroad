@@ -28,7 +28,7 @@ const azOf = (code: string) => country(code).lon * DEG;
 const elOf = (code: string) => country(code).lat * DEG;
 
 const CFG: GestureConfig = {
-  countryIndex: [],
+  countryIndex: index,
   sensitivity: 1,
   friction: 4,
   horizontalLock: false,
@@ -309,11 +309,10 @@ test('a drag that returns inside the tap distance withdraws its promise, since i
 });
 
 function slowDragTo({ lat, lon }: LatLon) {
-  const config = { ...FAIR, countryIndex: index };
   const start = { ...initGestureState(START), el: lat * DEG, az: lon * DEG + 0.1 };
-  const dragged = run(start, drag(2), config).state;
+  const dragged = run(start, drag(2), FAIR).state;
   expect(dragged.az).toBeCloseTo(lon * DEG);
-  const { commands } = run(dragged, [release(2)], config);
+  const { commands } = run(dragged, [release(2)], FAIR);
   return { emphasis: emphasisOf(dragged), landings: landings(commands) };
 }
 
@@ -347,12 +346,11 @@ test('a slow drag recognises land at a wrapped longitude far from its capital', 
   });
 });
 
-test('a drag uses the nearest country while outlines are unavailable', () => {
-  const { state } = run(initGestureState(DENSE), drag(12), FAIR);
-
-  expect(state.centredCode).toBe(nearestAt(state.el, state.az));
-  expect(state.centredCode).not.toBe(DENSE);
-  expect(emphasisOf(state)).toEqual({ kind: 'promise', code: state.centredCode });
+test('a slow release before outlines arrive keeps the current country', () => {
+  const unavailable = cfg({ countryIndex: [] });
+  const { state, commands } = run(initGestureState(DENSE), [...drag(12), release(12)], unavailable);
+  expect(state.settledCode).toBe(DENSE);
+  expect(landings(commands)).toEqual([DENSE]);
 });
 
 test('a slow release lands on exactly the country the drag promised, never a draw', () => {

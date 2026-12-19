@@ -198,7 +198,8 @@ export function initGestureState(code: string): GestureState {
 
 const owns = (s: GestureState, id: number) => s.activePointerId === id;
 
-function centredAt({ el, az }: GestureState, { countryIndex }: GestureConfig): string {
+function centredAt({ el, az, settledCode }: GestureState, { countryIndex }: GestureConfig): string {
+  if (countryIndex.length === 0) return settledCode;
   return (
     countryAt(countryIndex, { lat: el / DEG, lon: az / DEG }) ?? rankNearest(el, az, 1)[0].code
   );
