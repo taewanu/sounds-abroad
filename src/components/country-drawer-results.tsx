@@ -1,3 +1,4 @@
+import { RowButton } from '@/components/ui/row-button';
 import { flagEmoji } from '@/lib/flag-emoji';
 
 import type { findDrawerCountries } from './country-drawer-search';
@@ -19,7 +20,7 @@ export function CountryDrawerResults({
 }: CountryDrawerResultsProps) {
   const { search, groups, results } = data;
   return (
-    <div id={id} className="mt-3 pb-1">
+    <div id={id} className="pb-1">
       <p
         aria-live="polite"
         className={results.length > 0 ? 'sr-only' : 'px-1 py-1 text-small text-fg-2'}
@@ -43,8 +44,7 @@ export function CountryDrawerResults({
           <ul className="divide-y divide-fg-1/10 rounded-xl bg-dusk">
             {countries.map((country) => (
               <li key={country.code}>
-                <button
-                  type="button"
+                <RowButton
                   onClick={() => onSelect(country.code, country.name)}
                   onPointerEnter={(event) => {
                     if (
@@ -57,7 +57,7 @@ export function CountryDrawerResults({
                   }}
                   onPointerLeave={() => onPreview(null)}
                   aria-current={country.code === currentCode ? 'true' : undefined}
-                  className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-left text-small text-fg-2 focus-ring hover:bg-atmos hover:text-fg-1 aria-[current=true]:bg-aurora/10 aria-[current=true]:text-fg-1"
+                  className="flex min-h-11 w-full items-center gap-2.5 rounded-xl px-3 py-2 text-small text-fg-2 hover:bg-atmos hover:text-fg-1 aria-[current=true]:bg-aurora/10 aria-[current=true]:text-fg-1"
                 >
                   <span aria-hidden="true" className="text-base leading-none">
                     {flagEmoji(country.code)}
@@ -68,7 +68,7 @@ export function CountryDrawerResults({
                       ✓
                     </span>
                   )}
-                </button>
+                </RowButton>
               </li>
             ))}
           </ul>

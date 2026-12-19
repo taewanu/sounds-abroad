@@ -3,13 +3,15 @@
 import { useEffect, useId, useRef, useState } from 'react';
 
 import { CountryDrawerMap } from '@/components/country-drawer-map';
+import { IconButton } from '@/components/ui/icon-button';
 import { PillButton } from '@/components/ui/pill-button';
 import * as Popover from '@/components/ui/popover';
+import { ScrollArea } from '@/components/ui/scroll-area';
 import { SONGS_CHART } from '@/lib/chart-ref';
 import { chartPath } from '@/lib/chart-url';
 import type { Region } from '@/lib/countries';
 import { countryByCode } from '@/lib/country-code';
-import { pickShuffleCountry } from '@/lib/fairness-draw';
+import { addVisited, pickShuffleCountry } from '@/lib/fairness-draw';
 import { flagEmoji } from '@/lib/flag-emoji';
 import { globeChartStore, useGlobeChart } from '@/lib/globe-chart-store';
 import { tourBridge } from '@/lib/tour-bridge';
@@ -73,15 +75,15 @@ export function CountrySelector() {
     reset();
   };
 
-  const handleSelect = (code: string, name: string) => {
+  const handleSelect = (code: string, name: string, source: 'pick' | 'random' = 'pick') => {
     if (code !== currentCode) {
-      // Preserve both the chart mode and the previous country as a Back entry.
-      const { chartMode } = globeChartStore.getState();
-      window.history.pushState(
-        null,
-        '',
-        chartPath(code, pickerCharts?.get(code) ?? SONGS_CHART, chartMode),
-      );
+      const { chartMode, visited, setVisited } = globeChartStore.getState();
+      const url = chartPath(code, pickerCharts?.get(code) ?? SONGS_CHART, chartMode);
+      if (source === 'random') window.history.replaceState(null, '', url);
+      else window.history.pushState(null, '', url);
+      if (tourBridge.getState().globeStatus !== 'ready') {
+        setVisited(addVisited(visited, code));
+      }
     }
     globeChartStore.getState().setSelectedCountry(code);
     setAnnouncement(`Now showing ${name}`);
@@ -99,7 +101,7 @@ export function CountrySelector() {
     const country = countryByCode(
       pickShuffleCountry(visited, currentCode ? [currentCode] : [], randomCodes),
     );
-    if (country) handleSelect(country.code, country.name);
+    if (country) handleSelect(country.code, country.name, 'random');
   };
 
   return (
@@ -145,6 +147,7 @@ export function CountrySelector() {
       </div>
 
       <Popover.Portal>
+        <Popover.Backdrop data-testid="country-scrim" className="fixed inset-0 z-10" />
         <Popover.Positioner
           positionMethod="fixed"
           side="bottom"
@@ -169,94 +172,96 @@ export function CountrySelector() {
               </div>
               <Popover.Close
                 aria-label="Close country list"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-dusk text-body text-fg-2 focus-ring hover:text-fg-1"
+                render={
+                  <IconButton size="2xl" className="bg-dusk text-body text-fg-2 hover:text-fg-1" />
+                }
               >
                 <span aria-hidden="true">✕</span>
               </Popover.Close>
             </div>
 
-            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-3 pb-[max(env(safe-area-inset-bottom),16px)]">
-              <CountryDrawerMap
-                region={regionFilter}
-                pickerCharts={pickerCharts}
-                current={current}
-                onChoose={handleBrowse}
-                onRandom={handleRandom}
-                randomAvailable={randomAvailable}
-              />
-              <div className="mt-3 flex flex-wrap items-center gap-2">
-                <div className="flex min-w-40 flex-1 items-center gap-1 rounded-xl border border-fg-1/15 bg-dusk px-2 focus-within:border-aurora">
-                  <svg
-                    aria-hidden="true"
-                    viewBox="0 0 20 20"
-                    className="h-4 w-4 shrink-0 fill-none stroke-fg-3"
-                    strokeWidth={1.5}
-                    strokeLinecap="round"
-                  >
-                    <circle cx={8.5} cy={8.5} r={4.5} />
-                    <path d="m12 12 4 4" />
-                  </svg>
-                  <input
-                    ref={searchRef}
-                    type="text"
-                    role="searchbox"
-                    inputMode="search"
-                    enterKeyHint="search"
-                    autoComplete="off"
-                    aria-label="Search countries"
-                    aria-controls={resultsId}
-                    placeholder="Find a country"
-                    value={query}
-                    onChange={(event) => updateQuery(event.currentTarget.value)}
-                    onKeyDown={(event) => {
-                      if (
-                        event.key === 'Enter' &&
-                        !event.nativeEvent.isComposing &&
-                        search &&
-                        results.length === 1
-                      ) {
-                        event.preventDefault();
-                        const [country] = results;
-                        handleSelect(country.code, country.name);
-                      }
-                    }}
-                    className="min-h-11 min-w-0 flex-1 bg-transparent px-1 text-base text-fg-1 outline-none placeholder:text-fg-3"
-                  />
-                  {query && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        updateQuery('');
-                        searchRef.current?.focus();
-                      }}
-                      aria-label="Clear country search"
-                      className="min-h-9 shrink-0 rounded-md px-1.5 text-small text-fg-2 focus-ring hover:text-fg-1"
+            <ScrollArea className="scroll-pt-20">
+              <div className="px-4 pt-3 pb-[max(env(safe-area-inset-bottom),16px)]">
+                <CountryDrawerMap
+                  region={regionFilter}
+                  pickerCharts={pickerCharts}
+                  current={current}
+                  onChoose={handleBrowse}
+                  onRandom={handleRandom}
+                  randomAvailable={randomAvailable}
+                />
+                <div className="top-0 z-10 flex items-center gap-2 bg-night py-3 [@media(min-height:32rem)]:sticky">
+                  <div className="flex min-w-0 flex-1 items-center gap-1 rounded-xl border border-fg-1/15 bg-dusk px-2 focus-within:border-aurora">
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 20 20"
+                      className="h-4 w-4 shrink-0 fill-none stroke-fg-3"
+                      strokeWidth={1.5}
+                      strokeLinecap="round"
                     >
-                      Clear
-                    </button>
-                  )}
+                      <circle cx={8.5} cy={8.5} r={4.5} />
+                      <path d="m12 12 4 4" />
+                    </svg>
+                    <input
+                      ref={searchRef}
+                      type="text"
+                      role="searchbox"
+                      inputMode="search"
+                      enterKeyHint="search"
+                      autoComplete="off"
+                      aria-label="Search countries"
+                      aria-controls={resultsId}
+                      placeholder="Find a country"
+                      value={query}
+                      onChange={(event) => updateQuery(event.currentTarget.value)}
+                      onKeyDown={(event) => {
+                        if (
+                          event.key === 'Enter' &&
+                          !event.nativeEvent.isComposing &&
+                          search &&
+                          results.length === 1
+                        ) {
+                          event.preventDefault();
+                          const [country] = results;
+                          handleSelect(country.code, country.name);
+                        }
+                      }}
+                      className="min-h-11 min-w-0 flex-1 bg-transparent px-1 text-base text-fg-1 outline-none placeholder:text-fg-3"
+                    />
+                    {query && (
+                      <PillButton
+                        onClick={() => {
+                          updateQuery('');
+                          searchRef.current?.focus();
+                        }}
+                        aria-label="Clear country search"
+                        className="min-h-9 shrink-0 px-1.5 text-small text-fg-2 hover:text-fg-1"
+                      >
+                        Clear
+                      </PillButton>
+                    )}
+                  </div>
+                  <PillButton
+                    aria-pressed={!regionFilter && !search}
+                    onClick={() => {
+                      handleBrowse(null);
+                      updateQuery('');
+                    }}
+                    className="min-h-11 shrink-0 border border-fg-1/15 px-2.5 text-small text-fg-2 hover:text-fg-1 aria-pressed:border-aurora aria-pressed:text-aurora"
+                  >
+                    All countries
+                  </PillButton>
                 </div>
-                <button
-                  type="button"
-                  aria-pressed={!regionFilter && !search}
-                  onClick={() => {
-                    handleBrowse(null);
-                    updateQuery('');
-                  }}
-                  className="min-h-11 shrink-0 rounded-xl border border-fg-1/15 px-2.5 text-small text-fg-2 focus-ring hover:text-fg-1 aria-pressed:border-aurora aria-pressed:text-aurora"
-                >
-                  All countries
-                </button>
-              </div>
 
-              <CountryDrawerResults
-                id={resultsId}
-                currentCode={currentCode}
-                data={data}
-                onSelect={handleSelect}
-                onPreview={handlePreview}
-              />
-            </div>
+                <CountryDrawerResults
+                  id={resultsId}
+                  currentCode={currentCode}
+                  data={data}
+                  onSelect={handleSelect}
+                  onPreview={handlePreview}
+                />
+              </div>
+            </ScrollArea>
           </Popover.Popup>
         </Popover.Positioner>
       </Popover.Portal>

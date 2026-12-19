@@ -52,7 +52,12 @@ describe('CountrySelector', () => {
   });
 
   afterEach(() => {
-    globeChartStore.setState({ selectedCountry: null, readMode: false, pickerCharts: null });
+    globeChartStore.setState({
+      selectedCountry: null,
+      readMode: false,
+      pickerCharts: null,
+      visited: new Set(),
+    });
     pushState.mockRestore();
     replaceState.mockRestore();
   });
@@ -167,14 +172,16 @@ describe('CountrySelector', () => {
     expect(highlights()).toEqual([]);
   });
 
-  test('random country picks a different chart market even when the globe is unavailable', () => {
+  test('random replaces history and records the draw even without the globe', () => {
     globeChartStore.setState({ pickerCharts: songsCharts('br', 'jp') });
     tourBridge.getState().setGlobeStatus('unavailable');
     try {
       render(<CountrySelector />);
       openDrawer();
       fireEvent.click(screen.getByRole('button', { name: 'Random country' }));
-      expect(pushState).toHaveBeenCalledExactlyOnceWith(null, '', '/c/jp');
+      expect(pushState).not.toHaveBeenCalled();
+      expect(replaceState).toHaveBeenCalledExactlyOnceWith(null, '', '/c/jp');
+      expect(globeChartStore.getState().visited.has('jp')).toBe(true);
       expect(globeChartStore.getState().selectedCountry).toBe('jp');
     } finally {
       tourBridge.getState().setGlobeStatus('loading');
@@ -459,6 +466,19 @@ describe('CountrySelector', () => {
     await settle();
     expect(document.activeElement).not.toBe(after);
     after.remove();
+  });
+
+  test('a tap on the backdrop dismisses the list without choosing a country', async () => {
+    render(<CountrySelector />);
+    openDrawer();
+    const backdrop = screen.getByTestId('country-scrim');
+    fireEvent.pointerDown(backdrop, { pointerType: 'mouse' });
+    fireEvent.mouseDown(backdrop);
+    fireEvent.click(backdrop);
+    await waitFor(() => expect(queryList()).toBeNull());
+    expect(globeChartStore.getState().selectedCountry).toBe('br');
+    expect(pushState).not.toHaveBeenCalled();
+    expect(replaceState).not.toHaveBeenCalled();
   });
 
   test('interacting outside dismisses the drawer without blocking the outside action', async () => {

@@ -141,7 +141,6 @@ export function MiniPlayer({
   return (
     <div
       ref={trackPlayerHeight}
-      data-mini-player
       className="fixed inset-x-0 bottom-0 z-50 border-t border-fg-1/10 bg-void shadow-sheet"
     >
       {/* The whole bar is the swipe surface (grab anywhere to skip); only the
