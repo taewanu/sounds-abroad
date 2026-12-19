@@ -1,4 +1,5 @@
 import { execFile } from 'node:child_process';
+import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 
 import type { Commentary } from '../../src/lib/chart-schema';
@@ -82,11 +83,10 @@ export async function fetchSourceText(
 export function createClaudeJudge(timeoutMs = 60_000): GroundingClient {
   return async (prompt) => {
     try {
-      const { stdout } = await execFileAsync(
+      const command = execFileAsync(
         'claude',
         [
           '-p',
-          prompt,
           ...CLAUDE_OUTPUT_ARGS,
           '--json-schema',
           JUDGE_JSON_SCHEMA,
@@ -101,6 +101,10 @@ export function createClaudeJudge(timeoutMs = 60_000): GroundingClient {
         // fetched pages, which go in the prompt the stream never echoes (#322).
         { timeout: timeoutMs, maxBuffer: 1024 * 1024 },
       );
+      // A multilingual prompt can exceed Linux's limit for one command-line argument.
+      const { stdin } = command.child;
+      if (!stdin) throw new Error('Judge stdin unavailable.');
+      const [{ stdout }] = await Promise.all([command, pipeline([prompt], stdin)]);
       return parseJudgeEnvelope(stdout);
     } catch {
       return { status: 'error', reason: 'Judge invocation failed.' };
@@ -200,6 +204,7 @@ export async function groundEntry(
   } catch {
     return {
       grounded: false,
+      judgeFailed: true,
       reason: 'Grounding judge failed; dropping the card.',
     };
   }

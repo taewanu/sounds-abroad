@@ -13,7 +13,7 @@ import {
  */
 const CACHE_MAX_AGE_SECONDS = 60;
 
-export const BUCKET = 'sounds-abroad-charts';
+const BUCKET = 'sounds-abroad-charts';
 
 function requireEnv(name: string): string {
   const value = process.env[name];

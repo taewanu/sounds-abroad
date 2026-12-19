@@ -26,7 +26,6 @@ vi.mock('./ground', async (original) => ({
   fetchSourceText: vi.fn(),
 }));
 
-const issueSession = vi.fn<typeof fetch>();
 const card: DraftReply = {
   outcome: 'card',
   model: 'drafter',
@@ -44,8 +43,6 @@ beforeEach(async () => {
     'CHARTS_BLOB_URL',
     'R2_PUBLIC_BASE_URL',
     'R2_ACCOUNT_ID',
-    'COMMENTARY_R2_API_TOKEN',
-    'COMMENTARY_R2_ACCESS_KEY_ID',
     'CLAUDE_CODE_OAUTH_TOKEN',
     'R2_ACCESS_KEY_ID',
     'R2_SECRET_ACCESS_KEY',
@@ -56,13 +53,7 @@ beforeEach(async () => {
   vi.stubEnv('BATCH_LIMIT', '1');
   vi.stubEnv('RUNNER_TEMP', dir);
   vi.stubEnv('GITHUB_STEP_SUMMARY', join(dir, 'summary.md'));
-  vi.stubGlobal('fetch', issueSession);
-  issueSession.mockImplementation(async () =>
-    Response.json({
-      success: true,
-      result: { accessKeyId: 'id', secretAccessKey: 'secret', sessionToken: 'session' },
-    }),
-  );
+  vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Network disabled')));
   vi.mocked(fetchPublishedCharts).mockResolvedValue({
     lastUpdated: new Date().toISOString(),
     countries: {
@@ -114,18 +105,11 @@ async function run() {
   await runWorkflow('publish');
 }
 
-test('only publication requests write access and counts every confirmed write including the backup', async () => {
+test('publication counts every confirmed write including the backup', async () => {
   vi.mocked(getJson).mockImplementation(async (key) =>
     key === COMMENTARY_PATHNAME ? { legacy: {} } : null,
   );
   await run();
-  const sessions = issueSession.mock.calls.map(([, init]) =>
-    typeof init?.body === 'string' ? (JSON.parse(init.body) as unknown) : null,
-  );
-  expect(sessions).toMatchObject([
-    { prefixes: ['commentary/v1/'], actions: ['GetObject'] },
-    { prefixes: ['commentary/v1/'], actions: ['GetObject', 'PutObject', 'CopyObject'] },
-  ]);
   expect(copyObject).toHaveBeenCalledExactlyOnceWith(
     COMMENTARY_PATHNAME,
     expect.stringMatching(/^commentary\/v1\/backups\//),
@@ -206,4 +190,87 @@ test('a rejected judgment updates the drop ledger without touching the live card
   );
   expect(await summary()).toContain('Gate drops 1');
   expect(await summary()).toContain('No cards published');
+});
+
+async function raiseNewTrack() {
+  const charts = await fetchPublishedCharts('fixture');
+  if (!charts) throw new Error('Missing fixture.');
+  const tracks = charts.countries.aa.tracks;
+  tracks[0].rank = 2;
+  tracks.unshift({ ...tracks[0], rank: 1, name: 'Arrival' });
+}
+
+test('an originally selected track remains eligible when another moves ahead of the batch limit', async () => {
+  await runWorkflow('select');
+  await runWorkflow('draft');
+  await raiseNewTrack();
+  await runWorkflow('publish');
+  expect(putJson).toHaveBeenCalledWith(
+    COMMENTARY_PATHNAME,
+    expect.stringContaining('en:artist|track'),
+  );
+});
+
+test('the empty selection stays a successful zero when the worklist grows during research', async () => {
+  vi.mocked(getJson).mockImplementation(async (key) =>
+    key === DROPS_PATHNAME ? { 'en:artist|track': { attempts: 2, reasons: [] } } : null,
+  );
+  await runWorkflow('select');
+  await runWorkflow('draft');
+  await raiseNewTrack();
+  await runWorkflow('publish');
+  expect(putJson).not.toHaveBeenCalled();
+  expect(await summary()).toContain('No cards published');
+});
+
+test('a judge outage fails the run without spending gate attempts', async () => {
+  vi.mocked(createClaudeJudge).mockReturnValue(async () => ({
+    status: 'error',
+    reason: 'Judge invocation failed.',
+  }));
+  await expect(run()).rejects.toThrow(/judge/i);
+  expect(putJson).not.toHaveBeenCalled();
+  expect(await summary()).toContain('judge failures 1');
+  expect(await summary()).toContain('Gate drops 0');
+});
+
+test('a failed judge call leaves its key eligible while a valid judgment still publishes', async () => {
+  vi.stubEnv('BATCH_LIMIT', '2');
+  await raiseNewTrack();
+  const judge = vi
+    .fn()
+    .mockRejectedValueOnce(new Error('Offline'))
+    .mockResolvedValue({ status: 'grounded', reason: 'Supported.', model: 'judge' });
+  vi.mocked(createClaudeJudge).mockReturnValue(judge);
+  await run();
+  expect(putJson).toHaveBeenCalledWith(DROPS_PATHNAME, '{}');
+  expect(await summary()).toContain('judge failures 1');
+  expect(await summary()).toContain('Published **1**');
+});
+
+test('an absent R2 session token stops the store read before any quota is spent', async () => {
+  vi.stubEnv('R2_SESSION_TOKEN', '');
+  await expect(run()).rejects.toThrow(/session token/);
+  expect(getJson).not.toHaveBeenCalled();
+  expect(createClaudeDrafter).not.toHaveBeenCalled();
+});
+
+test('a judge outage still records independent no-cause results', async () => {
+  vi.stubEnv('BATCH_LIMIT', '2');
+  await raiseNewTrack();
+  const drafter = vi
+    .fn()
+    .mockResolvedValueOnce({ outcome: 'no-stated-cause', model: 'drafter' })
+    .mockResolvedValue(card);
+  vi.mocked(createClaudeDrafter).mockReturnValue(drafter);
+  vi.mocked(createClaudeJudge).mockReturnValue(async () => ({
+    status: 'error',
+    reason: 'Unavailable.',
+  }));
+  await expect(run()).rejects.toThrow(/judge/i);
+  expect(putJson).toHaveBeenCalledExactlyOnceWith(
+    DROPS_PATHNAME,
+    expect.stringContaining('noStatedCauseAt'),
+  );
+  expect(await summary()).toContain('Completed store writes 1');
 });

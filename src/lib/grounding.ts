@@ -21,6 +21,7 @@ import { parseClaudeOutput, toCliJsonSchema } from './claude-output';
 import { fenceUntrusted } from './prompt-fence';
 
 export interface GroundingVerdict {
+  judgeFailed?: true;
   grounded: boolean;
   reason: string;
   /** The model that judged, when the judge ran and its client named it. */
@@ -123,6 +124,7 @@ function interpretJudgment(raw: RawGroundingJudgment): GroundingVerdict {
   }
   return {
     grounded: false,
+    ...(status === 'error' ? { judgeFailed: true } : {}),
     reason: reason || `No usable judgment (status: ${status || 'missing'}).`,
     ...model,
   };

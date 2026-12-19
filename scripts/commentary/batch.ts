@@ -18,7 +18,9 @@ import { backupCommentary, readLiveCommentary, uploadCommentary } from './upload
 import { uploadDrops } from './upload-drops';
 import { computeWorklist, type WorklistItem } from './worklist';
 
-export async function selectBatch(limit: number, grep?: string) {
+export async function selectBatch(
+  filter: { limit: number; grep?: string } | { keys: Set<string> },
+) {
   const chartsUrl = process.env.CHARTS_BLOB_URL;
   if (!chartsUrl) {
     throw new Error('CHARTS_BLOB_URL missing. Set it to the charts.json URL.');
@@ -52,13 +54,17 @@ export async function selectBatch(limit: number, grep?: string) {
     drops: priorDrops,
   });
 
+  const grep = 'grep' in filter ? filter.grep : undefined;
   const matches = (item: WorklistItem): boolean =>
     !grep ||
     item.artist.toLowerCase().includes(grep) ||
     item.name.toLowerCase().includes(grep) ||
     item.key.toLowerCase().includes(grep);
 
-  const selected = worklist.filter(matches).slice(0, limit);
+  const selected =
+    'keys' in filter
+      ? worklist.filter((item) => filter.keys.has(item.key))
+      : worklist.filter(matches).slice(0, filter.limit);
 
   console.log(`Selected ${selected.length} of ${worklist.length} worklist item(s).`);
   return { selected, existing, priorDrops, priorPublishes, movement: previous !== null };
@@ -69,6 +75,8 @@ type Selection = Awaited<ReturnType<typeof selectBatch>>;
 export const BatchSchema = z.object({
   generatedAt: z.iso.datetime(),
   published: CommentaryStoreSchema,
+  judgeCalls: z.int().nonnegative(),
+  judgeFailures: z.int().nonnegative(),
   dropped: z.array(z.object({ key: z.string(), reasons: z.array(z.string()) })),
   noStatedCauseKeys: z.array(z.string()),
   answeredBy: z.record(z.string(), AnsweredBySchema),
@@ -108,7 +116,15 @@ export async function draftBatch(
     console.log(`    sources: ${draft.sources.join(', ')}`);
   }
 
-  const ground = (entry: Commentary) => groundEntry(entry, { fetchSourceText, judge });
+  let judgeCalls = 0;
+  const ground = (entry: Commentary) =>
+    groundEntry(entry, {
+      fetchSourceText,
+      judge(prompt) {
+        judgeCalls++;
+        return judge(prompt);
+      },
+    });
 
   const { published, dropped, judgedBy } = await routeStore(candidates, { ground });
   for (const [key, judge] of Object.entries(judgedBy)) {
@@ -118,12 +134,29 @@ export async function draftBatch(
     console.warn(`Dropped "${key}": ${reasons.join('; ')}`);
   }
 
-  return { generatedAt, published, dropped, noStatedCauseKeys, answeredBy };
+  const gateDrops = dropped.filter((drop) => !drop.judgeFailed);
+  return {
+    generatedAt,
+    published,
+    dropped: gateDrops,
+    judgeCalls,
+    judgeFailures: dropped.length - gateDrops.length,
+    noStatedCauseKeys,
+    answeredBy,
+  };
 }
 
 export async function publishBatch(
   { selected, existing, priorDrops, priorPublishes }: Selection,
-  { generatedAt, published, dropped, noStatedCauseKeys, answeredBy }: Batch,
+  {
+    generatedAt,
+    published,
+    dropped,
+    judgeCalls,
+    judgeFailures,
+    noStatedCauseKeys,
+    answeredBy,
+  }: Batch,
   onWrite?: () => void,
 ) {
   const keys = [...Object.keys(published), ...noStatedCauseKeys, ...dropped.map(({ key }) => key)];
@@ -134,6 +167,7 @@ export async function publishBatch(
     throw new Error('The batch no longer matches the worklist.');
   }
   if (keys.length === 0) {
+    if (judgeFailures) throw new Error('Judge failed. The live store is unchanged.');
     if (selected.length > 0) throw new Error('Every draft failed. The live store is unchanged.');
     console.log('Nothing to draft (worklist empty or no --grep match).');
     return;
@@ -155,6 +189,11 @@ export async function publishBatch(
 
   const survivors = Object.keys(published).length;
   const noCause = noStatedCauseKeys.length;
+  if (judgeFailures && judgeFailures === judgeCalls) {
+    throw new Error(
+      'All judge calls failed. Only completed gate drops and no-cause outcomes were recorded.',
+    );
+  }
   if (survivors === 0) {
     console.log(
       `No cards published (${dropped.length} dropped by the gate, ${noCause} with no stated cause). The live store is unchanged.`,

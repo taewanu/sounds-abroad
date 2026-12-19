@@ -21,6 +21,7 @@ export interface RouteDeps {
 export interface DropRecord {
   key: string;
   reasons: string[];
+  judgeFailed?: true;
 }
 
 export interface RouteResult {
@@ -66,6 +67,10 @@ export async function routeStore(store: CommentaryStore, deps: RouteDeps): Promi
     let groundingReason: string | undefined;
     if (detFailures.length === 0) {
       const verdict = await deps.ground(entry);
+      if (verdict.judgeFailed) {
+        dropped.push({ key, reasons: [`grounding: ${verdict.reason}`], judgeFailed: true });
+        continue;
+      }
       grounded = verdict.grounded;
       if (verdict.model) judgedBy[key] = verdict.model;
       // A grounding failure must always carry a reason for the drop log, even
