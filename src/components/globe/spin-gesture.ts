@@ -1,4 +1,5 @@
 import { COUNTRIES } from '@/lib/countries';
+import { countryAt, type IndexedCountry } from '@/lib/country-at-point';
 
 import {
   type HoverPointer,
@@ -68,8 +69,7 @@ export interface GestureState {
   settleEl: number;
   settledCode: string;
   previewCode: string | null;
-  // The country a drag promises: the one nearest the centre while the press is
-  // outside the tap distance, and null otherwise, including outside a drag.
+  // A drag promises a landing only outside the tap distance.
   centredCode: string | null;
   // Whether the press in progress stopped a fling, which leaves the globe on no landing
   // until the press promises one.
@@ -99,6 +99,7 @@ export interface GestureState {
 // old handler read from `cfg.current`. Passed per-call so the reducer stays a
 // pure function of (state, event, cfg) with no captured mutable refs.
 export interface GestureConfig {
+  countryIndex: readonly IndexedCountry[];
   sensitivity: number;
   friction: number;
   horizontalLock: boolean;
@@ -142,8 +143,7 @@ export type GestureEvent =
 // Whether the listener chose this settle as a destination. A gesture (a
 // completed fling or step) did, so it earns a history entry; everything else is
 // "external" and relabels in place: a followed URL or shared link, a
-// programmatic roll, or an interrupted touch snapping back to the nearest
-// country, none of which is a landing the listener aimed for.
+// programmatic roll, or an interrupted touch.
 export type SettleOrigin = 'gesture' | 'external';
 
 // Impure work the shell runs after each reduce. The reducer names the effect;
@@ -197,7 +197,11 @@ export function initGestureState(code: string): GestureState {
 
 const owns = (s: GestureState, id: number) => s.activePointerId === id;
 
-const centredAt = (s: GestureState) => rankNearest(s.el, s.az, 1)[0].code;
+function centredAt({ el, az }: GestureState, { countryIndex }: GestureConfig): string {
+  return (
+    countryAt(countryIndex, { lat: el / DEG, lon: az / DEG }) ?? rankNearest(el, az, 1)[0].code
+  );
+}
 
 // What the globe emphasises: the country a drag promises, nothing while a flick
 // spins too fast to read, and otherwise the country it rests on.
@@ -399,7 +403,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       s.lastY = event.y;
       s.lastT = event.t;
       // A press inside the tap distance steps if released there, so it promises nothing.
-      s.centredCode = isTap({ x: s.downX, y: s.downY }, event) ? null : centredAt(s);
+      s.centredCode = isTap({ x: s.downX, y: s.downY }, event) ? null : centredAt(s, cfg);
       break;
     }
 
@@ -421,7 +425,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
         if (cfg.readMode || Math.hypot(s.vAz, s.vEl) > RELEASE_SPEED) {
           s.mode = 'fling';
         } else {
-          settleTo(s, commands, cfg, promised ?? centredAt(s));
+          settleTo(s, commands, cfg, promised ?? centredAt(s, cfg));
         }
       }
 
@@ -436,9 +440,6 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
     }
 
     case 'pointerCancel': {
-      // An interrupted touch (system gesture, multi-touch) fires pointercancel,
-      // not pointerup. Land on the country nearest the centre, which is the one a
-      // drag was promising, so it never rests on open ocean and never draws.
       if (s.activePointerId === null || !owns(s, event.id)) break;
       s.activePointerId = null;
       s.hover = NO_HOVER_POINTER;
@@ -447,7 +448,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       commands.push({ kind: 'releasePointer', id: event.id });
       // The snap-back is recovery, not a chosen landing, so it relabels in place
       // rather than pushing a history entry the back button would have to undo.
-      settleTo(s, commands, cfg, promised ?? centredAt(s), false, 'external');
+      settleTo(s, commands, cfg, promised ?? centredAt(s, cfg), false, 'external');
       break;
     }
 

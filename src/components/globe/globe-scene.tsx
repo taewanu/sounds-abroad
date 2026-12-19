@@ -1,22 +1,13 @@
 'use client';
 
 import { Canvas, useThree } from '@react-three/fiber';
-import {
-  type RefObject,
-  Suspense,
-  use,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PerspectiveCamera } from 'three';
 
 import { SONGS_CHART } from '@/lib/chart-ref';
 import { chartPath, countryCodeFromPath } from '@/lib/chart-url';
 import { COUNTRIES } from '@/lib/countries';
-import { indexCountryRings } from '@/lib/country-at-point';
+import { type IndexedCountry, indexCountryRings } from '@/lib/country-at-point';
 import type { CountryOutlines } from '@/lib/country-outlines';
 import { addVisited, pickShuffleCountry } from '@/lib/fairness-draw';
 import { globeChartStore, useGlobeChart } from '@/lib/globe-chart-store';
@@ -45,7 +36,9 @@ const SPIN_HORIZONTAL_LOCK = false;
 const SPIN_FAIR = true;
 const FALLBACK_CODE = 'us';
 
-interface EmphasisedLayersProps {
+interface CountryLayersProps {
+  outlines: CountryOutlines;
+  index: readonly IndexedCountry[];
   // The one country named and filled: the one a drag promises, none during a flick,
   // and otherwise the selected one.
   emphasisedCode: string | null;
@@ -56,21 +49,15 @@ interface EmphasisedLayersProps {
   hoverRef: RefObject<HoverPointer>;
 }
 
-function CountryLayers(props: EmphasisedLayersProps) {
-  const outlines = use(getCountryOutlinesPromise());
-  if (!outlines) return null;
-  return <LoadedCountryLayers outlines={outlines} {...props} />;
-}
-
-function LoadedCountryLayers({
+function CountryLayers({
   outlines,
+  index,
   emphasisedCode,
   emphasisedIsoNum,
   hoverable,
   pickRef,
   hoverRef,
-}: EmphasisedLayersProps & { outlines: CountryOutlines }) {
-  const index = useMemo(() => indexCountryRings(outlines.byIsoRings), [outlines.byIsoRings]);
+}: CountryLayersProps) {
   const [hoveredCode, setHoveredCode] = useState<string | null>(null);
   const hoveredIsoNum =
     hoverable && hoveredCode !== null && hoveredCode !== emphasisedCode
@@ -101,6 +88,15 @@ function SceneContent() {
   const reducedMotion = usePrefersReducedMotion();
   const readMode = useGlobeChart((s) => s.readMode);
   const shuffleSignal = useGlobeChart((s) => s.shuffleSignal);
+
+  const [outlines, setOutlines] = useState<CountryOutlines | null>(null);
+  useEffect(() => {
+    void getCountryOutlinesPromise().then(setOutlines);
+  }, []);
+  const countryIndex = useMemo(
+    () => (outlines ? indexCountryRings(outlines.byIsoRings) : []),
+    [outlines],
+  );
 
   const [emphasis, setEmphasis] = useState<Emphasis>(REST);
   const pickRef = useRef<PickNamedCountry | null>(null);
@@ -158,6 +154,7 @@ function SceneContent() {
         <meshStandardMaterial color="#0a1a2a" roughness={0.95} metalness={0.05} />
       </mesh>
       <SpinSnapControls
+        countryIndex={countryIndex}
         initialCode={initialCode}
         targetCode={selectedCode}
         previewCode={previewCode}
@@ -175,15 +172,17 @@ function SceneContent() {
         hoverRef={hoverRef}
       />
       <LensDriver emphasis={emphasis.kind} reducedMotion={reducedMotion} />
-      <Suspense fallback={null}>
+      {outlines && (
         <CountryLayers
+          outlines={outlines}
+          index={countryIndex}
           emphasisedCode={emphasisedCode}
           emphasisedIsoNum={emphasisedIsoNum}
           hoverable={emphasis.kind !== 'off'}
           pickRef={pickRef}
           hoverRef={hoverRef}
         />
-      </Suspense>
+      )}
     </>
   );
 }

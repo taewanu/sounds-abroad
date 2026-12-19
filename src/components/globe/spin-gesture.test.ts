@@ -1,7 +1,9 @@
 import { expect, test } from 'vitest';
 
 import { COUNTRIES } from '@/lib/countries';
+import { countryLabelPoint, type LatLon } from '@/lib/country-label-point';
 
+import { byIsoRings, index } from './country-index.fixture';
 import { LANDING_NAME_HOLD_PX, NO_HOVER_POINTER } from './hover-pointer';
 import { flickToSpin } from './spin-feel';
 import {
@@ -26,6 +28,7 @@ const azOf = (code: string) => country(code).lon * DEG;
 const elOf = (code: string) => country(code).lat * DEG;
 
 const CFG: GestureConfig = {
+  countryIndex: [],
   sensitivity: 1,
   friction: 4,
   horizontalLock: false,
@@ -305,7 +308,46 @@ test('a drag that returns inside the tap distance withdraws its promise, since i
   expect(emphasisOf(returned)).toEqual({ kind: 'rest' });
 });
 
-test('a drag promises the country nearest the centre and follows it as the globe turns', () => {
+function slowDragTo({ lat, lon }: LatLon) {
+  const config = { ...FAIR, countryIndex: index };
+  const start = { ...initGestureState(START), el: lat * DEG, az: lon * DEG + 0.1 };
+  const dragged = run(start, drag(2), config).state;
+  expect(dragged.az).toBeCloseTo(lon * DEG);
+  const { commands } = run(dragged, [release(2)], config);
+  return { emphasis: emphasisOf(dragged), landings: landings(commands) };
+}
+
+test.each(COUNTRIES)(
+  'a slow drag highlights and lands on the country at its label point ($code)',
+  (target) => {
+    const point = countryLabelPoint(byIsoRings.get(target.isoNum)!, target);
+    expect(slowDragTo(point)).toEqual({
+      emphasis: { kind: 'promise', code: target.code },
+      landings: [target.code],
+    });
+  },
+);
+
+test.each([
+  { lat: 0, lon: -140 },
+  { lat: 47, lon: 103 },
+])('a slow drag over ocean or uncharted land falls back to the nearest country (%o)', (point) => {
+  const nearest = nearestAt(point.lat * DEG, point.lon * DEG);
+  expect(slowDragTo(point)).toEqual({
+    emphasis: { kind: 'promise', code: nearest },
+    landings: [nearest],
+  });
+});
+
+test('a slow drag recognises land at a wrapped longitude far from its capital', () => {
+  const target = country(START);
+  expect(slowDragTo({ lat: 64, lon: -150 + 360 })).toEqual({
+    emphasis: { kind: 'promise', code: target.code },
+    landings: [target.code],
+  });
+});
+
+test('a drag uses the nearest country while outlines are unavailable', () => {
   const { state } = run(initGestureState(DENSE), drag(12), FAIR);
 
   expect(state.centredCode).toBe(nearestAt(state.el, state.az));

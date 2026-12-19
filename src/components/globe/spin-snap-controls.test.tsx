@@ -22,6 +22,7 @@ function controlProps() {
   const pick = (x: number, y: number) =>
     x === mouse.clientX && y === mouse.clientY ? hovered.code : other.code;
   return {
+    countryIndex: [],
     initialCode: initial.code,
     targetCode: initial.code,
     reducedMotion: false,

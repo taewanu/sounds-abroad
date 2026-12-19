@@ -50,8 +50,7 @@ drag the user is already performing, and the release is the commit.
 
 **Release speed decides which rule picks the landing.**
 
-- **A slow release is deterministic.** It lands on the country nearest the rest
-  direction, which is the country that was indicated.
+- **A slow release is deterministic.** It lands on the indicated country.
 - **A fast flick is drawn.** The indication switches off, because nothing is
   legible at that speed, and the anti-repeat weighted draw picks the landing,
   which is revealed as the spin settles into it.
@@ -361,3 +360,13 @@ press can select land before the next frame draws its name. A press beyond
 the hold distance releases the name even if no move event arrived first.
 Navigating to another country also ends the hold, so Back restores the
 country under the pointer as a click target.
+
+## Amendment (2026-12-19) on slow drag selection
+
+A drag highlights the charted country whose outline contains the centre of
+the globe. A slow release keeps that selection. A neighbouring capital can
+be closer than the capital of the country under the centre, so distance alone
+can send the listener across a border.
+
+Over ocean, uncharted land or while outlines are unavailable, the nearest
+charted country remains the fallback. Fast flicks keep their weighted draw.

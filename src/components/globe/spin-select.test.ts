@@ -1,16 +1,11 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
-
 import { type Camera, PerspectiveCamera, Vector2, Vector3 } from 'three';
-import type { GeometryCollection, Topology } from 'topojson-specification';
 import { expect, test } from 'vitest';
 
 import { COUNTRIES } from '@/lib/countries';
-import { indexCountryRings } from '@/lib/country-at-point';
 import { countryLabelPoint } from '@/lib/country-label-point';
-import { buildCountryOutlines } from '@/lib/country-outlines';
 import { latLonToVec3 } from '@/lib/lat-lon-to-vec3';
 
+import { byIsoRings, index } from './country-index.fixture';
 import { LENS_DRAG_MAGNIFY, LENS_RADIUS, lensPoint } from './country-lens';
 import { facesCamera, namedEntry, labelPosition, pickVisibleCountry } from './country-name-pick';
 import { pickHoverCountry, pickSnapCountry, pickStep, rankNearest } from './spin-select';
@@ -21,13 +16,6 @@ const DEG = Math.PI / 180;
 const HORIZON = Math.acos(1 / GLOBE_RADIUS);
 const SIZE = 600;
 const OFF_LIMB_PX = 6;
-
-const { byIsoRings } = buildCountryOutlines(
-  JSON.parse(
-    readFileSync(join(process.cwd(), 'public/data/countries-50m.json'), 'utf-8'),
-  ) as Topology<{ countries: GeometryCollection }>,
-);
-const index = indexCountryRings(byIsoRings);
 
 function directionOf(code: string): Vector3 {
   const country = COUNTRIES.find((c) => c.code === code);
