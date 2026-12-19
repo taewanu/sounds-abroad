@@ -112,12 +112,16 @@ describe('CountrySelector', () => {
 
     const map = screen.getByRole('group', { name: 'Regions on the world map' });
     const filter = within(map).getByRole('button', { name: 'Europe' });
+    const land = map.querySelector('use[href$="#Europe"]')!;
     fireEvent.click(map.querySelector('use[href$="#fr"]')!);
     expect(filter.getAttribute('aria-pressed')).toBe('true');
     expect(screen.queryByRole('button', { name: 'Japan' })).toBeNull();
     expect(screen.getByRole('button', { name: 'France' })).toBeDefined();
 
-    fireEvent.click(map.querySelector('use[href$="#Europe"]')!);
+    fireEvent.pointerOver(map.querySelector('use[href$="#jp"]')!, { pointerType: 'mouse' });
+    expect(land.classList.contains('fill-aurora/50')).toBe(true);
+    fireEvent.click(land);
+    expect(land.classList.contains('fill-aurora/50')).toBe(false);
     expect(filter.getAttribute('aria-pressed')).toBe('false');
     expect(screen.getByRole('button', { name: 'Japan' })).toBeDefined();
     expect(pushState).not.toHaveBeenCalled();

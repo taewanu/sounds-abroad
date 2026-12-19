@@ -29,7 +29,7 @@ export function CountryDrawerMap({
 }: CountryDrawerMapProps) {
   const [hovered, setHovered] = useState<Region | null>(null);
   const marker = current ? countryPositions[current.code] : null;
-  const highlighted = hovered ?? region;
+  const highlighted = region ?? hovered;
   const regionEvents = (name: Region) => ({
     onPointerEnter: (event: PointerEvent) => {
       if (event.pointerType === 'mouse') setHovered(name);
@@ -69,10 +69,16 @@ export function CountryDrawerMap({
             <g key={name} className="cursor-pointer" {...regionEvents(name)}>
               <use
                 href={`${mapAsset}#${name}`}
-                className={highlighted === name ? 'fill-fg-3' : 'fill-fg-3/55'}
+                className={
+                  highlighted === name
+                    ? 'fill-aurora/50'
+                    : hovered === name
+                      ? 'fill-fg-3'
+                      : 'fill-fg-3/55'
+                }
               />
               <g
-                className={`transition-colors motion-reduce:transition-none ${highlighted && highlighted !== name ? 'fill-aurora/25' : 'fill-aurora'}`}
+                className={`transition-colors motion-reduce:transition-none ${highlighted && highlighted !== name ? 'fill-fg-3/55' : 'fill-aurora'}`}
               >
                 {countries.map(
                   ({ code }) =>
