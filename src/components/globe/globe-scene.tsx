@@ -99,6 +99,7 @@ function SceneContent() {
   // frozen to its first value and never sees a client-side country change. The
   // chart (a page child) resolves the country and publishes it here.
   const selectedCode = useGlobeChart((s) => s.selectedCountry);
+  const previewCode = useGlobeChart((s) => s.previewCountry);
   const reducedMotion = usePrefersReducedMotion();
   const readMode = useGlobeChart((s) => s.readMode);
   const shuffleSignal = useGlobeChart((s) => s.shuffleSignal);
@@ -184,6 +185,7 @@ function SceneContent() {
       <SpinSnapControls
         initialCode={initialCode}
         targetCode={selectedCode}
+        previewCode={previewCode}
         reducedMotion={reducedMotion}
         sensitivity={SPIN_SENSITIVITY}
         friction={SPIN_FRICTION}

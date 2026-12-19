@@ -26,6 +26,22 @@ function releaseFocusAfterPointerClick(event: MouseEvent<HTMLDivElement>) {
   (document.activeElement as HTMLElement | null)?.blur();
 }
 
+function trackPlayerHeight(player: HTMLDivElement | null) {
+  if (!player) {
+    return;
+  }
+  const style = player.ownerDocument.documentElement.style;
+  const update = () =>
+    style.setProperty('--mini-player-height', `${player.getBoundingClientRect().height}px`);
+  update();
+  const observer = new ResizeObserver(update);
+  observer.observe(player);
+  return () => {
+    observer.disconnect();
+    style.removeProperty('--mini-player-height');
+  };
+}
+
 export interface MiniPlayerProps {
   onTap: () => void;
   onCommentary: () => void;
@@ -123,7 +139,10 @@ export function MiniPlayer({
   if (currentTrack === null) return null;
 
   return (
-    <div className="fixed inset-x-0 bottom-0 z-50 border-t border-fg-1/10 bg-void shadow-sheet">
+    <div
+      ref={trackPlayerHeight}
+      className="fixed inset-x-0 bottom-0 z-50 border-t border-fg-1/10 bg-void shadow-sheet"
+    >
       {/* The whole bar is the swipe surface (grab anywhere to skip); only the
           now-playing strip translates, since the controls don't change per
           track. touch-pan-y hands horizontal drags to JS and lets vertical

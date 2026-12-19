@@ -29,6 +29,7 @@ interface SpinSnapControlsProps {
   // The externally-selected country (from the URL); the globe settles to it when it
   // changes, so the a11y list and shared links drive the globe like a gesture.
   targetCode: string | null;
+  previewCode?: string | null;
   // OS "reduce motion": replaces the snap spring with an instant cut.
   reducedMotion: boolean;
   sensitivity: number;
@@ -63,6 +64,7 @@ interface SpinSnapControlsProps {
 export function SpinSnapControls({
   initialCode,
   targetCode,
+  previewCode = null,
   reducedMotion,
   sensitivity,
   friction,
@@ -166,6 +168,10 @@ export function SpinSnapControls({
   useEffect(() => {
     dispatch({ type: 'externalSelect', code: targetCode });
   }, [targetCode, dispatch]);
+
+  useEffect(() => {
+    dispatch({ type: 'cameraPreview', code: reducedMotion || readMode ? null : previewCode });
+  }, [previewCode, reducedMotion, readMode, dispatch]);
 
   useEffect(() => {
     const el = gl.domElement;

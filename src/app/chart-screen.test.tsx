@@ -152,14 +152,18 @@ test('a WebGL initialization failure leaves the linked chart, picker and playbac
   const preview = screen.getAllByRole('button', { name: /^play preview of .+ by /i })[0];
   const label = preview.getAttribute('aria-label');
   fireEvent.click(preview);
-  expect(screen.getByRole('button', { name: label?.replace(/^Play/, 'Pause') })).toBeTruthy();
+  const pause = screen.getByRole('button', { name: label?.replace(/^Play/, 'Pause') });
+  expect(pause).toBeTruthy();
 
   const pushState = vi.spyOn(window.history, 'pushState');
   onTestFinished(() => {
     pushState.mockRestore();
   });
   fireEvent.click(screen.getByRole('button', { name: /choose a country/i }));
+  expect(pause.getAttribute('aria-label')).toBe(label?.replace(/^Play/, 'Pause'));
+  fireEvent.click(screen.getByRole('button', { name: 'Americas' }));
   fireEvent.click(screen.getByRole('button', { name: 'United States' }));
+  expect(screen.getByRole('button', { name: label?.replace(/^Play/, 'Pause') })).toBeTruthy();
   expect(pushState).toHaveBeenCalledExactlyOnceWith(null, '', countryPath(CODE_US));
   expect(globeChartStore.getState().selectedCountry).toBe(CODE_US);
 });
@@ -169,6 +173,42 @@ test('keeps the globe and its shuffle control when the renderer initializes', ()
   expect(screen.getByLabelText('Globe')).toBeTruthy();
   expect(screen.getByRole('button', { name: /surprise me/i })).toBeTruthy();
   expect(captureGlobeError).not.toHaveBeenCalled();
+});
+
+test('the picker finds and opens a playlist-only country without adding it to the songs shuffle', () => {
+  mockPathname.value = countryPath(CODE_BR);
+  const pushState = vi.spyOn(window.history, 'pushState').mockImplementation(() => {});
+  onTestFinished(() => {
+    pushState.mockRestore();
+  });
+  render(
+    <>
+      <CountrySelector />
+      <ChartScreen
+        charts={{
+          ...CHARTS,
+          countries: {
+            ...CHARTS.countries,
+            fr: {
+              ...emptyCountry('France'),
+              playlistsValid: true,
+              playlists: [{ id: 'pl.france', name: 'Top France' }],
+            },
+            jp: emptyCountry('Japan'),
+          },
+        }}
+      />
+    </>,
+  );
+
+  expect(globeChartStore.getState().drawableCodes).not.toContain('fr');
+  fireEvent.click(screen.getByRole('button', { name: /choose a country/i }));
+  expect(screen.queryByRole('button', { name: 'Japan' })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Europe' }));
+  const search = screen.getByRole('searchbox', { name: 'Search countries' });
+  fireEvent.change(search, { target: { value: 'france' } });
+  fireEvent.click(screen.getByRole('button', { name: 'France' }));
+  expect(pushState).toHaveBeenCalledExactlyOnceWith(null, '', '/c/fr?chart=pl.france');
 });
 
 // Plumbing only: pin the landing roll, then render without a ?cc= dependency.
@@ -332,6 +372,18 @@ describe('ChartScreen', () => {
 
   afterEach(() => {
     replaceState.mockRestore();
+  });
+
+  test('Space on the scrollable country list stays available for scrolling without starting playback', () => {
+    audioEngine.reset();
+    const { container } = renderChartScreen(REDRAW_CHARTS, DRAW_2);
+    render(<CountrySelector />);
+    fireEvent.click(screen.getByRole('button', { name: /choose a country/i }));
+    const viewport = screen.getByRole('group', { name: 'Map and country list' });
+    act(() => viewport.focus());
+
+    expect(fireEvent.keyDown(viewport, { code: 'Space', key: ' ' })).toBe(true);
+    expect(playingRank(container)).toBeNull();
   });
 
   test('Space with nothing loaded plays the first playable row of the chart on screen', () => {

@@ -111,10 +111,18 @@ export function ChartScreen({ charts }: ChartScreenProps) {
     globeChartStore.getState().setSelectedCountry(countryCode);
   }, [countryCode]);
 
-  // Publish which countries have tracks for the same reason: the globe draws
-  // the shuffle but never sees the chart file.
+  // The globe shuffles songs; the country picker can also open a playlist
+  // where no songs are available. Neither layout control sees the chart file.
   useEffect(() => {
-    globeChartStore.getState().setDrawableCodes(codesWithTracks(charts.countries));
+    const { setDrawableCodes, setPickerCharts } = globeChartStore.getState();
+    const songsCodes = codesWithTracks(charts.countries);
+    setDrawableCodes(songsCodes);
+    const pickerCharts = new Map(songsCodes.map((code) => [code, SONGS_CHART]));
+    for (const [code, country] of Object.entries(charts.countries)) {
+      const playlist = country.playlists?.[0];
+      if (playlist && !pickerCharts.has(code)) pickerCharts.set(code, playlist.id);
+    }
+    setPickerCharts(pickerCharts);
   }, [charts.countries]);
 
   if (countryCode === null) return null;

@@ -2,12 +2,19 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } from 'vitest';
 
 import { ESCAPE_LAYER, useEscapeLayer } from '@/components/use-escape-layer';
+import { SONGS_CHART } from '@/lib/chart-ref';
 import { globeChartStore } from '@/lib/globe-chart-store';
 import { tourBridge } from '@/lib/tour-bridge';
 
 import { CountrySelector } from './country-selector';
 
-const openList = () => fireEvent.click(screen.getByRole('button', { name: /choose a country/i }));
+const openDrawer = () => fireEvent.click(screen.getByRole('button', { name: /choose a country/i }));
+const openList = () => {
+  openDrawer();
+  fireEvent.click(screen.getByRole('button', { name: 'All countries' }));
+};
+const searchBox = () => screen.getByRole('searchbox', { name: 'Search countries' });
+const songsCharts = (...codes: string[]) => new Map(codes.map((code) => [code, SONGS_CHART]));
 
 // Lets queued focus and dismissal work run, so a check that nothing moved is not premature.
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 20)));
@@ -39,13 +46,18 @@ describe('CountrySelector', () => {
   let replaceState: MockInstance<History['replaceState']>;
 
   beforeEach(() => {
-    globeChartStore.setState({ selectedCountry: 'br', readMode: false });
+    globeChartStore.setState({ selectedCountry: 'br', readMode: false, pickerCharts: null });
     pushState = vi.spyOn(window.history, 'pushState').mockImplementation(() => {});
     replaceState = vi.spyOn(window.history, 'replaceState').mockImplementation(() => {});
   });
 
   afterEach(() => {
-    globeChartStore.setState({ selectedCountry: null, readMode: false });
+    globeChartStore.setState({
+      selectedCountry: null,
+      readMode: false,
+      pickerCharts: null,
+      visited: new Set(),
+    });
     pushState.mockRestore();
     replaceState.mockRestore();
   });
@@ -70,6 +82,241 @@ describe('CountrySelector', () => {
 
     const controlled = document.getElementById(toggle.getAttribute('aria-controls') ?? '');
     expect(controlled).toBe(screen.getByRole('navigation', { name: 'Countries' }));
+  });
+
+  test('shows the current country on the map and toggles a continent filter on the full list', () => {
+    render(<CountrySelector />);
+    openDrawer();
+
+    const map = screen.getByRole('group', { name: 'Regions on the world map' });
+    expect(
+      within(map)
+        .getAllByRole('button')
+        .filter((button) => button.hasAttribute('aria-pressed'))
+        .map((button) => button.textContent),
+    ).toEqual(['Americas', 'Europe', 'Africa', 'Asia', 'Oceania']);
+    expect(within(map).getByRole('img', { name: 'Current country on map: Brazil' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'France' })).toBeDefined();
+
+    fireEvent.click(within(map).getByRole('button', { name: 'Europe' }));
+
+    expect(within(map).getByRole('button', { name: 'Europe' }).getAttribute('aria-pressed')).toBe(
+      'true',
+    );
+    expect(screen.getByRole('button', { name: 'France' })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'Japan' })).toBeNull();
+
+    fireEvent.click(within(map).getByRole('button', { name: 'Europe' }));
+    expect(screen.getByRole('button', { name: 'Japan' })).toBeDefined();
+  });
+
+  test('tapping land and chart highlights toggles the same filter without changing the chart', () => {
+    globeChartStore.setState({ pickerCharts: songsCharts('br', 'fr', 'jp') });
+    render(<CountrySelector />);
+    openDrawer();
+
+    const map = screen.getByRole('group', { name: 'Regions on the world map' });
+    const filter = within(map).getByRole('button', { name: 'Europe' });
+    const land = map.querySelector('use[href$="#Europe"]')!;
+    fireEvent.click(map.querySelector('use[href$="#fr"]')!);
+    expect(filter.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('button', { name: 'Japan' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'France' })).toBeDefined();
+
+    fireEvent.pointerOver(map.querySelector('use[href$="#jp"]')!, { pointerType: 'mouse' });
+    expect(land.classList.contains('fill-aurora/50')).toBe(true);
+    fireEvent.click(land);
+    expect(land.classList.contains('fill-aurora/50')).toBe(false);
+    expect(filter.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('button', { name: 'Japan' })).toBeDefined();
+    expect(pushState).not.toHaveBeenCalled();
+    expect(globeChartStore.getState().selectedCountry).toBe('br');
+  });
+
+  test('focus previews a region without filtering countries or moving the current marker', () => {
+    render(<CountrySelector />);
+    openDrawer();
+
+    const map = screen.getByRole('group', { name: 'Regions on the world map' });
+    const filter = within(map).getByRole('button', { name: 'Europe' });
+    const land = map.querySelector('use[href$="#Europe"]')!;
+    act(() => filter.focus());
+    expect(land.classList.contains('fill-aurora/50')).toBe(true);
+    expect(filter.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('button', { name: 'Japan' })).toBeDefined();
+    expect(within(map).getByRole('img', { name: 'Current country on map: Brazil' })).toBeDefined();
+
+    act(() => filter.blur());
+    expect(land.classList.contains('fill-aurora/50')).toBe(false);
+  });
+
+  test('map coverage tracks published charts, including playlist-only markets', () => {
+    render(<CountrySelector />);
+    openDrawer();
+    const map = screen.getByRole('group', { name: 'Regions on the world map' });
+    const highlights = () =>
+      [...map.querySelectorAll('use[href*="#"]')]
+        .map((node) => node.getAttribute('href')!.split('#')[1])
+        .filter((id) => id.length === 2);
+    expect(highlights()).toEqual([]);
+    act(() =>
+      globeChartStore.setState({
+        pickerCharts: new Map([
+          ['fr', SONGS_CHART],
+          ['sg', 'pl.example'],
+        ]),
+      }),
+    );
+    expect(highlights()).toEqual(['fr', 'sg']);
+    act(() => globeChartStore.setState({ pickerCharts: new Map() }));
+    expect(highlights()).toEqual([]);
+  });
+
+  test('random replaces history and records the draw even without the globe', () => {
+    globeChartStore.setState({ pickerCharts: songsCharts('br', 'jp') });
+    tourBridge.getState().setGlobeStatus('unavailable');
+    try {
+      render(<CountrySelector />);
+      openDrawer();
+      fireEvent.click(screen.getByRole('button', { name: 'Random country' }));
+      expect(pushState).not.toHaveBeenCalled();
+      expect(replaceState).toHaveBeenCalledExactlyOnceWith(null, '', '/c/jp');
+      expect(globeChartStore.getState().visited.has('jp')).toBe(true);
+      expect(globeChartStore.getState().selectedCountry).toBe('jp');
+    } finally {
+      tourBridge.getState().setGlobeStatus('loading');
+    }
+  });
+
+  test('keeps the current marker separate from the region controls', () => {
+    globeChartStore.setState({ selectedCountry: 'fr' });
+    render(<CountrySelector />);
+    openDrawer();
+
+    const map = screen.getByRole('group', { name: 'Regions on the world map' });
+    const marker = within(map).getByRole('img', { name: 'Current country on map: France' });
+    const europe = within(map).getByRole('button', { name: 'Europe' });
+    expect(marker.parentElement?.contains(europe)).toBe(false);
+    expect(marker.className).toContain('pointer-events-none');
+    fireEvent.click(europe);
+    expect(europe.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  test('random country is disabled when there is no other chart market', () => {
+    globeChartStore.setState({ pickerCharts: songsCharts('br') });
+    render(<CountrySelector />);
+    openDrawer();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Random country' }).disabled).toBe(
+      true,
+    );
+  });
+
+  test('hover previews only with a ready globe and restores the selected country on leave', () => {
+    const media = window.matchMedia.bind(window);
+    let reducedMotion = false;
+    const matchMedia = vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
+      Object.defineProperty(media(query), 'matches', {
+        value:
+          query === '(any-hover: hover)' ||
+          (query === '(prefers-reduced-motion: reduce)' && reducedMotion),
+      }),
+    );
+    try {
+      render(<CountrySelector />);
+      openDrawer();
+      const france = screen.getByRole('button', { name: 'France' });
+      const hover = () => fireEvent.pointerOver(france, { pointerType: 'mouse', buttons: 0 });
+      tourBridge.getState().setGlobeStatus('unavailable');
+      hover();
+      expect(globeChartStore.getState().previewCountry).toBeNull();
+      fireEvent.pointerOut(france, { pointerType: 'mouse' });
+      tourBridge.getState().setGlobeStatus('ready');
+      fireEvent.pointerOver(france, { pointerType: 'touch', buttons: 0 });
+      expect(globeChartStore.getState().previewCountry).toBeNull();
+      fireEvent.pointerOut(france, { pointerType: 'touch' });
+      reducedMotion = true;
+      hover();
+      expect(globeChartStore.getState().previewCountry).toBeNull();
+      fireEvent.pointerOut(france, { pointerType: 'mouse' });
+      reducedMotion = false;
+      hover();
+      expect(globeChartStore.getState().previewCountry).toBe('fr');
+      expect(globeChartStore.getState().selectedCountry).toBe('br');
+      expect(pushState).not.toHaveBeenCalled();
+      fireEvent.pointerOut(france, { pointerType: 'mouse' });
+      expect(globeChartStore.getState().previewCountry).toBeNull();
+    } finally {
+      matchMedia.mockRestore();
+      tourBridge.getState().setGlobeStatus('loading');
+    }
+  });
+
+  test('positions the country panel below the start of its trigger', async () => {
+    render(<CountrySelector />);
+    openDrawer();
+
+    const panel = await screen.findByRole('navigation', { name: 'Countries' });
+    expect(panel.getAttribute('data-side')).toBe('bottom');
+    expect(panel.getAttribute('data-align')).toBe('start');
+  });
+
+  test('search combines with the continent filter and Enter opens the only matching country', async () => {
+    render(<CountrySelector />);
+    openDrawer();
+    fireEvent.click(screen.getByRole('button', { name: 'Europe' }));
+
+    fireEvent.change(searchBox(), { target: { value: 'COTE D’IVOIRE' } });
+    expect(screen.queryByRole('button', { name: /Côte d.Ivoire/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Europe' }));
+    expect(screen.getByRole('button', { name: /Côte d.Ivoire/i })).toBeDefined();
+    expect(screen.queryByRole('button', { name: 'France' })).toBeNull();
+
+    fireEvent.keyDown(searchBox(), { key: 'Enter' });
+
+    expect(pushState).toHaveBeenCalledExactlyOnceWith(null, '', '/c/ci');
+    await waitFor(() => expect(queryList()).toBeNull());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole('button', { name: /choose a country/i }),
+      ),
+    );
+  });
+
+  test('distinguishes an unavailable region from an empty search', () => {
+    globeChartStore.setState({ pickerCharts: songsCharts('jp') });
+    render(<CountrySelector />);
+    openDrawer();
+    fireEvent.click(screen.getByRole('button', { name: 'Europe' }));
+    expect(screen.getByText('No charts in this region yet')).toBeDefined();
+    fireEvent.change(searchBox(), { target: { value: 'France' } });
+    expect(screen.getByText('No matching countries')).toBeDefined();
+  });
+
+  test('no matches can be cleared back to the map while keeping search focus', () => {
+    render(<CountrySelector />);
+    openDrawer();
+    fireEvent.change(searchBox(), { target: { value: 'no such place' } });
+    expect(screen.getByText('No matching countries')).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear country search' }));
+
+    expect(screen.queryByText('No matching countries')).toBeNull();
+    expect(screen.getByRole('group', { name: 'Regions on the world map' })).toBeDefined();
+    expect(document.activeElement).toBe(searchBox());
+  });
+
+  test('shows all countries until chart data arrives, then keeps listed chart markets and the current country', () => {
+    render(<CountrySelector />);
+    openList();
+    expect(screen.getByRole('button', { name: 'France' })).toBeDefined();
+
+    act(() => globeChartStore.getState().setPickerCharts(songsCharts('jp')));
+
+    expect(screen.queryByRole('button', { name: 'France' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Japan' })).toBeDefined();
+    expect(screen.getByRole('button', { name: 'Brazil' }).getAttribute('aria-current')).toBe(
+      'true',
+    );
   });
 
   test('opens a Countries landmark of named country buttons', () => {
@@ -108,6 +355,7 @@ describe('CountrySelector', () => {
     openList();
 
     fireEvent.click(screen.getByRole('button', { name: 'France' }));
+    openList();
     fireEvent.click(screen.getByRole('button', { name: 'Japan' }));
 
     expect(pushState).toHaveBeenNthCalledWith(1, null, '', '/c/fr');
@@ -126,17 +374,15 @@ describe('CountrySelector', () => {
     expect(screen.getByRole('status').textContent).toContain('Brazil');
   });
 
-  test('stays open after selecting so exploration can continue', async () => {
+  test('closes after selecting so the new chart is not covered', async () => {
     render(<CountrySelector />);
     openList();
 
     fireEvent.click(screen.getByRole('button', { name: 'France' }));
-    await settle();
-
-    expect(screen.getByRole('navigation', { name: 'Countries' })).toBeDefined();
+    await waitFor(() => expect(queryList()).toBeNull());
   });
 
-  test('opening leaves focus on the toggle', async () => {
+  test('opening moves focus into the panel', async () => {
     render(<CountrySelector />);
     const toggle = screen.getByRole('button', { name: /choose a country/i });
     act(() => toggle.focus());
@@ -145,14 +391,14 @@ describe('CountrySelector', () => {
 
     await screen.findByRole('navigation', { name: 'Countries' });
     await settle();
-    expect(document.activeElement).toBe(toggle);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close country list' }));
   });
 
   test('Escape closes the list and returns focus to the toggle', async () => {
     render(<CountrySelector />);
     const toggle = screen.getByRole('button', { name: /choose a country/i });
-    fireEvent.click(toggle);
-    act(() => screen.getByRole('button', { name: 'France' }).focus());
+    openList();
+    act(() => searchBox().focus());
 
     pressEscape();
 
@@ -204,7 +450,7 @@ describe('CountrySelector', () => {
     await waitFor(() => expect(document.activeElement).toBe(toggle));
   });
 
-  test('tabbing out of the list closes it and leaves focus where Tab sent it', async () => {
+  test('tabbing past the last country keeps focus in the panel', async () => {
     render(<CountrySelector />);
     openList();
     const pills = within(await screen.findByRole('navigation', { name: 'Countries' })).getAllByRole(
@@ -216,34 +462,45 @@ describe('CountrySelector', () => {
 
     pressTab();
 
-    await waitFor(() => expect(queryList()).toBeNull());
+    await waitFor(() => expect(queryList()?.contains(document.activeElement)).toBe(true));
     await settle();
-    expect(document.activeElement).toBe(after);
+    expect(document.activeElement).not.toBe(after);
     after.remove();
   });
 
-  test('tapping the scrim closes the list without moving focus to the toggle', async () => {
-    // Browsers read `preventScroll` from focus options; the test DOM ignores
-    // them, which would hide a focus return that only runs where it is read.
-    const focus = HTMLElement.prototype.focus;
-    const focusSpy = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (
-      this: HTMLElement,
-      options?: FocusOptions,
-    ) {
-      void options?.preventScroll;
-      focus.call(this);
-    });
+  test('a tap on the backdrop dismisses the list without choosing a country', async () => {
     render(<CountrySelector />);
-    const toggle = screen.getByRole('button', { name: /choose a country/i });
-    fireEvent.click(toggle);
-    act(() => screen.getByRole('button', { name: 'France' }).focus());
+    openDrawer();
+    const backdrop = screen.getByTestId('country-scrim');
+    fireEvent.pointerDown(backdrop, { pointerType: 'mouse' });
+    fireEvent.mouseDown(backdrop);
+    fireEvent.click(backdrop);
+    await waitFor(() => expect(queryList()).toBeNull());
+    expect(globeChartStore.getState().selectedCountry).toBe('br');
+    expect(pushState).not.toHaveBeenCalled();
+    expect(replaceState).not.toHaveBeenCalled();
+  });
 
-    fireEvent.click(screen.getByTestId('country-scrim'));
+  test('interacting outside dismisses the drawer without blocking the outside action', async () => {
+    const outside = vi.fn();
+    render(
+      <>
+        <CountrySelector />
+        <button type="button" onClick={outside}>
+          Outside drawer
+        </button>
+      </>,
+    );
+    const target = screen.getByRole('button', { name: 'Outside drawer' });
+    openList();
+    fireEvent.pointerDown(target, { pointerType: 'mouse' });
+    fireEvent.mouseDown(target);
+    act(() => target.focus());
+    fireEvent.click(target);
 
     await waitFor(() => expect(queryList()).toBeNull());
-    await settle();
-    expect(document.activeElement).not.toBe(toggle);
-    focusSpy.mockRestore();
+    expect(outside).toHaveBeenCalledOnce();
+    expect(document.activeElement).toBe(target);
   });
 
   test("in read mode the badge is inert and non-interactive, off the sheet's grip", () => {

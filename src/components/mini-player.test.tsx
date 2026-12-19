@@ -93,6 +93,39 @@ describe('MiniPlayer', () => {
     expect(container.firstChild).toBeNull();
   });
 
+  test('reserves the measured player height only while the player is visible', () => {
+    const callbacks = new Map<Element, () => void>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly callback: () => void) {}
+        observe(target: Element) {
+          callbacks.set(target, this.callback);
+        }
+        disconnect() {}
+      },
+    );
+    const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect');
+    const height = () => document.documentElement.style.getPropertyValue('--mini-player-height');
+    try {
+      bounds.mockReturnValue(new DOMRect(0, 0, 360, 72));
+      const { container, store, unmount } = renderMiniPlayer({}, { currentTrack: makeTrack() });
+      expect(height()).toBe('72px');
+      bounds.mockReturnValue(new DOMRect(0, 0, 360, 96));
+      act(() => callbacks.get(container.firstElementChild!)?.());
+      expect(height()).toBe('96px');
+      act(() => store.setState({ currentTrack: null }));
+      expect(height()).toBe('');
+      act(() => store.setState({ currentTrack: makeTrack() }));
+      expect(height()).toBe('96px');
+      unmount();
+      expect(height()).toBe('');
+    } finally {
+      bounds.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   test('renders whenever currentTrack is set, regardless of sheet state', () => {
     const track = makeTrack();
 
