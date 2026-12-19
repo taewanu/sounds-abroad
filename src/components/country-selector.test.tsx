@@ -128,6 +128,23 @@ describe('CountrySelector', () => {
     expect(globeChartStore.getState().selectedCountry).toBe('br');
   });
 
+  test('focus previews a region without filtering countries or moving the current marker', () => {
+    render(<CountrySelector />);
+    openDrawer();
+
+    const map = screen.getByRole('group', { name: 'Regions on the world map' });
+    const filter = within(map).getByRole('button', { name: 'Europe' });
+    const land = map.querySelector('use[href$="#Europe"]')!;
+    act(() => filter.focus());
+    expect(land.classList.contains('fill-aurora/50')).toBe(true);
+    expect(filter.getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('button', { name: 'Japan' })).toBeDefined();
+    expect(within(map).getByRole('img', { name: 'Current country on map: Brazil' })).toBeDefined();
+
+    act(() => filter.blur());
+    expect(land.classList.contains('fill-aurora/50')).toBe(false);
+  });
+
   test('map coverage tracks published charts, including playlist-only markets', () => {
     render(<CountrySelector />);
     openDrawer();
