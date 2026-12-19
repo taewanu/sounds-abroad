@@ -10,10 +10,6 @@ import { readForUpdate } from './read-for-update';
 import { routeStore } from './route';
 import { backupCommentary, readLiveCommentary, uploadCommentary } from './upload-commentary';
 
-// Validates a candidate commentary file against the schema, then routes each
-// blurb through the gate: an entry that clears every check is published, any
-// failure drops that one card (ADR-0009). See docs/commentary-playbook.md.
-
 assertObjectStoreEnv('Run via: pnpm commentary:publish <file>.');
 
 const args = process.argv.slice(2);
@@ -31,8 +27,6 @@ if (!parsed.ok) {
   process.exit(1);
 }
 
-// Read the live store and the publish ledger before the gate spends a judge
-// call per blurb, so a failed read costs nothing.
 const live = await readForUpdate(readLiveCommentary);
 const priorPublishes = await readForUpdate(readPublishes);
 
@@ -44,9 +38,7 @@ for (const { key, reasons } of dropped) {
   console.warn(`Dropped "${key}": ${reasons.join('; ')}`);
 }
 
-// Every entry dropping is almost always a systemic failure (the judge is down,
-// sources unreachable), not a store that is genuinely all-bad. Publishing an
-// empty store would wipe every live card, so refuse it and surface the cause.
+// An outage during judging must never turn a replacement into an empty store.
 const publishedCount = Object.keys(published).length;
 if (publishedCount === 0) {
   console.error(

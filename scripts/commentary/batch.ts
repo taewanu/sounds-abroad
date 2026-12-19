@@ -37,10 +37,9 @@ export async function selectBatch(
   const existing = await readForUpdate(readLiveCommentary);
 
   const priorDrops = await readForUpdate(readDrops);
-  // Read the publish ledger before any draft too, so a failed read costs no quota.
+  // Read the ledger before spending quota on drafts that cannot be published.
   const priorPublishes = await readForUpdate(readPublishes);
 
-  // Requeue invalid cards without removing them from the merge base.
   const { store: validExisting, droppedKeys } = salvageCommentaryStore(existing.value);
   if (droppedKeys.length > 0) {
     console.warn(
@@ -87,12 +86,10 @@ export async function draftBatch(
   drafter: DraftClient,
   judge: GroundingClient,
 ): Promise<Batch> {
-  // One timestamp for the batch; every blurb is generated in this pass.
   const generatedAt = new Date().toISOString();
 
   const candidates: CommentaryStore = {};
   const noStatedCauseKeys: string[] = [];
-  // Which models drafted and judged each key, for both ledgers (ADR-0026).
   const answeredBy: Record<string, AnsweredBy> = {};
   for (const item of selected) {
     console.log(`  drafting "${item.name}" by ${item.artist}...`);
@@ -166,7 +163,7 @@ export async function publishBatch(
     return;
   }
 
-  // Both local and hosted research can outlive a concurrent publish.
+  // Another publisher can change the worklist during research.
   const { selected, existing, priorDrops, priorPublishes } = await selectBatch({
     keys: new Set(original.map((item) => item.key)),
   });

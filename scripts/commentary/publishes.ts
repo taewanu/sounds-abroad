@@ -34,10 +34,6 @@ export function preparePublication(
   return { cards, ledger };
 }
 
-/**
- * Reads the publish ledger. A ledger never written reads as empty; a failed read
- * or a bad payload throws, so a run never rewrites the ledger from an empty base.
- */
 export async function readPublishes(
   read: (key: string) => Promise<unknown> = getJson,
 ): Promise<PublishesStore> {

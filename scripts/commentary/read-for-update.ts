@@ -1,6 +1,5 @@
 import { getJsonSnapshot } from '../lib/object-store';
 
-/** Keep each validated document paired with the version that its write may replace. */
 export async function readForUpdate<T>(
   read: (get: (key: string) => Promise<unknown>) => Promise<T>,
 ) {
