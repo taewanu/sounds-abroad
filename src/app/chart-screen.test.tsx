@@ -1771,11 +1771,13 @@ describe('ChartScreen playlist playback', () => {
 
   test('a back-roll restores the playing chart and mode after browsing another playlist', async () => {
     followHistoryWrites();
-    const { repaint } = browsing(ROLLED_IN_RAIL_CHARTS);
+    const { repaint, arriveAt } = browsing(ROLLED_IN_RAIL_CHARTS);
     await rollOutOfPlaylist(repaint);
     fireEvent.click(screen.getByRole('button', { name: 'Only here' }));
     await repaint();
     await openChart(PL_ROLLED_IN_LABEL);
+    await arriveAt(chartPath(DRAW_1, PL_ROLLED_IN));
+    expect(selectedTab()).toBe(PL_ROLLED_IN_LABEL);
 
     fireEvent.click(screen.getByRole('button', { name: 'Previous track' }));
     await repaint();

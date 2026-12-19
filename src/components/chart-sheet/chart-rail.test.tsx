@@ -55,6 +55,18 @@ test('marks the chart on screen as selected', () => {
   );
 });
 
+test('reveals the selected tab when playback changes charts without moving focus', () => {
+  const props = { playlists: PLAYLISTS, pending: null, failed: new Set<string>(), onOpen: vi.fn() };
+  const { rerender } = render(<ChartRail {...props} current={SONGS_CHART} />);
+  const tab = screen.getByRole('tab', { name: 'Second playlist' });
+  const reveal = vi.spyOn(tab, 'scrollIntoView');
+
+  rerender(<ChartRail {...props} current="pl.b" />);
+
+  expect(reveal).toHaveBeenCalledWith({ block: 'nearest', inline: 'nearest' });
+  expect(document.activeElement).not.toBe(tab);
+});
+
 test('marks a chart asked for as selected before its tracks arrive', () => {
   renderRail({ current: SONGS_CHART, pending: 'pl.a' });
 

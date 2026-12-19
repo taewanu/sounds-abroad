@@ -6,6 +6,10 @@ import type { Playlist } from '@/lib/chart-schema';
 
 import { CHART_PANEL_ID, SONGS_CHART_LABEL, chartTabId } from './chart-tabs';
 
+function revealSelectedTab(tab: HTMLElement | null) {
+  tab?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
 export interface ChartRailProps {
   /** The country's playlists, in the order the crawl received them. */
   playlists: readonly Playlist[];
@@ -59,6 +63,7 @@ export function ChartRail({ playlists, current, pending, failed, onOpen }: Chart
       {entries.map(({ ref, label }, index) => (
         <Tab
           key={ref}
+          ref={ref === active ? revealSelectedTab : undefined}
           value={ref}
           id={chartTabId(ref)}
           aria-controls={CHART_PANEL_ID}
