@@ -1,4 +1,4 @@
-import { commentaryKey, DEFAULT_LANG, type CommentaryStore } from '../../src/lib/commentary-store';
+import { commentaryKey, DEFAULT_LANG } from '../../src/lib/commentary-store';
 import { fetchPublishedCharts } from '../crawl/published-charts';
 import { draftBatch } from './batch';
 import { draftWithCodex } from './draft';
@@ -7,14 +7,15 @@ import { computeWorklist } from './worklist';
 
 const current = await fetchPublishedCharts('https://soundsabroad.app/api/charts', fetch);
 if (!current) throw new Error('Could not read public charts.');
-const commentary: CommentaryStore = {};
+const visible = new Set<string>();
 for (const country of Object.values(current.countries)) {
   for (const track of [...country.tracks, country.localGem]) {
-    if (track?.commentary)
-      commentary[commentaryKey(DEFAULT_LANG, track.artist, track.name)] = track.commentary;
+    if (track?.commentary) visible.add(commentaryKey(DEFAULT_LANG, track.artist, track.name));
   }
 }
-const [track] = computeWorklist({ current, previous: null, commentary });
+const track = computeWorklist({ current, previous: null, commentary: {} }).find(
+  ({ key }) => !visible.has(key),
+);
 if (!track) {
   console.log('No public chart candidates.');
 } else {

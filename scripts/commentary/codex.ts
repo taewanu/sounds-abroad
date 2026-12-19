@@ -43,6 +43,7 @@ function readAnswer<T>(stdout: string, schema: z.ZodType<T>, research: boolean) 
       if (type !== 'item.completed' || !item) continue;
       if (item.type === 'agent_message') answer = item.text;
       else if (research && item.type === 'web_search') {
+        answer = undefined;
         if (item.action?.type === 'search') searches++;
       } else if (research && item.type === 'tool_call') continue;
       else if (item.type !== 'reasoning') throw new Error();
@@ -53,7 +54,7 @@ function readAnswer<T>(stdout: string, schema: z.ZodType<T>, research: boolean) 
     if (research) console.log(`    Completed searches: ${searches}`);
     return result;
   } catch {
-    throw new Error('Invalid or incomplete Codex response.');
+    throw new Error(`Invalid or incomplete Codex response. Searches observed: ${searches}.`);
   }
 }
 
@@ -113,7 +114,7 @@ export async function runCodex<T>(prompt: string, schema: z.ZodType<T>, role: 'd
         const reason = error.killed
           ? `timed out after ${timeout / 1000}s`
           : `failed (${error.code ?? error.signal ?? 'unknown'})`;
-        throw new Error(`Codex ${role} ${reason}.`);
+        throw new Error(`Codex ${role} ${reason}.${research ? ' Search count unavailable.' : ''}`);
       },
     );
     return readAnswer(stdout, schema, research);

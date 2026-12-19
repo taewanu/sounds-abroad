@@ -5,6 +5,7 @@ import type { GroundingClient } from '../../src/lib/grounding';
 import { RefusedTargetError } from '../lib/outbound-fetch';
 import {
   combineSourceTexts,
+  fetchSourceText,
   groundEntry,
   SOURCE_TEXT_CEILING,
   type GroundEntryDeps,
@@ -165,4 +166,25 @@ test('groundEntry drops the card when a cited host is refused at connect time', 
   expect(verdict.grounded).toBe(false);
   expect(verdict.reason).toMatch(/refused target/);
   expect(judge).not.toHaveBeenCalled();
+});
+
+test('a citation deadline also cancels a stalled response body', async () => {
+  const controller = new AbortController();
+  const deadline = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(controller.signal);
+  try {
+    const read = fetchSourceText('https://example.org/story', async (_, options) => {
+      return new Response(
+        new ReadableStream({
+          start(stream) {
+            options?.signal?.addEventListener('abort', () => stream.error(new Error('timeout')));
+          },
+        }),
+      );
+    });
+    controller.abort();
+    expect(await read).toBeNull();
+    expect(deadline).toHaveBeenCalledWith(30_000);
+  } finally {
+    deadline.mockRestore();
+  }
 });

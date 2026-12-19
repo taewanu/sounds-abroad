@@ -1,13 +1,12 @@
 import { expect, test, vi } from 'vitest';
 
 import { fetchPublishedCharts } from '../crawl/published-charts';
-import { getJsonSnapshot, putJson } from '../lib/object-store';
+import { copyObject, getJsonSnapshot, putJson } from '../lib/object-store';
 import { draftWithCodex } from './draft';
-import { judgeWithCodex } from './ground';
+import { groundEntry } from './ground';
 
 vi.mock('../crawl/published-charts');
 vi.mock('../lib/object-store');
-vi.mock('./codex', () => ({ MODEL: 'test', runCodex: vi.fn() }));
 vi.mock('./draft', async (original) => ({
   ...(await original<typeof import('./draft')>()),
   draftWithCodex: vi.fn(),
@@ -15,7 +14,7 @@ vi.mock('./draft', async (original) => ({
 vi.mock('./ground');
 
 test('preview researches one uncovered track without private reads or writes', async () => {
-  const generatedAt = new Date().toISOString();
+  const generatedAt = '2020-01-01T00:00:00.000Z';
   const track = {
     artist: 'Artist',
     name: 'Covered',
@@ -48,14 +47,21 @@ test('preview researches one uncovered track without private reads or writes', a
       },
     },
   });
-  vi.mocked(draftWithCodex).mockResolvedValue({ outcome: 'no-stated-cause' });
+  vi.mocked(draftWithCodex).mockResolvedValue({
+    outcome: 'card',
+    lead: 'A single released with the film.',
+    tag: 'film release',
+    sources: ['https://www.billboard.com/a', 'https://pitchfork.com/b'],
+  });
+  vi.mocked(groundEntry).mockResolvedValue({ grounded: true, reason: 'Supported.' });
   await import('./preview');
   expect(fetchPublishedCharts).toHaveBeenCalledExactlyOnceWith(
     'https://soundsabroad.app/api/charts',
     fetch,
   );
   expect(draftWithCodex).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('Missing'));
-  expect(judgeWithCodex).not.toHaveBeenCalled();
+  expect(groundEntry).toHaveBeenCalledOnce();
+  expect(copyObject).not.toHaveBeenCalled();
   expect(getJsonSnapshot).not.toHaveBeenCalled();
   expect(putJson).not.toHaveBeenCalled();
 });

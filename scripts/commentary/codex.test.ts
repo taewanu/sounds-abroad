@@ -114,6 +114,7 @@ test('a null detail is omitted from the card', async () => {
 
 test.each([
   [noCause, completed],
+  [noCause, search, completed],
   [item('tool_call'), noCause, completed],
   [search, noCause],
   [search, message({ draft: { outcome: 'card' } }), completed],
@@ -151,5 +152,7 @@ test('subprocess errors exclude stderr and command contents', async () => {
       },
     }),
   );
-  await expect(draftWithCodex('song')).rejects.toThrow(/^Codex draft failed \(1\)\.$/);
+  await expect(draftWithCodex('song')).rejects.toThrow(
+    /^Codex draft failed \(1\)\. Search count unavailable\.$/,
+  );
 });

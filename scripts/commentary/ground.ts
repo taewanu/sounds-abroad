@@ -15,7 +15,7 @@ export async function fetchSourceText(
   fetchImpl?: typeof fetch,
 ): Promise<string | null> {
   try {
-    const res = await (fetchImpl ? fetchImpl(url) : guardedFetch(url));
+    const res = await guardedFetch(url, { fetchImpl, signal: AbortSignal.timeout(30_000) });
     if (!res.ok) return null;
     const text = (await res.text())
       .replace(/<script[\s\S]*?<\/script>/gi, ' ')
