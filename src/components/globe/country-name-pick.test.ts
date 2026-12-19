@@ -24,7 +24,10 @@ const pointedCountry = (
   selected: NamedCountry,
   camera: Vector3,
   held: boolean,
-) => visibleCountryName(hovered, selected, camera, held, mounted).pointedCode;
+) =>
+  visibleCountryName(hovered, selected, camera, held, mounted).targetAt(
+    hovered?.country.code ?? null,
+  );
 
 test('namedCountry names a hovered country whose label point faces the camera', () => {
   expect(namedCountry(facingHover, selected, CAMERA, false)).toBe(facingHover);
@@ -75,13 +78,15 @@ test('pointedCountry points at nothing when nothing is hovered', () => {
 });
 
 test('clicks step until the new hover label is mounted and visible', () => {
-  expect(
-    visibleCountryName(facingHover, selected, CAMERA, false, { ...mounted, hovered: false }),
-  ).toEqual({ visible: selected, pointedCode: null });
-  expect(visibleCountryName(facingHover, selected, CAMERA, false, mounted)).toEqual({
-    visible: facingHover,
-    pointedCode: hoveredCountry.code,
+  const pending = visibleCountryName(facingHover, selected, CAMERA, false, {
+    ...mounted,
+    hovered: false,
   });
+  expect(pending.visible).toBe(selected);
+  expect(pending.targetAt(hoveredCountry.code)).toBeNull();
+  const ready = visibleCountryName(facingHover, selected, CAMERA, false, mounted);
+  expect(ready.visible).toBe(facingHover);
+  expect(ready.targetAt(hoveredCountry.code)).toBe(hoveredCountry.code);
 });
 
 test('a hovered country whose land sits above the chart sheet but whose label sits behind it steps instead of selecting', () => {
@@ -115,12 +120,29 @@ test('a hovered country whose land sits above the chart sheet but whose label si
   const usEntry = { country: us, anchor: latLonToVec3(us.lat, us.lon) };
   const coEntry = { country: co, anchor: occludedLabel };
 
-  expect(visibleCountryName(coEntry, usEntry, camera.position, false, mounted, inBounds)).toEqual({
-    visible: usEntry,
-    pointedCode: null,
-  });
+  const frame = visibleCountryName(coEntry, usEntry, camera.position, false, mounted, inBounds);
+  expect(frame.visible).toBe(usEntry);
+  expect(frame.targetAt(co.code)).toBeNull();
 });
 
 test('inScreenBounds rejects labels when the sheet covers the full viewport', () => {
   expect(inScreenBounds([720, 450], { left: 0, top: 450, right: 1440, bottom: 450 })).toBe(false);
+});
+
+test.each([null, facingHover])(
+  'a press on the selected land before hover catches up stays put (%#)',
+  (previous) => {
+    const frame = visibleCountryName(previous, selected, CAMERA, false, mounted);
+    expect(frame.targetAt(selectedCountry.code)).toBe(selectedCountry.code);
+  },
+);
+
+test('a press off land cannot select the previous hover target', () => {
+  const frame = visibleCountryName(facingHover, selected, CAMERA, false, mounted);
+  expect(frame.targetAt(null)).toBeNull();
+});
+
+test('the selected country cannot catch a press when its label is covered', () => {
+  const frame = visibleCountryName(null, selected, CAMERA, false, mounted, () => false);
+  expect(frame.targetAt(selectedCountry.code)).toBeNull();
 });

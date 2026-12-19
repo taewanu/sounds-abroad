@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber';
 import { useRef, type RefObject } from 'react';
 import { type Camera, type Object3D, Vector3 } from 'three';
 
+import type { IndexedCountry } from '@/lib/country-at-point';
 import type { CountryRings } from '@/lib/country-outlines';
 
 import { lensUniforms } from './country-lens';
@@ -14,7 +15,8 @@ import {
   type ScreenBounds,
   visibleCountryName,
 } from './country-name-pick';
-import type { HoverTarget, PointerIdentity } from './hover-pointer';
+import type { PickNamedCountry } from './hover-pointer';
+import { pickHoverCountry } from './spin-select';
 
 const anchorAt = new Vector3();
 
@@ -47,8 +49,8 @@ interface CountryNameLabelProps {
   selectedCode: string | null;
   selectedHoldsName: boolean;
   byIsoRings: Map<number, CountryRings>;
-  hoverOwner: PointerIdentity | null;
-  pointedRef: RefObject<HoverTarget | null>;
+  index: readonly IndexedCountry[];
+  pickRef: RefObject<PickNamedCountry | null>;
 }
 
 // Names a country on its land, away from its borders, rather than at the capital
@@ -58,8 +60,8 @@ export function CountryNameLabel({
   selectedCode,
   selectedHoldsName,
   byIsoRings,
-  hoverOwner,
-  pointedRef,
+  index,
+  pickRef,
 }: CountryNameLabelProps) {
   const selected = namedEntry(selectedCode, byIsoRings);
   const hoveredEntry = namedEntry(hoveredCode, byIsoRings);
@@ -83,7 +85,7 @@ export function CountryNameLabel({
         bounds,
       );
     // drei mounts a new tag's text in a later task, so the selected name stays until it lands.
-    const { visible, pointedCode } = visibleCountryName(
+    const { visible, targetAt } = visibleCountryName(
       hoveredEntry,
       selected,
       camera.position,
@@ -93,7 +95,20 @@ export function CountryNameLabel({
     );
     setVisible(selectedRef, visible !== null && visible === selected);
     setVisible(hoveredRef, visible !== null && visible === hovered);
-    pointedRef.current = hoverOwner && pointedCode ? { ...hoverOwner, code: pointedCode } : null;
+    pickRef.current = (x, y) => {
+      const rect = gl.domElement.getBoundingClientRect();
+      return targetAt(
+        pickHoverCountry(
+          camera,
+          size.width,
+          size.height,
+          x - rect.left,
+          y - rect.top,
+          index,
+          lensUniforms.uLensMagnify.value,
+        ),
+      );
+    };
   });
 
   return (

@@ -5,7 +5,7 @@ import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 
 import {
   type HoverPointer,
-  type HoverTarget,
+  type PickNamedCountry,
   isHoverMove,
   targetForPointer,
 } from './hover-pointer';
@@ -48,8 +48,7 @@ interface SpinSnapControlsProps {
   // Called only when the emphasis changes, so a drag re-renders once per country
   // it crosses rather than once per frame.
   onEmphasisChange: (emphasis: Emphasis) => void;
-  // The charted country the hover names under the cursor, or null; a click on it selects it.
-  pointedRef: RefObject<HoverTarget | null>;
+  pickRef: RefObject<PickNamedCountry | null>;
   hoverRef: RefObject<HoverPointer>;
 }
 
@@ -74,7 +73,7 @@ export function SpinSnapControls({
   readMode,
   onSettle,
   onEmphasisChange,
-  pointedRef,
+  pickRef,
   hoverRef,
 }: SpinSnapControlsProps) {
   const camera = useThree((s) => s.camera);
@@ -152,7 +151,7 @@ export function SpinSnapControls({
       sim.current = state;
       hoverRef.current = state.hover;
       for (const command of commands) {
-        if (command.kind === 'settle') pointedRef.current = null;
+        if (command.kind === 'settle') pickRef.current = null;
         runCommand(command, el);
       }
       const next = emphasisOf(state);
@@ -161,7 +160,7 @@ export function SpinSnapControls({
         onEmphasisChangeRef.current(next);
       }
     },
-    [gl, runCommand, hoverRef, pointedRef],
+    [gl, runCommand, hoverRef, pickRef],
   );
 
   // Follow external selection: when the URL country changes (the a11y list, a
@@ -183,7 +182,7 @@ export function SpinSnapControls({
         t: e.timeStamp,
         pointerType: e.pointerType,
         button: e.button,
-        named: targetForPointer(pointedRef.current, e),
+        named: targetForPointer(hoverRef.current.owner, e, pickRef.current),
       });
     };
 
@@ -239,7 +238,7 @@ export function SpinSnapControls({
       el.removeEventListener('pointerup', onUp);
       el.removeEventListener('pointercancel', onCancel);
     };
-  }, [gl, dispatch, pointedRef]);
+  }, [gl, dispatch, pickRef, hoverRef]);
 
   useFrame((_, dt) => {
     dispatch({ type: 'frame', dt, rng: Math.random });

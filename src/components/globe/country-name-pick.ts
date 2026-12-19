@@ -94,8 +94,7 @@ export function namedCountry(
     : selected;
 }
 
-// A click selects only when the visible name belongs to the hovered country and no
-// landing is holding the name.
+// A press can arrive before the next hover frame, so resolve its own hit against the labels.
 export function visibleCountryName(
   hovered: NamedCountry | null,
   selected: NamedCountry | null,
@@ -113,18 +112,18 @@ export function visibleCountryName(
     inBounds,
   );
   const shown = picked === hovered && !mounted.hovered ? selected : picked;
-  const visible =
-    shown &&
-    (shown === selected ? mounted.selected : mounted.hovered) &&
-    facesCamera(shown.anchor, cameraPosition) &&
-    inBounds(shown.anchor)
-      ? shown
-      : null;
+  const canShow = (entry: NamedCountry) =>
+    (entry === selected ? mounted.selected : mounted.hovered) &&
+    facesCamera(entry.anchor, cameraPosition) &&
+    inBounds(entry.anchor);
+  const visible = shown && canShow(shown) ? shown : null;
   return {
     visible,
-    pointedCode:
-      !selectedHoldsName && visible && visible.country.code === hovered?.country.code
-        ? hovered.country.code
-        : null,
+    targetAt: (code: string | null) => {
+      if (!code || selectedHoldsName) return null;
+      // The selected tag can still be hidden by a hover that the pointer just left.
+      if (selected && code === selected.country.code) return canShow(selected) ? code : null;
+      return visible?.country.code === code ? code : null;
+    },
   };
 }

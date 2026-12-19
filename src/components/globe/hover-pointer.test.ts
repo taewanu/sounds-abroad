@@ -31,11 +31,22 @@ test('a landing holds the name through the hold distance and releases it permane
 });
 
 test('a pen cannot inherit a mouse target or landing hold', () => {
-  const target = { ...mouse, code: 'selected' };
+  const point = { clientX: 123, clientY: 456 };
+  const pick = (x: number, y: number) =>
+    x === point.clientX && y === point.clientY ? 'selected' : null;
   const pen = { pointerId: 2, pointerType: 'pen' };
 
-  expect(targetForPointer(target, mouse)).toBe(target.code);
-  expect(targetForPointer(target, pen)).toBeNull();
-  expect(targetForPointer(target, { ...pen, pointerId: mouse.pointerId })).toBeNull();
+  expect(targetForPointer(mouse, { ...mouse, ...point }, pick)).toBe('selected');
+  expect(targetForPointer(mouse, { ...pen, ...point }, pick)).toBeNull();
+  expect(
+    targetForPointer(mouse, { ...pen, ...point, pointerId: mouse.pointerId }, pick),
+  ).toBeNull();
   expect(moveHover(landed, pen, CLICK)).toEqual({ owner: pen, cursor: CLICK, aimedAt: null });
+});
+
+test('a mouse press before the first move picks at the press coordinates', () => {
+  const press = { ...mouse, clientX: 123, clientY: 456 };
+  const pick = (x: number, y: number) =>
+    x === press.clientX && y === press.clientY ? 'selected' : null;
+  expect(targetForPointer(null, press, pick)).toBe('selected');
 });

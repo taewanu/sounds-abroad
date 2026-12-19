@@ -29,12 +29,7 @@ import { ChartedCountryFill, SelectedCountryFill } from './country-fill';
 import { lensUniforms } from './country-lens';
 import { CountryNameLabel } from './country-name-label';
 import { CountryOutlinesLayer } from './country-outlines';
-import {
-  type HoverPointer,
-  type HoverTarget,
-  NO_HOVER_POINTER,
-  type PointerIdentity,
-} from './hover-pointer';
+import { type HoverPointer, type PickNamedCountry, NO_HOVER_POINTER } from './hover-pointer';
 import { triggerLandingHaptic } from './landing-haptic';
 import { LensDriver } from './lens-driver';
 import { type Emphasis, REST, type SettleOrigin } from './spin-gesture';
@@ -59,8 +54,7 @@ interface EmphasisedLayersProps {
   emphasisedIsoNum: number | null;
   // False during a flick, when nothing is named, so a cursor cannot name a country either.
   hoverable: boolean;
-  // Written each frame with the country a click would select, for the spin controls to read.
-  pointedRef: RefObject<HoverTarget | null>;
+  pickRef: RefObject<PickNamedCountry | null>;
   hoverRef: RefObject<HoverPointer>;
 }
 
@@ -75,7 +69,7 @@ function LoadedCountryLayers({
   emphasisedCode,
   emphasisedIsoNum,
   hoverable,
-  pointedRef,
+  pickRef,
   hoverRef,
 }: EmphasisedLayersProps & { outlines: CountryOutlines }) {
   const index = useMemo(() => indexCountryRings(outlines.byIsoRings), [outlines.byIsoRings]);
@@ -95,8 +89,8 @@ function LoadedCountryLayers({
         selectedCode={emphasisedCode}
         selectedHoldsName={hover.selectedHoldsName}
         byIsoRings={outlines.byIsoRings}
-        hoverOwner={hover.owner}
-        pointedRef={pointedRef}
+        index={index}
+        pickRef={pickRef}
       />
       <PointerHover index={index} hoverRef={hoverRef} onHoverChange={setHover} />
     </>
@@ -113,7 +107,7 @@ function SceneContent() {
   const shuffleSignal = useGlobeChart((s) => s.shuffleSignal);
 
   const [emphasis, setEmphasis] = useState<Emphasis>(REST);
-  const pointedRef = useRef<HoverTarget | null>(null);
+  const pickRef = useRef<PickNamedCountry | null>(null);
   const hoverRef = useRef<HoverPointer>(NO_HOVER_POINTER);
   const emphasisedCode =
     emphasis.kind === 'promise' ? emphasis.code : emphasis.kind === 'rest' ? selectedCode : null;
@@ -194,7 +188,7 @@ function SceneContent() {
           emphasisedCode={emphasisedCode}
           emphasisedIsoNum={emphasisedIsoNum}
           hoverable={emphasis.kind !== 'off'}
-          pointedRef={pointedRef}
+          pickRef={pickRef}
           hoverRef={hoverRef}
         />
       </Suspense>
@@ -211,7 +205,7 @@ function SceneContent() {
         readMode={readMode}
         onSettle={handleSettle}
         onEmphasisChange={setEmphasis}
-        pointedRef={pointedRef}
+        pickRef={pickRef}
         hoverRef={hoverRef}
       />
       <LensDriver emphasis={emphasis.kind} reducedMotion={reducedMotion} />
@@ -222,10 +216,9 @@ function SceneContent() {
 interface Hover {
   hoveredCode: string | null;
   selectedHoldsName: boolean;
-  owner: PointerIdentity | null;
 }
 
-const NO_HOVER: Hover = { hoveredCode: null, selectedHoldsName: false, owner: null };
+const NO_HOVER: Hover = { hoveredCode: null, selectedHoldsName: false };
 
 // Tracks the country under a mouse or pen cursor. The pick runs once a frame, not
 // per pointer event, so it also follows the land as the globe turns under a still cursor.
@@ -241,7 +234,7 @@ function PointerHover({
   const reported = useRef(NO_HOVER);
 
   useFrame(({ camera, size, gl }) => {
-    const { cursor, aimedAt, owner } = hoverRef.current;
+    const { cursor, aimedAt } = hoverRef.current;
     const rect = cursor && gl.domElement.getBoundingClientRect();
     const hoveredCode =
       cursor && rect
@@ -257,14 +250,8 @@ function PointerHover({
         : null;
     const selectedHoldsName = aimedAt !== null;
     const last = reported.current;
-    if (
-      hoveredCode === last.hoveredCode &&
-      selectedHoldsName === last.selectedHoldsName &&
-      owner?.pointerId === last.owner?.pointerId &&
-      owner?.pointerType === last.owner?.pointerType
-    )
-      return;
-    reported.current = { hoveredCode, selectedHoldsName, owner };
+    if (hoveredCode === last.hoveredCode && selectedHoldsName === last.selectedHoldsName) return;
+    reported.current = { hoveredCode, selectedHoldsName };
     onHoverChange(reported.current);
   });
 

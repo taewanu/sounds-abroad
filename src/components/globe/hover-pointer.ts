@@ -16,17 +16,20 @@ function canHover(e: Pick<PointerEvent, 'pointerType'>): boolean {
 }
 
 export type PointerIdentity = Pick<PointerEvent, 'pointerId' | 'pointerType'>;
-export type HoverTarget = PointerIdentity & { code: string };
+export type PickNamedCountry = (x: number, y: number) => string | null;
 
 function samePointer(a: PointerIdentity | null, b: PointerIdentity): boolean {
   return a?.pointerId === b.pointerId && a.pointerType === b.pointerType;
 }
 
 export function targetForPointer(
-  target: HoverTarget | null,
-  pointer: PointerIdentity,
+  owner: PointerIdentity | null,
+  pointer: PointerIdentity & Pick<PointerEvent, 'clientX' | 'clientY'>,
+  pick: PickNamedCountry | null,
 ): string | null {
-  return target && samePointer(target, pointer) ? target.code : null;
+  // A mouse can press before its first move on a freshly loaded canvas.
+  const owns = owner ? samePointer(owner, pointer) : pointer.pointerType === 'mouse';
+  return owns && pick ? pick(pointer.clientX, pointer.clientY) : null;
 }
 
 // After a release that lands where it aimed, a click-step or a drag that kept its promise,

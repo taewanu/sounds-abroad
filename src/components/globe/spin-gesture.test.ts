@@ -517,7 +517,7 @@ test('a stationary click steps after a landing even when the cursor still points
   expect(first.state.hover.aimedAt).toEqual({ x: 100, y: 100 });
 
   const selected = { country: country(pointed), anchor: new Vector3(0, 0, 1) };
-  const { pointedCode } = visibleCountryName(
+  const { targetAt } = visibleCountryName(
     selected,
     selected,
     new Vector3(0, 0, 3.5),
@@ -525,7 +525,7 @@ test('a stationary click steps after a landing even when the cursor still points
     { hovered: true, selected: true },
   );
   const second = run(first.state, [
-    down(1, 100, 100, 200, { named: pointedCode }),
+    down(1, 100, 100, 200, { named: targetAt(pointed) }),
     up(1, 100, 100, 216, 'left'),
   ]);
   expect(landings(second.commands)).toEqual([ringOf(pointed, -1)[0]]);
@@ -553,15 +553,18 @@ test.each(['mouse', 'pen'])(
     ]).state;
     const { cursor, owner } = held.hover;
     const selected = { country: country(START), anchor: new Vector3(0, 0, 1) };
-    const { pointedCode } = visibleCountryName(
+    const { targetAt } = visibleCountryName(
       cursor && selected,
       selected,
       new Vector3(0, 0, 3.5),
       held.hover.aimedAt !== null,
       { hovered: false, selected: true },
     );
-    const target = owner && pointedCode ? { ...owner, code: pointedCode } : null;
-    const named = targetForPointer(target, { pointerId: 1, pointerType });
+    const named = targetForPointer(
+      owner,
+      { pointerId: 1, pointerType, clientX: 100, clientY: 100 },
+      () => targetAt(START),
+    );
     const second = run(held, [
       up(1, 100, 100, 50, 'left'),
       down(1, 100, 100, 51, { named, pointerType }),
