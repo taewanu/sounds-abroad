@@ -178,3 +178,9 @@ So Haiku serves a side call the CLI makes itself, and recording every billed mod
 **Store writes.** The publish ledger adds one write, just before the store itself, to every run that publishes, from `pnpm commentary:draft` and `pnpm commentary:publish` alike. A drafting run that publishes now writes four objects where the Cadence section counts three, or three when the store was empty; a run that publishes nothing writes no publish ledger. The ledger goes first so that a failed write never leaves a live card without a record: a failed ledger write stops the run before the store changes, and a failed store upload leaves a record that the key's next publish replaces.
 
 **Meter:** the `judge` model in `publishes.json` and `drops.json`. When it differs from the model the last eval measured, above, rerun the eval and record the new result here.
+
+## Amendment 2026-12-19: preserve the live card's model record
+
+A publisher can read an old card store and a newer ledger. Even if the conditional card write fails, replacing the record by track key would attribute the live card to the failed run.
+
+Each attempt now assigns a fresh `publishId` to its new cards in `commentary.json` and adds records keyed by `<publishId>:<track key>` to the ledger. Existing cards without an ID still use the bare track key. This retains one record per attempted card, including failed uploads, without another store write. The crawl strips the ID before baking cards into charts.

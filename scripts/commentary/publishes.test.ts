@@ -1,31 +1,39 @@
 import { expect, test } from 'vitest';
 
-import {
-  PUBLISHES_PATHNAME,
-  readPublishes,
-  recordPublishes,
-  type PublishesStore,
-} from './publishes';
+import type { CommentaryStore } from '../../src/lib/commentary-store';
+import { salvageCommentaryStore } from './fetch-commentary';
+import { PUBLISHES_PATHNAME, preparePublication, readPublishes } from './publishes';
 
 const AT = '2026-11-28T00:00:00.000Z';
 
-test('recordPublishes records each published key with its models and time', () => {
-  const by = { drafter: 'claude-opus-5-5', judge: 'claude-opus-5-5' };
+const key = 'en:a|x';
+const published: CommentaryStore = {
+  [key]: {
+    lead: 'A new release.',
+    tag: 'single',
+    claim: 'why-charting',
+    sources: ['https://example.com/a'],
+    generatedAt: AT,
+  },
+};
 
-  const next = recordPublishes({}, ['en:a|x'], { 'en:a|x': by }, AT);
+test('the crawl strips the publication ID while keeping the card', () => {
+  const { cards } = preparePublication({}, published, {}, AT);
 
-  expect(next).toEqual({ 'en:a|x': { ...by, publishedAt: AT } });
+  expect(cards[key].publishId).toEqual(expect.any(String));
+  expect(salvageCommentaryStore(cards).store).toEqual(published);
 });
 
-test('recordPublishes replaces a republished key and keeps the others', () => {
-  const prior: PublishesStore = {
-    'en:a|x': { judge: 'old-model', publishedAt: 'old' },
-    'en:b|y': { judge: 'old-model', publishedAt: 'old' },
-  };
+test('concurrent attempts with identical cards and timestamps keep distinct model records', () => {
+  const models = { drafter: 'drafter', judge: 'judge' };
+  const first = preparePublication({}, published, { [key]: models }, AT);
+  const retry = preparePublication(first.ledger, published, {}, AT);
 
-  const next = recordPublishes(prior, ['en:a|x'], {}, AT);
-
-  expect(next).toEqual({ 'en:a|x': { publishedAt: AT }, 'en:b|y': prior['en:b|y'] });
+  expect(retry.cards[key].publishId).not.toBe(first.cards[key].publishId);
+  expect(retry.ledger).toEqual({
+    [`${first.cards[key].publishId}:${key}`]: { ...models, publishedAt: AT },
+    [`${retry.cards[key].publishId}:${key}`]: { publishedAt: AT },
+  });
 });
 
 test('readPublishes reads the ledger from its key', async () => {

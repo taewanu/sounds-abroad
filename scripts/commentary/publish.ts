@@ -5,7 +5,7 @@ import { assertObjectStoreEnv } from '../lib/object-store';
 import { createClaudeJudge, fetchSourceText, groundEntry } from './ground';
 import { parseCandidateStore } from './parse-store';
 import { publishStore } from './publish-store';
-import { readPublishes, recordPublishes, uploadPublishes } from './publishes';
+import { preparePublication, readPublishes, uploadPublishes } from './publishes';
 import { readForUpdate } from './read-for-update';
 import { routeStore } from './route';
 import { backupCommentary, readLiveCommentary, uploadCommentary } from './upload-commentary';
@@ -56,24 +56,19 @@ if (publishedCount === 0) {
 }
 
 const publishedAt = new Date().toISOString();
-// The ledger is written before the store, so it keeps every prior record even on
-// a replace: a failed store upload leaves the cards it would have removed live.
-const { url, backupUrl, publishesUrl, total } = await publishStore(
+const { cards, ledger } = preparePublication(
+  priorPublishes.value,
   published,
+  Object.fromEntries(Object.entries(judgedBy).map(([key, judge]) => [key, { judge }])),
+  publishedAt,
+);
+const { url, backupUrl, publishesUrl, total } = await publishStore(
+  cards,
   live.value,
   { replace },
   {
     backupLiveStore: () => backupCommentary(publishedAt),
-    uploadPublishLedger: () =>
-      uploadPublishes(
-        recordPublishes(
-          priorPublishes.value,
-          Object.keys(published),
-          Object.fromEntries(Object.entries(judgedBy).map(([key, judge]) => [key, { judge }])),
-          publishedAt,
-        ),
-        priorPublishes.etag,
-      ),
+    uploadPublishLedger: () => uploadPublishes(ledger, priorPublishes.etag),
     uploadStore: (store) => uploadCommentary(store, live.etag),
   },
 );

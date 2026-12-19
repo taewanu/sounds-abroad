@@ -86,6 +86,8 @@ The automated accuracy guard, added by [ADR-0008](adr/0008-risk-tiered-commentar
 
 **Model.** The judge and the drafter both pass `--model opus`, an alias that follows the current Opus, so the model can change between runs with no change in the repo. Each records the model that answered: the drop ledger on each drop and no-stated-cause result, and `commentary/v1/publishes.json` for each card published from 2026-11-28 on (ADR-0026).
 
+To find a live card's models, look up `<publishId>:<track key>` in `publishes.json` using the ID in `commentary.json`. Older cards without an ID use the track key alone. Ignore unmatched records because a failed upload can leave a ledger entry behind.
+
 ## Judge eval
 
 `pnpm commentary:judge-eval` runs the real judge over 20 fixed cases (`scripts/commentary/__fixtures__/judge-eval.json`) and prints, per case, whether the judge agreed with the expected verdict, then the agreement count and the model that answered. A case the judge failed to answer counts as an error, apart from agreement. It exits 1 on any disagreement or error and prints the judge's reason beside the case's note.

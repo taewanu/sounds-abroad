@@ -12,6 +12,7 @@ import { draftBatch, publishBatch, selectBatch } from './batch';
 import { createClaudeDrafter } from './draft';
 import { DROPS_PATHNAME } from './drops';
 import { createClaudeJudge, fetchSourceText } from './ground';
+import { PUBLISHES_PATHNAME, PublishesStoreSchema, type PublishesStore } from './publishes';
 import { COMMENTARY_PATHNAME } from './upload-commentary';
 import { runWorkflow } from './workflow';
 
@@ -294,4 +295,22 @@ test('a local draft preserves a card published during research', async () => {
   const upload = vi.mocked(putJson).mock.calls.find(([path]) => path === COMMENTARY_PATHNAME);
   expect(upload?.[1]).toContain('Other run');
   expect(upload?.[2]).toBe('current-version');
+});
+
+test('a rejected card write preserves the models recorded by a concurrent publisher', async () => {
+  await runWorkflow('select');
+  await runWorkflow('draft');
+  const key = 'en:artist|track';
+  const winner = { judge: 'other judge', publishedAt: new Date().toISOString() };
+  let ledger: PublishesStore = { [key]: winner };
+  vi.mocked(getJson).mockImplementation(async (path) =>
+    path === PUBLISHES_PATHNAME ? ledger : null,
+  );
+  vi.mocked(putJson).mockImplementation(async (path, body) => {
+    if (path === PUBLISHES_PATHNAME) ledger = PublishesStoreSchema.parse(JSON.parse(body));
+    if (path === COMMENTARY_PATHNAME) throw new Error('precondition failed');
+    return path;
+  });
+  await expect(runWorkflow('publish')).rejects.toThrow('precondition failed');
+  expect(ledger[key]).toEqual(winner);
 });

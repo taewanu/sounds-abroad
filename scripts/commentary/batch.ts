@@ -12,7 +12,7 @@ import { readDrops } from './fetch-drops';
 import { fetchSourceText, groundEntry } from './ground';
 import { loadPreviousCharts } from './previous-charts';
 import { publishStore } from './publish-store';
-import { readPublishes, recordPublishes, uploadPublishes } from './publishes';
+import { preparePublication, readPublishes, uploadPublishes } from './publishes';
 import { readForUpdate } from './read-for-update';
 import { routeStore } from './route';
 import { backupCommentary, readLiveCommentary, uploadCommentary } from './upload-commentary';
@@ -205,19 +205,19 @@ export async function publishBatch(
     return;
   }
 
-  const { url, backupUrl, publishesUrl, total } = await publishStore(
+  const { cards, ledger } = preparePublication(
+    priorPublishes.value,
     published,
+    answeredBy,
+    generatedAt,
+  );
+  const { url, backupUrl, publishesUrl, total } = await publishStore(
+    cards,
     existing.value,
     { replace: false },
     {
       backupLiveStore: () => write(backupCommentary(generatedAt)),
-      uploadPublishLedger: () =>
-        write(
-          uploadPublishes(
-            recordPublishes(priorPublishes.value, Object.keys(published), answeredBy, generatedAt),
-            priorPublishes.etag,
-          ),
-        ),
+      uploadPublishLedger: () => write(uploadPublishes(ledger, priorPublishes.etag)),
       uploadStore: (store) => write(uploadCommentary(store, existing.etag)),
     },
   );
