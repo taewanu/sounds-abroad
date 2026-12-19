@@ -74,6 +74,18 @@ export async function runCodex<T>(prompt: string, schema: z.ZodType<T>, role: 'd
   const research = role === 'draft';
   const timeout = research ? 180_000 : 60_000;
   try {
+    if (store !== 'file') {
+      const features = await exec('codex', ['features', 'list'], {
+        cwd,
+        env,
+        timeout: 10_000,
+      }).catch(() => null);
+      const encrypted = features?.stdout.match(
+        /^secret_auth_storage\s+.*?\s+(true|false)\s*$/m,
+      )?.[1];
+      if (!encrypted) throw new Error('Could not determine the Codex keychain backend.');
+      credentials.push(encrypted === 'true' ? '--enable' : '--disable', 'secret_auth_storage');
+    }
     // Enforcing a different login method can sign the current account out.
     const login = await exec('codex', ['login', 'status', ...credentials], {
       cwd,

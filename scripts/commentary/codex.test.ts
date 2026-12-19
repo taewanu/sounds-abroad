@@ -172,14 +172,32 @@ test('subprocess errors exclude stderr and command contents', async () => {
   );
 });
 
-test('preflight and research select the same custom login', async () => {
+test.each([
+  ['keyring', 'true', '--enable'],
+  ['auto', 'false', '--disable'],
+])('preflight and research select the same %s backend', async (store, enabled, flag) => {
   vi.stubEnv('CODEX_HOME', '/custom/login');
-  vi.stubEnv('COMMENTARY_AUTH_STORE', 'keyring');
+  vi.stubEnv('COMMENTARY_AUTH_STORE', store);
+  invoke
+    .mockReset()
+    .mockResolvedValueOnce({ stdout: `secret_auth_storage             stable        ${enabled}\n` })
+    .mockResolvedValueOnce({ stderr: 'Logged in using ChatGPT\n' });
   respond(search, noCause, completed);
   await draftWithCodex('song');
-  expect(invoke).toHaveBeenCalledTimes(2);
-  for (const [, args, options] of invoke.mock.calls) {
-    expect(args).toContain('cli_auth_credentials_store="keyring"');
+  expect(invoke).toHaveBeenCalledTimes(3);
+  expect(invoke.mock.calls[0][1]).toEqual(['features', 'list']);
+  for (const [, rawArgs, options] of invoke.mock.calls.slice(1)) {
+    const args = rawArgs as string[];
+    const index = args.indexOf('secret_auth_storage');
+    expect(args).toContain(`cli_auth_credentials_store="${store}"`);
+    expect(args.slice(index - 1, index + 1)).toEqual([flag, 'secret_auth_storage']);
     expect(options).toMatchObject({ env: { CODEX_HOME: '/custom/login' } });
   }
+});
+
+test('unrecognized keychain settings stop before accessing a login', async () => {
+  vi.stubEnv('COMMENTARY_AUTH_STORE', 'keyring');
+  invoke.mockReset().mockResolvedValueOnce({ stdout: 'unrecognized' });
+  await expect(draftWithCodex('song')).rejects.toThrow('keychain backend');
+  expect(invoke).toHaveBeenCalledOnce();
 });
