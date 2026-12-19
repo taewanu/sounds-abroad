@@ -95,9 +95,7 @@ function LoadedCountryLayers({
 }
 
 function SceneContent() {
-  // Not useSearchParams: the globe is a layout backdrop, where that hook is
-  // frozen to its first value and never sees a client-side country change. The
-  // chart (a page child) resolves the country and publishes it here.
+  // The layout persists across navigations, so the page publishes the current selection.
   const selectedCode = useGlobeChart((s) => s.selectedCountry);
   const previewCode = useGlobeChart((s) => s.previewCountry);
   const reducedMotion = usePrefersReducedMotion();
@@ -112,11 +110,7 @@ function SceneContent() {
   const emphasisedIsoNum =
     emphasisedCode !== null ? (ISO_BY_CODE.get(emphasisedCode) ?? null) : null;
 
-  // The anti-repeat memory lives in the globe-chart store (the chart draws
-  // from it too); the globe owns the writes. Seed it once with whatever the
-  // globe first centered on, in a lazy initializer so the write runs exactly
-  // once at mount rather than in an effect that a later re-render could re-fire;
-  // addVisited is idempotent, so a Strict-Mode double-invoke is harmless.
+  // Count the initial country as visited even before the first gesture.
   const [initialCode] = useState(() => selectedCode ?? FALLBACK_CODE);
   useState(() => {
     const store = globeChartStore.getState();
@@ -124,22 +118,9 @@ function SceneContent() {
   });
   const visited = useGlobeChart((s) => s.visited);
 
-  // A landing is a selection: buzz where supported, write the country path,
-  // record the country as visited, and signal the chart tree so a dismissed
-  // sheet resurfaces the result. A landing opens the country's songs chart but
-  // keeps the mode the listener is reading in, so a fling in only here relabels
-  // to only here rather than dropping to the default. A gesture landing is a
-  // fresh destination the listener chose, so it pushes a history entry and the
-  // back button returns to the country before it; an external settle relabels
-  // in place, since a roll must not trap the listener behind every
-  // auto-advance. An external settle following a URL that already names the
-  // country (a shared link, a roll, the back button) writes nothing, because
-  // rewriting it would drop the chart that URL names.
   const handleSettle = useCallback(
     (code: string, changed: boolean, viaTap: boolean, origin: SettleOrigin) => {
-      // Every settle resurfaces the result (raises a dismissed sheet, re-arms
-      // the tour hint), even when the country is unchanged. Its source rides
-      // along so the teaching cues can tell a drag from a step.
+      // Even a return to the same country restores the sheet and tour hint.
       const via = viaTap ? 'step' : origin === 'gesture' ? 'drag' : 'external';
       globeChartStore.getState().signalSettle(via, changed);
       if (!changed) return;
@@ -147,6 +128,7 @@ function SceneContent() {
       const { setSelectedCountry, visited, setVisited, chartMode } = globeChartStore.getState();
       setSelectedCountry(code);
       const url = chartPath(code, SONGS_CHART, chartMode);
+      // A matching URL may already name a playlist that the songs path would erase.
       if (origin === 'gesture') {
         window.history.pushState(null, '', url);
       } else if (countryCodeFromPath(window.location.pathname) !== code) {
@@ -157,14 +139,7 @@ function SceneContent() {
     [],
   );
 
-  // "Surprise me": on a bumped shuffle signal, draw a fair random country and
-  // publish it via shuffleTo, which sets selectedCountry (the globe's targetCode
-  // effect then settles to it, handleSettle owns the URL write, visited, and
-  // haptic) and records the landing so the button announces this shuffle's own
-  // pick, not whatever selection changes next. Ref-gated so only a real bump
-  // acts, never the mount value or a visited/selection re-render. Excluding the
-  // settled code (selectedCode, or the initial centre before the first
-  // selection) guarantees a different country, so the settle always fires.
+  // Redraw only on a new shuffle request, even when the visited set changes.
   const prevShuffleRef = useRef(shuffleSignal);
   useEffect(() => {
     if (shuffleSignal === prevShuffleRef.current) return;
