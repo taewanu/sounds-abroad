@@ -81,8 +81,8 @@ export interface CrawlAllDeps {
   // generation is cheaper than aborting a finished crawl.
   uploadPrevious?: (chartFile: ChartFile) => Promise<unknown>;
   // Out-of-band commentary baked into the served charts. Like fetchPrevious,
-  // must resolve null (never reject) when unavailable, which skips the bake and
-  // leaves charts untouched. The crawl only ever reads this store (ADR-0007).
+  // must resolve null (never reject) when unavailable, so carried cards can
+  // still be checked for expiry. The crawl only reads this store (ADR-0007).
   fetchCommentary?: () => Promise<CommentaryStore | null>;
   // Language whose commentary is baked in (English-first; the store key carries
   // the language so others slot in later).
@@ -143,7 +143,7 @@ export class CacheHeadroomError extends PostPublishError {
 export interface CrawlAllResult {
   url: string;
   chartFile: ChartFile;
-  // Null when the crawl could not read the store, zero when no rows matched.
+  // Null when the store bake was skipped, zero when no rows matched.
   bakedCommentaryRows: number | null;
   // Every id this run asked about against how many resolved.
   lookups: LookupTally;
@@ -295,25 +295,22 @@ export async function crawlCountry(deps: CrawlCountryDeps): Promise<CrawlCountry
   return { cc, country: { name, valid: playable, tracks }, lookups };
 }
 
-/**
- * Back-fills each track's commentary from the session-owned store. The store is
- * authoritative: a track with no bakeable entry loses the field, clearing any
- * stale blurb a carried-forward country brought with it. Never writes the
- * store; pure data.
- */
+/** Only an unavailable store permits reuse of a still-bakeable carried card. */
 export function bakeCommentary(
   countries: ChartFile['countries'],
-  store: CommentaryStore,
+  store: CommentaryStore | null,
   lang: string,
   now: Date,
-): number {
+): number | null {
   let bakedRows = 0;
   for (const country of Object.values(countries)) {
     const tracks = country.localGem ? [...country.tracks, country.localGem] : country.tracks;
     for (const track of tracks) {
       // Absent rather than null: readers treat the two alike, and a null on
       // every uncommented row costs the chart file's data-cache headroom.
-      const commentary = commentaryForTrack(store, lang, track.artist, track.name);
+      const commentary = store
+        ? commentaryForTrack(store, lang, track.artist, track.name)
+        : track.commentary;
       if (commentary && isBakeable(commentary, now)) {
         track.commentary = commentary;
         bakedRows++;
@@ -322,7 +319,7 @@ export function bakeCommentary(
       }
     }
   }
-  return bakedRows;
+  return store ? bakedRows : null;
 }
 
 /**
@@ -392,8 +389,7 @@ export function bakeSpread(countries: ChartFile['countries']): void {
  *
  * A country carried forward holds only its eager rows, so its earlier copy
  * stands in for the tail that run left, and it stays only while it still beats
- * those rows at this run's spread. Each country is replaced, not edited, since a
- * carried one is still the previous payload's object.
+ * those rows at this run's spread.
  */
 export function bakeGem(countries: ChartFile['countries'], carriedCodes: readonly string[]): void {
   const carried = new Set(carriedCodes);
@@ -527,7 +523,8 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
     // Carry forward only genuine prior data, never an earlier empty entry.
     const prior = previous?.countries[cc];
     if (!country.valid && prior?.valid && prior.tracks.length > 0) {
-      countriesMap[cc] = prior;
+      // Recomputing spread and commentary must leave the outgoing snapshot intact.
+      countriesMap[cc] = structuredClone(prior);
       carriedCodes.push(cc);
       console.log(
         `[crawl ${cc}] crawl failed, carried forward last-good (${prior.tracks.length} tracks)`,
@@ -561,12 +558,16 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
   await publishSongsTails(countriesMap, carriedCodes, deps.uploadSongsTail, now);
 
   const commentary = deps.fetchCommentary ? await deps.fetchCommentary() : null;
-  const bakedCommentaryRows = commentary
-    ? bakeCommentary(countriesMap, commentary, deps.lang ?? DEFAULT_LANG, now())
-    : null;
+  const publishedAt = now();
+  const bakedCommentaryRows = bakeCommentary(
+    countriesMap,
+    commentary,
+    deps.lang ?? DEFAULT_LANG,
+    publishedAt,
+  );
 
   const chartFile: ChartFile = {
-    lastUpdated: now().toISOString(),
+    lastUpdated: publishedAt.toISOString(),
     countries: countriesMap,
   };
 

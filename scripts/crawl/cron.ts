@@ -51,12 +51,9 @@ if (!spotify) {
   console.warn('[crawl] SPOTIFY_CLIENT_ID/SECRET not set: Spotify links fall back to search URLs.');
 }
 
-// Session-owned commentary store, baked into the served charts when present.
-// The crawl only reads it (ADR-0007). Absent → no commentary this run.
+// Without the store, only eligible cards on carried rows can survive.
 const commentaryUrl = process.env.COMMENTARY_BLOB_URL;
 if (!commentaryUrl) {
-  // Optional by design, so absence must not abort; warn so a missing wire
-  // surfaces in the run output instead of silently skipping all commentary.
   console.warn('[crawl] COMMENTARY_BLOB_URL not set: commentary will not be baked this run.');
 }
 

@@ -372,6 +372,7 @@ function priorCountry(name: string, trackCount: number): Country {
     tracks: Array.from({ length: trackCount }, (_, i) => ({
       rank: i + 1,
       name: `prior song ${i + 1}`,
+      spread: 1,
       artist: `prior artist ${i + 1}`,
       previewUrl: `https://audio-ssl.itunes.apple.com/preview/${i + 1}.m4a`,
       artworkUrl: `https://is1-ssl.mzstatic.com/art/${i + 1}/600x600bb.jpg`,
@@ -1015,6 +1016,64 @@ function priorSharingKrRow(): Country {
     tracks: [{ ...prior.tracks[0], name: `${KR.code} song`, artist: `${KR.code} artist` }],
   };
 }
+
+test('a failed store read expires a carried card but keeps a fresh Local Gem card', async () => {
+  const prior = priorSharingKrRow();
+  const fresh = commentaryEntry('Fresh card.');
+  prior.tracks[0].commentary = {
+    ...commentaryEntry('Expired card.'),
+    generatedAt: new Date(FROZEN_NOW.getTime() - COMMENTARY_EXPIRY_MS).toISOString(),
+  };
+  prior.localGem = {
+    ...prior.tracks[0],
+    name: 'Deep track',
+    rank: EAGER_TRACK_COUNT + 1,
+    spread: 1,
+    commentary: fresh,
+  };
+  const previous = previousChartFile({ ng: prior });
+  const snapshot = structuredClone(previous);
+  const deps = makeCrawlAllDeps({
+    countries: [KR, NG],
+    fetchRss: failRssFor(NG.code),
+    fetchPrevious: vi.fn(async () => previous),
+    uploadPrevious: vi.fn(async () => {}),
+    fetchCommentary: vi.fn(async () => null),
+  });
+
+  const result = await crawlAll(deps);
+
+  const carried = result.chartFile.countries[NG.code];
+  expect(carried.tracks[0]).not.toHaveProperty('commentary');
+  expect(carried.localGem?.commentary).toEqual(fresh);
+  expect(result.bakedCommentaryRows).toBeNull();
+  expect(deps.uploadPrevious).toHaveBeenCalledWith(snapshot);
+});
+
+test('without a store, a carried chart keeps a fresh card but drops a what-it-is Local Gem card', async () => {
+  const prior = priorSharingKrRow();
+  const fresh = commentaryEntry('Fresh card.');
+  prior.tracks[0].commentary = fresh;
+  prior.localGem = {
+    ...prior.tracks[0],
+    name: 'Deep track',
+    rank: EAGER_TRACK_COUNT + 1,
+    spread: 1,
+    commentary: { ...commentaryEntry('Stable fact.'), claim: 'what-it-is' },
+  };
+  const deps = makeCrawlAllDeps({
+    countries: [KR, NG],
+    fetchRss: failRssFor(NG.code),
+    fetchPrevious: vi.fn(async () => previousChartFile({ ng: prior })),
+  });
+
+  const result = await crawlAll(deps);
+
+  const carried = result.chartFile.countries[NG.code];
+  expect(carried.tracks[0].commentary).toEqual(fresh);
+  expect(carried.localGem?.rank).toBe(EAGER_TRACK_COUNT + 1);
+  expect(carried.localGem).not.toHaveProperty('commentary');
+});
 
 test('a country carried forward keeps the gem its own run picked', async () => {
   const prior = priorSharingKrRow();
