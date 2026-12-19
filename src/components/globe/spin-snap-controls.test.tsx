@@ -18,35 +18,50 @@ const [initial, hovered, other] = COUNTRIES;
 const mouse = { pointerType: 'mouse', pointerId: 1, clientX: 100, clientY: 100 };
 const pen = { ...mouse, pointerType: 'pen', pointerId: 2 };
 
-function renderControls() {
-  const onSettle = vi.fn();
+function controlProps() {
   const pick = (x: number, y: number) =>
     x === mouse.clientX && y === mouse.clientY ? hovered.code : other.code;
-  render(
-    <SpinSnapControls
-      initialCode={initial.code}
-      targetCode={initial.code}
-      reducedMotion={false}
-      sensitivity={1}
-      friction={4}
-      horizontalLock={false}
-      bounce={0}
-      fair={false}
-      visited={new Set()}
-      readMode={false}
-      onSettle={onSettle}
-      onEmphasisChange={vi.fn()}
-      pickRef={{ current: pick }}
-      hoverRef={{ current: NO_HOVER_POINTER }}
-    />,
-  );
-  return onSettle;
+  return {
+    initialCode: initial.code,
+    targetCode: initial.code,
+    reducedMotion: false,
+    sensitivity: 1,
+    friction: 4,
+    horizontalLock: false,
+    bounce: 0,
+    fair: false,
+    visited: new Set<string>(),
+    readMode: false,
+    onSettle: vi.fn(),
+    onEmphasisChange: vi.fn(),
+    pickRef: { current: pick },
+    hoverRef: { current: NO_HOVER_POINTER },
+  };
+}
+
+function renderControls() {
+  const props = controlProps();
+  render(<SpinSnapControls {...props} />);
+  return props.onSettle;
 }
 
 function click(pointer: typeof mouse) {
   fireEvent.pointerDown(canvas, pointer);
   fireEvent.pointerUp(canvas, pointer);
 }
+
+test('canvas presses follow read mode changes without remounting the globe', () => {
+  const props = controlProps();
+  const { rerender } = render(<SpinSnapControls {...props} />);
+
+  rerender(<SpinSnapControls {...props} readMode />);
+  click(mouse);
+  expect(props.onSettle).not.toHaveBeenCalled();
+
+  rerender(<SpinSnapControls {...props} />);
+  click(mouse);
+  expect(props.onSettle).toHaveBeenCalledExactlyOnceWith(hovered.code, true, false, 'gesture');
+});
 
 test.each(['mouse', 'pen'])('a first %s press picks land without a hover move', (pointerType) => {
   const onSettle = renderControls();
