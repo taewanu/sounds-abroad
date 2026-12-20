@@ -53,6 +53,7 @@ export function CountryNameLabel({
   const tag = useRef<HTMLSpanElement>(null);
   const markerRef = useRef<HTMLSpanElement>(null);
   const rippleRef = useRef<HTMLSpanElement>(null);
+  const hasRippled = useRef(false);
   const canvas = useThree((state) => state.gl.domElement);
   const sheetRef = useRef<Element | null>(null);
   const reported = useRef<string | null>(null);
@@ -92,14 +93,18 @@ export function CountryNameLabel({
           : null;
     const placement = entry && labelPosition(entry, camera, size, magnify, bounds, fallback, label);
     label.style.visibility = placement ? 'visible' : 'hidden';
-    if (placement?.marker && (changed || marker.hidden) && !prefersReducedMotion()) {
-      rippleRef.current?.animate?.(
-        [
-          { transform: 'scale(1)', opacity: 1 },
-          { transform: 'scale(2)', opacity: 0 },
-        ],
-        { duration: 700, easing: 'ease-out' },
-      );
+    if (changed || !placement) hasRippled.current = false;
+    if (placement?.marker && !hasRippled.current) {
+      hasRippled.current = true;
+      if (!prefersReducedMotion()) {
+        rippleRef.current?.animate?.(
+          [
+            { transform: 'scale(1)', opacity: 1 },
+            { transform: 'scale(2)', opacity: 0 },
+          ],
+          { duration: 700, easing: 'ease-out' },
+        );
+      }
     }
     marker.toggleAttribute('hidden', !placement?.marker);
     if (placement?.marker) {

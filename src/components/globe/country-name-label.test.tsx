@@ -40,7 +40,7 @@ test.each([false, true])(
     const props = {
       byIsoRings,
       index,
-      allowCentreLabel: false,
+      allowCentreLabel: true,
       hoverable: true,
       hoverRef: { current: NO_HOVER_POINTER },
       pickRef: { current: null },
@@ -58,6 +58,15 @@ test.each([false, true])(
       project(null, camera, viewport);
       project(null, camera, viewport);
     }
+    show(first);
+    expect(marker.hidden).toBe(false);
+    expect(animate).toHaveBeenCalledTimes(reduce ? 0 : 1);
+    camera.position.negate();
+    camera.lookAt(0, 0, 0);
+    camera.updateMatrixWorld();
+    project(null, camera, viewport);
+    expect(marker.hidden).toBe(true);
+    expect(view.getByTestId('country-name-label').style.visibility).toBe('visible');
     show(first);
     expect(marker.hidden).toBe(false);
     expect(animate).toHaveBeenCalledTimes(reduce ? 0 : 1);
