@@ -567,9 +567,13 @@ async function crawlPlaylistAxis(run: PlaylistAxisRun): Promise<PlaylistAxisRepo
           ).map(({ id, name }) => ({ id, name }))
         : saved;
       country.playlistsValid = eligible.length > 0;
-      if (eligible.length) country.playlists = eligible;
-      else delete country.playlists;
-      if (!feed && eligible.length) carried.push(cc);
+      if (eligible.length) {
+        country.playlists = eligible;
+        if (!feed) carried.push(cc);
+      } else {
+        delete country.playlists;
+        invalid.push(cc);
+      }
       continue;
     }
 

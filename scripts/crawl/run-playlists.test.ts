@@ -431,6 +431,22 @@ test('off-slot storefronts count towards locality without refreshing their playl
   expect(restored.uploaded.map(({ countryCode }) => countryCode)).toEqual([due.code]);
 });
 
+test('losing the last retained playlist reports lost coverage before the next refresh', async () => {
+  const shared = applePlaylist('pl.shared');
+  const { deps } = makeDeps({
+    feedsByCc: { kr: [shared], ng: [shared, applePlaylist('pl.local')] },
+    fetchPrevious: async () => ({
+      lastUpdated: '2026-07-19T00:00:00Z',
+      countries: {
+        kr: priorCountry({ playlists: [playlistMeta(shared.id)], playlistsValid: true }),
+      },
+    }),
+  });
+  const result = await crawlAll({ ...deps, retainedPlaylistCodes: new Set([KR.code]) });
+  expect(result.chartFile.countries.kr.playlistsValid).toBe(false);
+  expect(result.invalidPlaylistCodes).toEqual([KR.code]);
+});
+
 test('failed feeds cannot inflate the number of storefronts used for locality', async () => {
   const markets = BASE_COUNTRIES.slice(0, 8);
   const feedsByCc = Object.fromEntries(
