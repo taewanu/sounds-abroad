@@ -153,7 +153,9 @@ test('staging can recover a failed first refresh without blocking publication wh
     .mockResolvedValueOnce(snapshot([market]));
   expect(await (await loadCrawlPlan()).fetchPrevious()).toEqual(live);
   expect(await (await loadCrawlPlan()).fetchPrevious()).toEqual(live);
-  expect(await (await loadCrawlPlan()).fetchPrevious()).toEqual(snapshot());
+  const repaired = snapshot();
+  repaired.countries[market.code].playlistsValid = false;
+  expect(await (await loadCrawlPlan()).fetchPrevious()).toEqual(repaired);
 });
 
 test('repairing a songs chart preserves its live playlists until their own refresh', async () => {

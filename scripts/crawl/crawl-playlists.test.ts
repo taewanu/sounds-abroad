@@ -47,6 +47,26 @@ function makeDeps(overrides: Partial<PlaylistAxisDeps> = {}): PlaylistAxisDeps {
   };
 }
 
+test('limits in-flight pages and preserves feed order when later pages finish first', async () => {
+  const selected = Array.from({ length: 9 }, (_, i) => applePlaylist('pl.' + i));
+  let active = 0,
+    peak = 0;
+  const deps = makeDeps({
+    fetchPlaylistPage: async (id) => {
+      active++;
+      peak = Math.max(peak, active);
+      await Promise.resolve();
+      if (id === selected[0].id) await Promise.resolve();
+      active--;
+      return [scrapedTrack(id, 1)];
+    },
+  });
+  const result = await crawlCountryPlaylists('xx', selected, deps, now);
+  expect(peak).toBeGreaterThan(1);
+  expect(peak).toBeLessThanOrEqual(4);
+  expect(result.files.map((file) => file.id)).toEqual(selected.map((p) => p.id));
+});
+
 test('returns metadata and a track file for each scraped playlist', async () => {
   const selected = [applePlaylist('pl.a'), applePlaylist('pl.b')];
 

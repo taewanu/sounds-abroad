@@ -541,18 +541,29 @@ async function crawlPlaylistAxis(run: PlaylistAxisRun): Promise<PlaylistAxisRepo
     run.signal?.throwIfAborted();
     const cc = entry.code;
     const prior = previous?.countries[cc];
+    const feed = feeds.get(cc);
     if (run.retainedPlaylistCodes?.has(cc)) {
-      if (prior?.playlistsValid && prior.playlists?.length) {
-        countriesMap[cc].playlists = prior.playlists;
-        countriesMap[cc].playlistsValid = true;
-      }
+      if (prior?.playlistsValid === undefined) continue;
+      const country = countriesMap[cc];
+      const saved = prior.playlistsValid ? (prior.playlists ?? []) : [];
+      const ids = new Set(saved.map((p) => p.id));
+      const eligible = feed
+        ? selectLocalPlaylists(
+            feed.filter((p) => ids.has(p.id)),
+            spread,
+            feeds.size,
+          ).map(({ id, name }) => ({ id, name }))
+        : saved;
+      country.playlistsValid = eligible.length > 0;
+      if (eligible.length) country.playlists = eligible;
+      else delete country.playlists;
+      if (!feed && eligible.length) carried.push(cc);
       continue;
     }
-    const feed = feeds.get(cc);
 
     let attempt: PlaylistAttempt | null = null;
     if (feed) {
-      const selected = selectLocalPlaylists(feed, spread, countries.length);
+      const selected = selectLocalPlaylists(feed, spread, feeds.size);
       const result = await crawlCountryPlaylists(
         cc,
         selected,

@@ -1,4 +1,4 @@
-import { ApplePlaylistsError, type ApplePlaylist } from './apple-playlists';
+import { ApplePlaylistsError, type ApplePlaylist, type fetchPlaylists } from './apple-playlists';
 import { AppleRssError, type AppleRssTrack } from './apple-rss';
 import { withLookupRetry, type BatchLookup } from './lookup-retry';
 import { withRetry } from './retry';
@@ -22,7 +22,7 @@ const defaultSleep = (ms: number): Promise<void> =>
  */
 export function createItunesFetchers(deps: {
   fetchRss: (cc: string) => Promise<AppleRssTrack[]>;
-  fetchPlaylists: (cc: string) => Promise<ApplePlaylist[]>;
+  fetchPlaylists: typeof fetchPlaylists;
   lookupTracks: BatchLookup;
   throttle: Throttle;
   sleep?: (ms: number) => Promise<void>;
@@ -37,15 +37,21 @@ export function createItunesFetchers(deps: {
         sleep,
         shouldRetry: (err) => err instanceof AppleRssError,
       }),
-    // Same host and same retry shape as the songs feed: it answers 504 under
-    // load, and a lost feed costs the country its whole playlist axis.
-    fetchPlaylists: (cc) =>
-      withRetry(() => throttle(() => deps.fetchPlaylists(cc)), {
-        retries: 2,
+    fetchPlaylists: (cc) => {
+      // Small storefronts can return HTTP 500 when the requested list is too long.
+      const smallerDepths = [25, 2];
+      let depth: number | undefined;
+      return withRetry(() => throttle(() => deps.fetchPlaylists(cc, { depth })), {
+        retries: smallerDepths.length,
         backoffMs: 500,
         sleep,
-        shouldRetry: (err) => err instanceof ApplePlaylistsError,
-      }),
+        shouldRetry: (err) => {
+          if (!(err instanceof ApplePlaylistsError)) return false;
+          if (err.status === 500) depth = smallerDepths.shift();
+          return true;
+        },
+      });
+    },
     lookupTracks: withLookupRetry((ids, cc) => throttle(() => deps.lookupTracks(ids, cc)), {
       sleep,
     }),

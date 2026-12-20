@@ -384,14 +384,17 @@ test('off-slot storefronts count towards locality without refreshing their playl
             spotifyUrl: 'https://open.spotify.com/search/a',
           },
         ],
-        playlists: [playlistMeta('pl.prior')],
+        playlists: [playlistMeta('pl.prior'), playlistMeta('pl.gone'), playlistMeta(shared.id)],
         playlistsValid: true,
       }),
     },
   };
   const { deps, uploaded } = makeDeps({
     countries: [due, held],
-    feedsByCc: { [due.code]: [shared, applePlaylist('pl.local')], [held.code]: [shared] },
+    feedsByCc: {
+      [due.code]: [shared, applePlaylist('pl.local')],
+      [held.code]: [shared, applePlaylist('pl.prior'), applePlaylist('pl.new')],
+    },
     fetchPrevious: async () => previous,
   });
   const result = await crawlAll({
@@ -401,10 +404,23 @@ test('off-slot storefronts count towards locality without refreshing their playl
   });
   expect(deps.fetchRss).toHaveBeenCalledExactlyOnceWith(due.code);
   expect(uploaded.map(({ file }) => file.id)).toEqual(['pl.local']);
-  expect(result.chartFile.countries[held.code].playlists).toEqual(
-    previous.countries[held.code].playlists,
-  );
+  expect(result.chartFile.countries[held.code].playlists).toEqual([playlistMeta('pl.prior')]);
   expect(result.carriedPlaylistCodes).toEqual([]);
+});
+
+test('failed feeds cannot inflate the number of storefronts used for locality', async () => {
+  const markets = BASE_COUNTRIES.slice(0, 8);
+  const feedsByCc = Object.fromEntries(
+    markets
+      .slice(0, -1)
+      .map(({ code }, i) => [
+        code,
+        i < 2 ? [applePlaylist('pl.shared')] : [applePlaylist('pl.' + code)],
+      ]),
+  );
+  const { deps, uploaded } = makeDeps({ countries: markets, feedsByCc });
+  await crawlAll(deps);
+  expect(uploaded.some(({ file }) => file.id === 'pl.shared')).toBe(false);
 });
 
 test('a stale songs chart cannot restore playlists that no longer qualify', async () => {

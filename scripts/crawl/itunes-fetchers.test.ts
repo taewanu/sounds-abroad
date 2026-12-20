@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
-import { ApplePlaylistsError } from './apple-playlists';
+import { requestUrl } from '../../src/lib/__fixtures__/request-url';
+import { ApplePlaylistsError, fetchPlaylists } from './apple-playlists';
 import { AppleRssError } from './apple-rss';
 import { createItunesFetchers } from './itunes-fetchers';
 import { ItunesLookupError } from './itunes-lookup';
@@ -140,6 +141,30 @@ test("a failing playlist feed's retry attempts each take their own throttle slot
   for (let i = 1; i < attemptTimes.length; i++) {
     expect(attemptTimes[i] - attemptTimes[i - 1]).toBeGreaterThanOrEqual(GAP_MS);
   }
+});
+
+test('only HTTP 500 reduces playlist depth within the shared retry budget', async () => {
+  const depths: string[] = [];
+  const statuses = [500, 500, 500, 504, 504, 504];
+  const itunes = createItunesFetchers({
+    fetchRss: async () => [],
+    fetchPlaylists: (cc, options) =>
+      fetchPlaylists(cc, {
+        ...options,
+        fetch: async (url) => {
+          depths.push(requestUrl(url).split('/').at(-2)!);
+          return new Response(null, { status: statuses.shift() });
+        },
+      }),
+    lookupTracks: async () => new Map(),
+    throttle: createThrottle(GAP_MS),
+  });
+  for (const cc of ['kr', 'jp']) {
+    const failed = itunes.fetchPlaylists(cc).catch((err: unknown) => err);
+    await vi.runAllTimersAsync();
+    expect(await failed).toBeInstanceOf(ApplePlaylistsError);
+  }
+  expect(depths).toEqual(['100', '25', '2', '100', '100', '100']);
 });
 
 test('a playlist feed that recovers within the retry budget still resolves', async () => {
