@@ -13,6 +13,7 @@ export async function completeCatalog(
     if (chart.valid && chart.tracks.length) publishedAt[code] = Date.parse(live.lastUpdated);
   }
   const missing = EXPANSION_COUNTRIES.filter(({ code }) => !Object.hasOwn(publishedAt, code));
+  let staged = false;
   if (missing.length) {
     const initial = await readInitial().catch(() => {
       console.warn('Initial charts unavailable. Using published charts only.');
@@ -22,10 +23,11 @@ export async function completeCatalog(
       for (const { code } of missing) {
         const chart = initial.countries[code];
         if (!chart?.valid || !chart.tracks.length) continue;
+        staged = true;
         countries[code] = chart;
         publishedAt[code] = Date.parse(initial.lastUpdated);
       }
     }
   }
-  return { chart: { ...live, countries }, publishedAt };
+  return { chart: { ...live, countries }, publishedAt, staged };
 }

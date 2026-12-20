@@ -3,9 +3,10 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { revalidate } from '../app/api/charts/route';
 import { CHARTS, CODE_US } from './__fixtures__';
 import { MUSIC_CHARTS_TAG } from './cache-tags';
-import { cachedCharts } from './cached-charts';
+import { cachedCharts, songSource } from './cached-charts';
 import { COUNTRIES } from './countries';
 import { EXPANSION_COUNTRIES } from './expansion-countries';
+import { countryGem } from './select-gem';
 
 const cacheOptions = vi.hoisted(() => ({}));
 vi.mock('next/cache', () => ({
@@ -37,9 +38,17 @@ test('staged rows fill only missing countries and a complete refresh stops readi
     ...CHARTS,
     countries: Object.fromEntries(EXPANSION_COUNTRIES.map(({ code }) => [code, chart])),
   };
+  const versions = Object.fromEntries(
+    COUNTRIES.map(({ code }) => [code, '00000000-0000-4000-8000-000000000001']),
+  );
   const request = vi
     .fn()
     .mockResolvedValueOnce(Response.json(live))
+    .mockResolvedValueOnce(
+      Response.json(
+        Object.fromEntries(Object.keys(live.countries).map((code) => [code, versions[code]])),
+      ),
+    )
     .mockResolvedValueOnce(Response.json(initial));
   vi.stubGlobal('fetch', request);
   const url = 'https://data.example.com/charts/v1/charts.json';
@@ -47,13 +56,15 @@ test('staged rows fill only missing countries and a complete refresh stops readi
   expect(first.countries[existing.code].name).toBe('Current');
   expect(Object.keys(first.countries)).toHaveLength(COUNTRIES.length);
   expect(request).toHaveBeenNthCalledWith(
-    2,
+    3,
     'https://data.example.com/charts/v1/catalog/initial.json',
     expect.objectContaining({ cache: 'no-store' }),
   );
-  request.mockResolvedValueOnce(Response.json(first));
+  request
+    .mockResolvedValueOnce(Response.json(first))
+    .mockResolvedValueOnce(Response.json(versions));
   expect(await cachedCharts(url)).toEqual(first);
-  expect(request).toHaveBeenCalledTimes(3);
+  expect(request).toHaveBeenCalledTimes(5);
 });
 
 test.each([404, 503])(
@@ -77,4 +88,75 @@ test('a missing live chart cannot be replaced with staged rows', async () => {
     cachedCharts('https://data.example.com/charts/v1/charts.json'),
   ).rejects.toMatchObject({ status: 404 });
   expect(request).toHaveBeenCalledOnce();
+});
+
+test('a staged deep row changes exclusivity and the gem before the first scheduled refresh', async () => {
+  const [market] = EXPANSION_COUNTRIES;
+  const country = CHARTS.countries[CODE_US];
+  const [first, second] = country.tracks;
+  const live = {
+    lastUpdated: CHARTS.lastUpdated,
+    countries: {
+      [CODE_US]: {
+        ...country,
+        tracks: [
+          { ...first, spread: 1 },
+          { ...second, spread: 1 },
+        ],
+      },
+    },
+  };
+  const top = Array.from({ length: 25 }, (_, i) => ({
+    ...first,
+    rank: i + 1,
+    appleUrl: `https://music.apple.com/${market.code}/album/a/1?i=${i + 1}`,
+  }));
+  const staged = {
+    lastUpdated: live.lastUpdated,
+    countries: { [market.code]: { name: market.name, valid: true, tracks: top } },
+  };
+  const tail = {
+    code: market.code,
+    lastUpdated: live.lastUpdated,
+    tracks: [
+      {
+        ...first,
+        rank: 26,
+        spread: 1,
+        appleUrl: first.appleUrl.replace('/' + CODE_US + '/', '/' + market.code + '/'),
+      },
+    ],
+  };
+  const url = 'https://data.example.com/charts/v1/charts.json';
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (address: string) =>
+      Response.json(address === url ? live : address.endsWith('initial.json') ? staged : tail),
+    ),
+  );
+  const combined = await cachedCharts(url);
+  expect(combined.countries[CODE_US].tracks[0].spread).toBe(2);
+  expect(countryGem(combined.countries[CODE_US])?.gem.rank).toBe(2);
+  expect(combined.countries[market.code].tracks).toHaveLength(25);
+  expect((await songSource(url, market.code))?.spread).toEqual([2]);
+});
+
+test('a failed initial tail read leaves the top songs available without serving unrelated ranks', async () => {
+  const [market] = EXPANSION_COUNTRIES;
+  const country = CHARTS.countries[CODE_US];
+  const tracks = Array.from({ length: 25 }, (_, i) => ({ ...country.tracks[0], rank: i + 1 }));
+  const initial = { ...CHARTS, countries: { [market.code]: { ...country, tracks } } };
+  const url = 'https://data.example.com/charts/v1/charts.json';
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (address: string) => {
+      if (address === url) return Response.json(CHARTS);
+      if (address.endsWith('initial.json')) return Response.json(initial);
+      return new Response(null, { status: 503 });
+    }),
+  );
+  const combined = await cachedCharts(url);
+  expect(combined.countries[market.code].tracks).toHaveLength(25);
+  expect(combined.countries[CODE_US].valid).toBe(true);
+  expect(await songSource(url, market.code)).toBeUndefined();
 });

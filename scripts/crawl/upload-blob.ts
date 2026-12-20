@@ -4,14 +4,16 @@ import {
   type PlaylistFile,
   type SongsTailFile,
 } from '../../src/lib/chart-schema';
+import { songsFolder } from '../../src/lib/song-releases';
 import { putJson } from '../lib/object-store';
 import { dataCacheEntrySize } from './data-cache-entry';
 
 export const BLOB_PATHNAME = 'charts/v1/charts.json';
 const PREV_BLOB_PATHNAME = 'charts/v1/charts-prev.json';
 const PLAYLIST_BLOB_PREFIX = 'charts/v1/playlists';
-export function songsTailPath(code: string): string {
-  return `charts/v1/songs/${code}.json`;
+
+export function songsTailPath(code: string, version?: string): string {
+  return `charts/v1/${songsFolder(version)}/${code}.json`;
 }
 
 /**
@@ -46,6 +48,6 @@ export async function uploadPlaylistFile(countryCode: string, file: PlaylistFile
 }
 
 /** Publishes one country's chart beyond the eager rows as its own object. */
-export async function uploadSongsTail(file: SongsTailFile): Promise<string> {
-  return putJson(songsTailPath(file.code), JSON.stringify(file));
+export async function uploadSongsTail(file: SongsTailFile, version: string): Promise<string> {
+  return putJson(songsTailPath(file.code, version), JSON.stringify(file), null);
 }

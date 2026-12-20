@@ -8,6 +8,7 @@ import {
   type SongsTailFile,
 } from './chart-schema';
 import { chartsStoreHeaders } from './charts-store-fetch';
+import { songsFolder, SongReleases } from './song-releases';
 
 /**
  * How long the server waits on the store. Without a bound a hung connection
@@ -161,6 +162,30 @@ export async function fetchPlaylistFile(
 }
 
 /** Reads one country's chart beyond the rows that travel eagerly. */
-export function fetchSongsTail(chartsUrl: string, countryCode: string): Promise<SongsTailFile> {
-  return fetchChartPart(chartsUrl, 'songs', countryCode, SongsTailFileSchema, (file) => file.code);
+export function fetchSongsTail(
+  chartsUrl: string,
+  countryCode: string,
+  version?: string,
+): Promise<SongsTailFile> {
+  return fetchChartPart(
+    chartsUrl,
+    songsFolder(version),
+    countryCode,
+    SongsTailFileSchema,
+    (file) => file.code,
+  );
+}
+
+export async function fetchSongReleases(url: string, path: string) {
+  const res = await fetch(new URL(path, url).href, {
+    cache: 'no-store',
+    signal: AbortSignal.timeout(READ_TIMEOUT_MS),
+    headers: chartsStoreHeaders(),
+  });
+  if (!res.ok) throw new ChartPartFetchError(path, 502, 'Could not read song versions');
+  const parsed = SongReleases.safeParse(await res.json());
+  if (!parsed.success) {
+    throw new ChartPartValidationError(path, parsed.error.issues, 'Invalid song versions');
+  }
+  return parsed.data;
 }

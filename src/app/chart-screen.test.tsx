@@ -488,6 +488,39 @@ describe('ChartScreen', () => {
     expect(replaceState).not.toHaveBeenCalled();
   });
 
+  test.each(['/', countryPath(CODE_BR)])(
+    'a pending country in the query outranks the landing and path at %s',
+    (path) => {
+      const [pending] = EXPANSION_COUNTRIES;
+      mockPathname.value = path;
+      mockSearchParams.value = new URLSearchParams({ cc: pending.code.toUpperCase() });
+
+      renderChartScreen(CHARTS, CODE_US);
+
+      expect(screen.getByRole('status').textContent).toContain(pending.name);
+      expect(globeChartStore.getState().selectedCountry).toBe(pending.code);
+      expect(replaceState).toHaveBeenCalledWith(null, '', countryPath(pending.code));
+    },
+  );
+
+  test('Only here shows availability guidance when a country has no charts', () => {
+    const [pending] = EXPANSION_COUNTRIES;
+    mockPathname.value = countryPath(pending.code);
+    mockSearchParams.value = new URLSearchParams({ mode: 'only_here' });
+
+    renderChartScreen(
+      {
+        ...CHARTS,
+        countries: { ...CHARTS.countries, [pending.code]: emptyCountry(pending.name) },
+      },
+      CODE_US,
+    );
+
+    expect(screen.getByRole('status').textContent).toContain(pending.name);
+    expect(screen.queryByTestId('chart-sheet')).toBeNull();
+    expect(replaceState).not.toHaveBeenCalled();
+  });
+
   test('the mini-player stays usable when back navigation opens a pending market', () => {
     audioEngine.reset();
     const { rerender } = renderChartScreen(REDRAW_CHARTS, DRAW_2);

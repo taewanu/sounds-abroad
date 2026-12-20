@@ -8,6 +8,7 @@ import {
   type Track,
   emptyCountry,
 } from '../../src/lib/chart-schema';
+import { bakeSpread, bakeGem } from '../../src/lib/chart-spread';
 import {
   DEFAULT_LANG,
   commentaryForTrack,
@@ -15,9 +16,7 @@ import {
   type CommentaryStore,
 } from '../../src/lib/commentary-store';
 import { BASE_COUNTRIES, type CountryEntry } from '../../src/lib/countries';
-import { selectGem } from '../../src/lib/select-gem';
 import { spotifySearchUrl } from '../../src/lib/spotify-search-url';
-import { trackKey } from '../../src/lib/track-identity';
 import { ApplePlaylistsError, type ApplePlaylist } from './apple-playlists';
 import { AppleRssError, type AppleRssTrack } from './apple-rss';
 import {
@@ -61,9 +60,10 @@ export interface CrawlAllDeps {
   lookupTracks: BatchLookup;
   spotify?: SpotifyResolution;
   uploadCharts: (chartFile: ChartFile) => Promise<{ url: string; entrySize: number }>;
-  uploadSongsTail: (file: SongsTailFile) => Promise<unknown>;
+  uploadSongsTail: (file: SongsTailFile, unchanged?: boolean) => Promise<unknown>;
   triggerRevalidate: () => Promise<void>;
   fetchPrevious?: () => Promise<ChartFile | null>;
+  readPreviousTail?: (code: string) => Promise<SongsTailFile | null>;
   readRetainedTail?: (code: string) => Promise<SongsTailFile | null>;
   uploadPrevious?: (chartFile: ChartFile) => Promise<unknown>;
   // Resolve an unavailable store as null so carried cards still undergo expiry checks.
@@ -262,7 +262,7 @@ async function publishSongsTails(
 ): Promise<void> {
   const carried = new Set(carriedCodes);
   for (const [code, country] of Object.entries(countriesMap)) {
-    if (carried.has(code)) continue;
+    if (carried.has(code) && !retained.has(code)) continue;
     const tail = country.tracks.slice(EAGER_TRACK_COUNT);
     countriesMap[code] = {
       ...country,
@@ -270,42 +270,16 @@ async function publishSongsTails(
     };
     if (!country.valid) continue;
     const saved = retained.get(code);
-    if (saved && tail.every((track, i) => track.spread === saved.tracks[i].spread)) continue;
+    const unchanged = saved && tail.every((track, i) => track.spread === saved.tracks[i].spread);
     signal?.throwIfAborted();
-    await upload({
-      code,
-      lastUpdated: saved?.lastUpdated ?? now().toISOString(),
-      tracks: tail,
-    });
-  }
-}
-
-export function bakeSpread(countries: ChartFile['countries']): void {
-  const countryCountByKey = new Map<string, number>();
-  for (const country of Object.values(countries)) {
-    const keysInCountry = new Set(country.tracks.map(trackKey));
-    for (const key of keysInCountry) {
-      countryCountByKey.set(key, (countryCountByKey.get(key) ?? 0) + 1);
-    }
-  }
-
-  for (const country of Object.values(countries)) {
-    for (const track of country.tracks) {
-      track.spread = countryCountByKey.get(trackKey(track));
-    }
-  }
-}
-
-// Carried charts lack tail rows, so their saved gem competes with the current eager rows.
-export function bakeGem(countries: ChartFile['countries'], carriedCodes: readonly string[]): void {
-  const carried = new Set(carriedCodes);
-  for (const [code, country] of Object.entries(countries)) {
-    const earlier = carried.has(code) ? country.localGem : undefined;
-    const gem = selectGem(earlier ? [...country.tracks, earlier] : country.tracks)?.gem;
-    const baked = { ...country };
-    delete baked.localGem;
-    if (gem && gem.rank > EAGER_TRACK_COUNT) baked.localGem = { ...gem };
-    countries[code] = baked;
+    await upload(
+      {
+        code,
+        lastUpdated: saved?.lastUpdated ?? now().toISOString(),
+        tracks: tail,
+      },
+      unchanged,
+    );
   }
 }
 
@@ -388,6 +362,7 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
   const retained = new Map<string, SongsTailFile>();
   const lookups: LookupTally = { requested: 0, resolved: 0 };
   const feeds = new Map<string, ApplePlaylist[]>();
+  let attempted = 0;
   for (const entry of countries) {
     deps.signal?.throwIfAborted();
     const prior = previous?.countries[entry.code];
@@ -402,6 +377,7 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
         continue;
       }
     }
+    attempted++;
     const isPlaylistMarket = playlistMarketCodes.has(entry.code);
     if (deps.playlistAxis && isPlaylistMarket) {
       try {
@@ -429,8 +405,15 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
     lookups.resolved += countryLookups.resolved;
 
     if (!country.valid && prior?.valid && prior.tracks.length > 0) {
-      // Recomputing spread and commentary must leave the outgoing snapshot intact.
+      const saved = await deps.readPreviousTail?.(cc);
+      if (deps.readPreviousTail && !saved) {
+        throw new Error(`Cannot recover published tracks for ${cc}`);
+      }
       countriesMap[cc] = structuredClone(prior);
+      if (saved) {
+        retained.set(cc, saved);
+        countriesMap[cc].tracks.push(...structuredClone(saved.tracks));
+      }
       carriedCodes.push(cc);
       console.log(
         `[crawl ${cc}] crawl failed, carried forward last-good (${prior.tracks.length} tracks)`,
@@ -442,11 +425,12 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
     console.log(`[crawl ${cc}] ${country.tracks.length} tracks (valid=${country.valid})`);
   }
 
-  console.log(
-    `[crawl] songs: ${countries.length - retained.size} attempted, ${retained.size} retained`,
-  );
+  console.log(`[crawl] songs: ${attempted} attempted, ${retained.size} reused`);
   bakeSpread(countriesMap);
-  bakeGem(countriesMap, carriedCodes);
+  bakeGem(
+    countriesMap,
+    carriedCodes.filter((code) => !retained.has(code)),
+  );
 
   const playlistAxisRun = deps.playlistAxis
     ? await crawlPlaylistAxis({

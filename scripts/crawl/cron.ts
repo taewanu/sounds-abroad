@@ -9,6 +9,7 @@ import { assertObjectStoreEnv } from '../lib/object-store';
 import { fetchPlaylists } from './apple-playlists';
 import { fetchAppleRss } from './apple-rss';
 import { withCrawlLease } from './crawl-lease';
+import { crawlSlotTime } from './crawl-slot';
 import { createItunesFetchers } from './itunes-fetchers';
 import { lookupTracks } from './itunes-lookup';
 import { loadCrawlPlan } from './market-plan';
@@ -18,7 +19,7 @@ import { crawlAll, summarizeValidity, throwPostPublishFaults, type SpotifyResolu
 import { createSpotifyResolver } from './spotify-resolve';
 import { crawlWithHeartbeat } from './staleness-monitor';
 import { createPlaylistPageThrottle, createSpotifyThrottle, createThrottle } from './throttle';
-import { uploadPlaylistFile, uploadPreviousCharts, uploadSongsTail } from './upload-blob';
+import { uploadPlaylistFile, uploadPreviousCharts } from './upload-blob';
 
 assertObjectStoreEnv('Set them as workflow secrets.');
 
@@ -32,6 +33,7 @@ if (!commentaryUrl) {
 }
 
 async function crawlAndPublish(): Promise<void> {
+  const slotTime = await crawlSlotTime(sleep);
   const result = await withCrawlLease(async (signal) => {
     const spotify: SpotifyResolution | undefined =
       spotifyClientId && spotifyClientSecret
@@ -59,7 +61,7 @@ async function crawlAndPublish(): Promise<void> {
     const pageThrottle = createPlaylistPageThrottle(signal);
     return crawlAll({
       signal,
-      ...(await loadCrawlPlan()),
+      ...(await loadCrawlPlan(slotTime)),
       playlistAxis: {
         fetchPlaylists: itunes.fetchPlaylists,
         fetchPlaylistPage: (id, url) => pageThrottle(() => fetchPlaylistPage(id, url)),
@@ -68,7 +70,6 @@ async function crawlAndPublish(): Promise<void> {
       fetchRss: itunes.fetchRss,
       lookupTracks: itunes.lookupTracks,
       spotify,
-      uploadSongsTail,
       // A missed snapshot delays movement comparisons but should not block fresh charts.
       uploadPrevious: async (chartFile) => {
         try {

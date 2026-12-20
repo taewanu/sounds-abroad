@@ -65,7 +65,7 @@ test('returns the chart tail for a country that resolves', async () => {
 
   expect(res.status).toBe(200);
   await expect(res.json()).resolves.toEqual(songsTailFile);
-  expect(fetchSongsTailMock).toHaveBeenCalledWith(CHARTS_URL, COUNTRY);
+  expect(fetchSongsTailMock).toHaveBeenCalledWith(CHARTS_URL, COUNTRY, undefined);
 });
 
 test('an invalid summary hides an older file even when deeper rows remain in storage', async () => {

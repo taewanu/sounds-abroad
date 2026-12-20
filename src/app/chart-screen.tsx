@@ -60,7 +60,7 @@ import {
 function validateUrlCode(raw: string | null, countries: ChartFile['countries']): string | null {
   if (raw === null) return null;
   const lower = raw.toLowerCase();
-  return Object.hasOwn(countries, lower) ? lower : null;
+  return Object.hasOwn(countries, lower) || countryByCode(lower) ? lower : null;
 }
 
 export interface ChartScreenProps {
@@ -96,14 +96,14 @@ export function ChartScreen({ charts }: ChartScreenProps) {
   const pathCode = countryCodeFromPath(pathname);
   const urlCode =
     validateUrlCode(rawCc, charts.countries) ?? validateUrlCode(pathCode, charts.countries);
-  const pending = urlCode === null && pathCode ? countryByCode(pathCode) : undefined;
+  const pending = urlCode && !charts.countries[urlCode] ? countryByCode(urlCode) : undefined;
   const [clientLandingSnapshot] = useState(() => createLandingSnapshot(charts.countries));
   const landingCode = useSyncExternalStore(
     emptySubscribe,
     clientLandingSnapshot,
     serverLandingSnapshot,
   );
-  const countryCode = pending?.code ?? urlCode ?? landingCode;
+  const countryCode = urlCode ?? landingCode;
   const pendingCountry = useMemo(() => (pending ? emptyCountry(pending.name) : null), [pending]);
 
   // Publish the resolved country to the globe. The globe is a layout backdrop,
@@ -297,7 +297,7 @@ function ChartScreenInner({
   useEffect(() => {
     openChartRef.current = openChart;
   }, [openChart]);
-  const waiting = !Object.hasOwn(charts.countries, countryCode);
+  const waiting = country.tracks.length === 0 && !country.playlists?.length;
   const [snap, setSnap] = useState<SnapState>('peek');
   const [scrollSignal, setScrollSignal] = useState(0);
   const [focusIntent, setFocusIntent] = useState<{

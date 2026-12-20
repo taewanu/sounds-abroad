@@ -2,7 +2,7 @@ import * as Sentry from '@sentry/nextjs';
 
 import { CHART_LIFETIME, MISCONFIGURED_MESSAGE, NEVER_STORE, json } from '@/lib/api-response';
 import { MUSIC_CHARTS_TAG } from '@/lib/cache-tags';
-import { chartPublishedAt } from '@/lib/cached-charts';
+import { songSource } from '@/lib/cached-charts';
 import { ChartPartFetchError, ChartPartValidationError, fetchSongsTail } from '@/lib/chart-parts';
 import { ChartsFetchError, ChartsValidationError } from '@/lib/charts-client';
 
@@ -32,11 +32,23 @@ export async function readSongsTail(
   }
 
   try {
-    const publishedAt = await chartPublishedAt(chartsUrl, cc);
-    if (publishedAt === undefined) return json({ error: 'no deeper chart' }, 404, CHART_LIFETIME);
-    const file = await fetchSongsTail(chartsUrl, cc);
-    if (Date.parse(file.lastUpdated) > publishedAt)
+    const source = await songSource(chartsUrl, cc);
+    if (!source) return json({ error: 'no deeper chart' }, 404, CHART_LIFETIME);
+    const file = await fetchSongsTail(chartsUrl, cc, source.version);
+    if (Date.parse(file.lastUpdated) > source.publishedAt) {
       return json({ error: 'no deeper chart' }, 404, NEVER_STORE);
+    }
+    if (source.spread) {
+      const counts = source.spread;
+      if (counts.length !== file.tracks.length) {
+        return json({ error: 'inconsistent chart' }, 502, NEVER_STORE);
+      }
+      return json(
+        { ...file, tracks: file.tracks.map((track, i) => ({ ...track, spread: counts[i] })) },
+        200,
+        CHART_LIFETIME,
+      );
+    }
     return json(file, 200, CHART_LIFETIME);
   } catch (err) {
     if (err instanceof ChartPartFetchError && err.status === 404) {

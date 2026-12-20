@@ -1,18 +1,25 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 
 import { CHARTS, CODE_US } from '../../src/lib/__fixtures__';
-import { emptyCountry, type ChartFile } from '../../src/lib/chart-schema';
+import { ChartFileSchema, emptyCountry, type ChartFile } from '../../src/lib/chart-schema';
 import { BASE_COUNTRIES, COUNTRIES } from '../../src/lib/countries';
 import { EXPANSION_COUNTRIES } from '../../src/lib/expansion-countries';
 import { getJson, getJsonSnapshot, putJson } from '../lib/object-store';
+import { AppleRssError } from './apple-rss';
 import { loadCrawlPlan, retainedCodesAt } from './market-plan';
+import { crawlAll } from './run';
 
 vi.mock('../lib/object-store', () => ({
   getJson: vi.fn(),
   getJsonSnapshot: vi.fn(),
   putJson: vi.fn(),
 }));
-beforeEach(() => vi.resetAllMocks());
+const version = '00000000-0000-4000-8000-000000000001';
+const versions = Object.fromEntries(COUNTRIES.map(({ code }) => [code, version]));
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(getJson).mockResolvedValue(versions);
+});
 
 function snapshot(entries = COUNTRIES): ChartFile {
   return {
@@ -32,6 +39,10 @@ test('a refresh publishes the whole catalogue and keeps staged rows on the first
   expect(plan.countries).toEqual(COUNTRIES);
   expect(await plan.fetchPrevious()).toEqual(snapshot());
   expect(getJson).toHaveBeenCalledWith('charts/v1/catalog/initial.json');
+  await expect(plan.uploadCharts(snapshot())).rejects.toThrow('Missing song file');
+  for (const { code } of COUNTRIES) {
+    await plan.uploadSongsTail({ code, lastUpdated: live.lastUpdated, tracks: [] }, true);
+  }
   await plan.uploadCharts(snapshot());
   expect(putJson).toHaveBeenCalledWith(
     'charts/v1/charts.json',
@@ -45,7 +56,9 @@ test('a complete live chart needs no staging read', async () => {
   vi.mocked(getJsonSnapshot).mockResolvedValue({ value: current, etag: 'live' });
   const plan = await loadCrawlPlan();
   expect(await plan.fetchPrevious()).toEqual(current);
-  expect(getJson).not.toHaveBeenCalled();
+  expect(getJson).toHaveBeenCalledExactlyOnceWith(
+    `charts/v1/songs/releases/${Date.parse(current.lastUpdated)}.json`,
+  );
 });
 
 test('a missing object permits a first publication but an invalid snapshot stops a refresh', async () => {
@@ -98,7 +111,7 @@ test('only matching, published tails can replace a feed request', async () => {
   const code = retained.code;
   const file = { code, lastUpdated: live.lastUpdated, tracks: [] };
   expect(await plan.readRetainedTail(due.code)).toBeNull();
-  expect(getJson).not.toHaveBeenCalled();
+  expect(getJson).toHaveBeenCalledTimes(1);
   vi.mocked(getJson).mockRejectedValueOnce(new Error('offline'));
   expect(await plan.readRetainedTail(code)).toBeNull();
   for (const bad of [
@@ -113,7 +126,7 @@ test('only matching, published tails can replace a feed request', async () => {
   }
   vi.mocked(getJson).mockResolvedValueOnce(file);
   expect(await plan.readRetainedTail(code)).toEqual(file);
-  expect(getJson).toHaveBeenCalledWith(`charts/v1/songs/${code}.json`);
+  expect(getJson).toHaveBeenCalledWith(`charts/v1/songs/${version}/${code}.json`);
 });
 
 test('staging can recover a failed first refresh without blocking publication when unreadable', async () => {
@@ -123,7 +136,9 @@ test('staging can recover a failed first refresh without blocking publication wh
   vi.mocked(getJsonSnapshot).mockResolvedValue({ value: live, etag: 'live' });
   vi.mocked(getJson)
     .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValueOnce(versions)
     .mockResolvedValueOnce({})
+    .mockResolvedValueOnce(versions)
     .mockResolvedValueOnce(snapshot([market]));
   expect(await (await loadCrawlPlan()).fetchPrevious()).toEqual(live);
   expect(await (await loadCrawlPlan()).fetchPrevious()).toEqual(live);
@@ -137,6 +152,7 @@ test('a chart recovered from an invalid live entry always requests a fresh feed'
   vi.mocked(getJsonSnapshot).mockResolvedValue({ value: live, etag: 'live' });
   vi.mocked(getJson)
     .mockResolvedValueOnce(snapshot([market]))
+    .mockResolvedValueOnce(versions)
     .mockResolvedValueOnce({
       code: market.code,
       lastUpdated: live.lastUpdated,
@@ -161,4 +177,62 @@ test('only tails published with the initial catalogue can supply missing live ma
   const plan = await loadCrawlPlan(new Date('2026-01-01T04:17:00Z'));
   expect(await plan.readRetainedTail(market.code)).toEqual(file);
   expect(await plan.readRetainedTail(market.code)).toBeNull();
+});
+
+test('interrupted publication cannot mix a new tail or new spread with an older chart', async () => {
+  const market = EXPANSION_COUNTRIES[0];
+  const code = market.code;
+  const song = CHARTS.countries[CODE_US].tracks[0];
+  const rows = Array.from({ length: 26 }, (_, i) => ({
+    ...song,
+    rank: i + 1,
+    spread: 1,
+    appleUrl: `https://music.apple.com/${code}/album/a/1?i=${i + 1}`,
+  }));
+  let current = snapshot([market]);
+  current.countries[code].tracks = rows.slice(0, 25);
+  const previousTail = { code, lastUpdated: current.lastUpdated, tracks: rows.slice(25) };
+  const files = new Map<string, unknown>([
+    ['charts/v1/songs/releases/' + Date.parse(current.lastUpdated) + '.json', { [code]: version }],
+    [`charts/v1/songs/${version}/${code}.json`, previousTail],
+  ]);
+  vi.mocked(getJsonSnapshot).mockImplementation(async () => ({ value: current, etag: 'current' }));
+  vi.mocked(getJson).mockImplementation(async (key) => files.get(key) ?? null);
+  let interrupt = true;
+  vi.mocked(putJson).mockImplementation(async (key, body, etag) => {
+    if (key === 'charts/v1/charts.json') {
+      if (interrupt) throw new Error('interrupted');
+      current = ChartFileSchema.parse(JSON.parse(body));
+    } else {
+      if (files.has(key) || etag !== null) throw new Error('overwriting a published file');
+      files.set(key, JSON.parse(body));
+    }
+    return 'uploaded';
+  });
+  const start = new Date('2026-06-03T04:17:00Z');
+  const interrupted = await loadCrawlPlan(start);
+  await interrupted.uploadSongsTail({
+    ...previousTail,
+    tracks: [{ ...rows[24], rank: 26, spread: 2 }],
+  });
+  await expect(
+    interrupted.uploadCharts({ ...current, lastUpdated: start.toISOString() }),
+  ).rejects.toThrow('interrupted');
+  interrupt = false;
+  const retry = new Date('2026-06-04T04:17:00Z');
+  const result = await crawlAll({
+    ...(await loadCrawlPlan(retry)),
+    countries: [market],
+    now: () => retry,
+    fetchRss: async () => {
+      throw new AppleRssError(code, 'offline');
+    },
+    lookupTracks: async () => new Map(),
+    triggerRevalidate: async () => {},
+  });
+  expect(result.carriedCodes).toEqual([code]);
+  const next = await loadCrawlPlan(new Date('2026-06-04T11:17:00Z'));
+  const retained = await next.readRetainedTail(code);
+  expect(retained).toEqual(previousTail);
+  expect(current.countries[code].tracks.at(-1)?.appleUrl).not.toBe(retained?.tracks[0].appleUrl);
 });

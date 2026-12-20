@@ -8,6 +8,7 @@ import {
   type SongsTailFile,
   type Track,
 } from '../../src/lib/chart-schema';
+import { bakeGem } from '../../src/lib/chart-spread';
 import {
   COMMENTARY_EXPIRY_MS,
   commentaryKey,
@@ -21,7 +22,6 @@ import { DATA_CACHE_TARGET_SIZE } from './data-cache-entry';
 import { ItunesLookupError, type LookupResult } from './itunes-lookup';
 import type { BatchLookup } from './lookup-retry';
 import {
-  bakeGem,
   CacheHeadroomError,
   crawlAll,
   crawlCountry,
@@ -1219,11 +1219,10 @@ test.each([1, 2])(
     expect(result.chartFile.countries[daily.code].tracks).toHaveLength(EAGER_TRACK_COUNT);
     expect(previous.countries[daily.code].tracks).toHaveLength(EAGER_TRACK_COUNT);
     expect(row.spread).toBe(spread);
-    const writes = vi
-      .mocked(deps.uploadSongsTail)
-      .mock.calls.map(([file]) => file)
-      .filter((file) => file.code === daily.code);
-    expect(writes).toEqual(spread === 1 ? [{ ...tail, tracks: [{ ...row, spread: 2 }] }] : []);
+    expect(deps.uploadSongsTail).toHaveBeenCalledWith(
+      { ...tail, tracks: [{ ...row, spread: 2 }] },
+      spread === 2,
+    );
   },
 );
 
