@@ -59,7 +59,10 @@ export interface CrawlAllDeps {
   fetchRss: (cc: string) => Promise<AppleRssTrack[]>;
   lookupTracks: BatchLookup;
   spotify?: SpotifyResolution;
-  uploadCharts: (chartFile: ChartFile) => Promise<{ url: string; entrySize: number }>;
+  uploadCharts: (
+    chartFile: ChartFile,
+    unavailable: readonly string[],
+  ) => Promise<{ url: string; entrySize: number }>;
   uploadSongsTail: (file: SongsTailFile, unchanged?: boolean) => Promise<unknown>;
   triggerRevalidate: () => Promise<void>;
   fetchPrevious?: () => Promise<ChartFile | null>;
@@ -406,9 +409,6 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
 
     if (!country.valid && prior?.valid && prior.tracks.length > 0) {
       const saved = await deps.readPreviousTail?.(cc);
-      if (deps.readPreviousTail && !saved) {
-        throw new Error(`Cannot recover published tracks for ${cc}`);
-      }
       countriesMap[cc] = structuredClone(prior);
       if (saved) {
         retained.set(cc, saved);
@@ -427,10 +427,8 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
 
   console.log(`[crawl] songs: ${attempted} attempted, ${retained.size} reused`);
   bakeSpread(countriesMap);
-  bakeGem(
-    countriesMap,
-    carriedCodes.filter((code) => !retained.has(code)),
-  );
+  const unavailable = carriedCodes.filter((code) => !retained.has(code));
+  bakeGem(countriesMap, unavailable);
 
   const playlistAxisRun = deps.playlistAxis
     ? await crawlPlaylistAxis({
@@ -476,7 +474,7 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
     await deps.uploadPrevious(previous);
   }
 
-  const { url, entrySize } = await uploadCharts(chartFile);
+  const { url, entrySize } = await uploadCharts(chartFile, unavailable);
   console.log(`[crawl] uploaded → ${url}`);
   console.log(`[crawl] lookups: ${lookups.resolved}/${lookups.requested} ids resolved`);
   console.log(

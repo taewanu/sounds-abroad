@@ -17,10 +17,23 @@ interface SongSource {
   spread?: number[];
 }
 
+interface CatalogueEntry {
+  packed: string;
+  sources: Record<string, SongSource>;
+}
+
+// A rejected cache fill keeps the next read eligible to recover missing ranks.
+class IncompleteCatalogue extends Error {
+  constructor(readonly entry: CatalogueEntry) {
+    super('Initial song ranks unavailable');
+  }
+}
+
 const TAIL_BATCH_SIZE = 12;
 
 async function combineRankings(url: string, chart: ChartFile, sources: Record<string, SongSource>) {
   const entries = Object.entries(sources);
+  const missing = new Set<string>();
   const countries = structuredClone(chart.countries);
   for (let i = 0; i < entries.length; i += TAIL_BATCH_SIZE) {
     await Promise.all(
@@ -30,7 +43,7 @@ async function combineRankings(url: string, chart: ChartFile, sources: Record<st
         const file = await fetchSongsTail(url, code, source.version).catch(() => null);
         if (!file || Date.parse(file.lastUpdated) > source.publishedAt) {
           console.warn(`[charts] unavailable ranks for ${code} during initial publication`);
-          delete sources[code];
+          missing.add(code);
           return;
         }
         country.tracks.push(...file.tracks);
@@ -38,22 +51,23 @@ async function combineRankings(url: string, chart: ChartFile, sources: Record<st
     );
   }
   bakeSpread(countries);
-  bakeGem(
-    countries,
-    entries.filter(([code]) => !sources[code]).map(([code]) => code),
-  );
+  bakeGem(countries, [...missing]);
   for (const [code, source] of entries) {
     const country = countries[code];
     const prior = chart.countries[code].localGem;
     if (prior?.commentary && country.localGem && sameTrack(prior, country.localGem)) {
       country.localGem.commentary = prior.commentary;
     }
-    source.spread = country.tracks.splice(EAGER_TRACK_COUNT).map((track) => track.spread ?? 1);
+    if (!missing.has(code)) {
+      source.spread = country.tracks.splice(EAGER_TRACK_COUNT).map((track) => track.spread ?? 1);
+    }
   }
-  return { ...chart, countries };
+  const entry = { packed: packChart(JSON.stringify({ ...chart, countries })), sources };
+  if (missing.size) throw new IncompleteCatalogue(entry);
+  return entry;
 }
 
-const packedCharts = unstable_cache(
+const fillCatalogue = unstable_cache(
   async (url: string) => {
     const live = await fetchCharts(url);
     const path = releasePath(live);
@@ -64,17 +78,27 @@ const packedCharts = unstable_cache(
     const sources: Record<string, SongSource> = {};
     for (const [code, time] of Object.entries(publishedAt)) {
       const version = versions[code];
+      if (version === null) continue;
       if (path && live.countries[code]?.valid && !version) {
         throw new Error('Missing song version for ' + code);
       }
       sources[code] = { publishedAt: time, version };
     }
-    const result = staged ? await combineRankings(url, chart, sources) : chart;
-    return { packed: packChart(JSON.stringify(result)), sources };
+    if (staged) return combineRankings(url, chart, sources);
+    return { packed: packChart(JSON.stringify(chart)), sources };
   },
   ['published-song-versions', COUNTRIES.map(({ code }) => code).join('-')],
   { tags: [MUSIC_CHARTS_TAG], revalidate: 86400 },
 );
+
+async function packedCharts(url: string) {
+  try {
+    return await fillCatalogue(url);
+  } catch (error) {
+    if (error instanceof IncompleteCatalogue) return error.entry;
+    throw error;
+  }
+}
 
 export async function cachedCharts(url: string): Promise<ChartFile> {
   return JSON.parse(unpackChart((await packedCharts(url)).packed)) as ChartFile;

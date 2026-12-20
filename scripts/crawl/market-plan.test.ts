@@ -4,6 +4,7 @@ import { CHARTS, CODE_US } from '../../src/lib/__fixtures__';
 import { ChartFileSchema, emptyCountry, type ChartFile } from '../../src/lib/chart-schema';
 import { BASE_COUNTRIES, COUNTRIES } from '../../src/lib/countries';
 import { EXPANSION_COUNTRIES } from '../../src/lib/expansion-countries';
+import { SongReleases } from '../../src/lib/song-releases';
 import { getJson, getJsonSnapshot, putJson } from '../lib/object-store';
 import { AppleRssError } from './apple-rss';
 import { loadCrawlPlan, retainedCodesAt } from './market-plan';
@@ -235,4 +236,44 @@ test('interrupted publication cannot mix a new tail or new spread with an older 
   const retained = await next.readRetainedTail(code);
   expect(retained).toEqual(previousTail);
   expect(current.countries[code].tracks.at(-1)?.appleUrl).not.toBe(retained?.tracks[0].appleUrl);
+});
+
+test('an unavailable staged tail keeps the saved top songs and allows other markets to publish', async () => {
+  const [fresh, missing] = EXPANSION_COUNTRIES;
+  const old = snapshot(BASE_COUNTRIES);
+  const staged = snapshot([missing]);
+  const files = new Map<string, unknown>([['charts/v1/catalog/initial.json', staged]]);
+  vi.mocked(getJsonSnapshot).mockImplementation(async () => ({
+    value: files.get('charts/v1/charts.json') ?? old,
+    etag: 'live',
+  }));
+  vi.mocked(getJson).mockImplementation(async (key) => files.get(key) ?? null);
+  vi.mocked(putJson).mockImplementation(async (key, body) => {
+    files.set(key, JSON.parse(body));
+    return 'saved';
+  });
+  const started = new Date('2026-06-03T04:17:00Z');
+  const row = CHARTS.countries[CODE_US].tracks[0];
+  const result = await crawlAll({
+    ...(await loadCrawlPlan(started)),
+    countries: [missing, fresh],
+    now: () => started,
+    fetchRss: async (code) => {
+      if (code === missing.code) throw new AppleRssError(code, 'offline');
+      return [{ ...row, id: '1', name: 'new song' }];
+    },
+    lookupTracks: async () =>
+      new Map([['1', { id: '1', previewUrl: 'https://audio-ssl.itunes.apple.com/preview/1.m4a' }]]),
+    triggerRevalidate: async () => {},
+  });
+  expect(result.carriedCodes).toEqual([missing.code]);
+  expect(result.chartFile.countries[fresh.code].tracks[0].name).toBe('new song');
+  expect(result.chartFile.countries[missing.code].tracks[0].name).toBe(row.name);
+  const published = SongReleases.parse(
+    files.get('charts/v1/songs/releases/' + started.getTime() + '.json'),
+  );
+  expect(published[missing.code]).toBeNull();
+  expect(published[fresh.code]).toBeTypeOf('string');
+  const next = await loadCrawlPlan(new Date('2026-06-03T16:17:00Z'));
+  expect(await next.readRetainedTail(missing.code)).toBeNull();
 });

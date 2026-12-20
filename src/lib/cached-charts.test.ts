@@ -9,15 +9,21 @@ import { EXPANSION_COUNTRIES } from './expansion-countries';
 import { countryGem } from './select-gem';
 
 const cacheOptions = vi.hoisted(() => ({}));
+const cacheWrite = vi.hoisted(() => vi.fn());
 vi.mock('next/cache', () => ({
   unstable_cache: (fn: (url: string) => Promise<string>, _keys: string[], options: object) => {
     Object.assign(cacheOptions, options);
-    return fn;
+    return async (url: string) => {
+      const value = await fn(url);
+      cacheWrite();
+      return value;
+    };
   },
 }));
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  cacheWrite.mockClear();
 });
 
 test('the packed cache follows the route fallback and refresh tag', () => {
@@ -141,7 +147,7 @@ test('a staged deep row changes exclusivity and the gem before the first schedul
   expect((await songSource(url, market.code))?.spread).toEqual([2]);
 });
 
-test('a failed initial tail read leaves the top songs available without serving unrelated ranks', async () => {
+test('a failed initial tail read leaves top songs available and recovers on the next request', async () => {
   const [market] = EXPANSION_COUNTRIES;
   const country = CHARTS.countries[CODE_US];
   const tracks = Array.from({ length: 25 }, (_, i) => ({ ...country.tracks[0], rank: i + 1 }));
@@ -158,5 +164,20 @@ test('a failed initial tail read leaves the top songs available without serving 
   const combined = await cachedCharts(url);
   expect(combined.countries[market.code].tracks).toHaveLength(25);
   expect(combined.countries[CODE_US].valid).toBe(true);
-  expect(await songSource(url, market.code)).toBeUndefined();
+  expect(cacheWrite).not.toHaveBeenCalled();
+  const recovered = {
+    code: market.code,
+    lastUpdated: initial.lastUpdated,
+    tracks: [{ ...tracks[0], rank: 26 }],
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (address: string) =>
+      Response.json(
+        address === url ? CHARTS : address.endsWith('initial.json') ? initial : recovered,
+      ),
+    ),
+  );
+  expect((await songSource(url, market.code))?.spread).toHaveLength(1);
+  expect(cacheWrite).toHaveBeenCalledOnce();
 });

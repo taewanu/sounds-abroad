@@ -423,7 +423,7 @@ test('crawlAll assembles a valid ChartFile, uploads once, and revalidates once',
     expect(parsed.countries[code].tracks).toHaveLength(fakeRssFor(code).length);
   }
   expect(deps.uploadCharts).toHaveBeenCalledTimes(1);
-  expect(deps.uploadCharts).toHaveBeenCalledWith(result.chartFile);
+  expect(deps.uploadCharts).toHaveBeenCalledWith(result.chartFile, []);
   expect(deps.triggerRevalidate).toHaveBeenCalledTimes(1);
   expect(result.carriedCodes).toEqual([]);
 });

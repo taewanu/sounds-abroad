@@ -47,13 +47,13 @@ export async function loadCrawlPlan(now = new Date()) {
   const path = live && releasePath(live);
   const published = path ? SongReleases.parse(await getJson('charts/v1/' + path)) : {};
   const generation = randomUUID();
-  const versions: Record<string, string> = {};
+  const versions: Record<string, string | null> = {};
 
   async function readPreviousTail(code: string) {
     const publishedAt = catalog?.publishedAt[code];
     if (publishedAt === undefined) return null;
     const version = published[code];
-    if (path && live?.countries[code]?.valid && !version) return null;
+    if (version === null || (path && live?.countries[code]?.valid && !version)) return null;
     const stored = await getJson(songsTailPath(code, version)).catch(() => null);
     const result = SongsTailFileSchema.safeParse(stored);
     if (!result.success || result.data.code !== code) return null;
@@ -92,11 +92,12 @@ export async function loadCrawlPlan(now = new Date()) {
       await uploadSongsTail(file, generation);
       versions[file.code] = generation;
     },
-    async uploadCharts(chart: ChartFile) {
+    async uploadCharts(chart: ChartFile, unavailable: readonly string[] = []) {
+      for (const code of unavailable) versions[code] = published[code] ?? null;
       const nextPath = releasePath(chart);
       if (!nextPath) throw new Error('Cannot publish an incomplete catalogue.');
       for (const [code, country] of Object.entries(chart.countries)) {
-        if (country.valid && country.tracks.length && !versions[code]) {
+        if (country.valid && country.tracks.length && !Object.hasOwn(versions, code)) {
           throw new Error('Missing song file for ' + code);
         }
       }
