@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 
 import { CHARTS } from './__fixtures__';
 import { emptyCountry } from './chart-schema';
-import { COUNTRIES } from './countries';
+import { BASE_COUNTRIES, COUNTRIES } from './countries';
 import { addVisited, codesWithTracks, pickShuffleCountry, weightedDraw } from './fairness-draw';
 
 const EVERY_CODE = COUNTRIES.map((c) => c.code);
@@ -125,12 +125,17 @@ test('pickShuffleCountry ignores a visited country outside the drawable set', ()
   expect(draws(new Set(withoutTracks))).toEqual(draws(new Set()));
 });
 
-test('pickShuffleCountry draws from every listed country when none is drawable', () => {
+test('pickShuffleCountry falls back to baseline countries before charts load', () => {
   const excluded = EVERY_CODE[0];
 
   for (let r = 0; r < 1; r += 0.02) {
     expect(pickShuffleCountry(new Set(), [excluded], [], () => r)).toBe(
-      pickShuffleCountry(new Set(), [excluded], EVERY_CODE, () => r),
+      pickShuffleCountry(
+        new Set(),
+        [excluded],
+        BASE_COUNTRIES.map((c) => c.code),
+        () => r,
+      ),
     );
   }
 });

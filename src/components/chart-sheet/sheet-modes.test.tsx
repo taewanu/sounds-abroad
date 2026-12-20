@@ -290,6 +290,24 @@ describe('ChartSheet chart modes', () => {
     expect(container.querySelector('[data-gem-gone]')).toBeNull();
   });
 
+  test.each([
+    [song(1), song(2, 3)],
+    [song(1, 3), song(2)],
+  ])(
+    'uncounted songs keep Most played available without claiming every song is shared (%#)',
+    (first, second) => {
+      const tracks = [first];
+      renderSheet({ tracks, tail: [second] }, { ...COUNTRY, tracks });
+      expect(listedNames()).toEqual(['Song 1', 'Song 2']);
+      openOnlyHere();
+      expect(screen.queryByText('Nothing is only here today')).toBeNull();
+      expect(screen.queryByText('Only here is temporarily unavailable.')).not.toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Most played' }));
+      expect(screen.queryByText('Only here is temporarily unavailable.')).toBeNull();
+      expect(listedNames()).toEqual(['Song 1', 'Song 2']);
+    },
+  );
+
   test('an empty only here says so rather than looking unloaded', () => {
     const shared = [song(1, 4), song(2, 9)];
     renderSheet({ tracks: shared, tail: [] }, { ...COUNTRY, tracks: shared });

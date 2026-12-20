@@ -7,7 +7,6 @@ export interface LatLon {
   lon: number;
 }
 
-// One label is placed per country, so 0.05° (about 5 km) is finer than any name can show.
 const PRECISION_DEG = 0.05;
 
 /**
@@ -28,9 +27,25 @@ export function countryLabelPoint(rings: CountryRings, near: LatLon): LatLon {
   // polylabel counts a point inside any ring it is given as land, so a smaller island
   // could win the search; only the largest ring and the rings it encloses go in.
   const landmass = [outer, ...rest.filter((ring) => isInsideRing(outer, ring[0]))];
-  const [planeX, lat] = polylabel(landmass, PRECISION_DEG);
+  const [planeX, lat] = polylabel(landmass, precisionFor(outer));
   const lon = planeX / xScale;
   return { lat, lon: lon - Math.round(lon / 360) * 360 };
+}
+
+// Polylabel returns a bounding-box corner when the precision exceeds the shorter side.
+function precisionFor(ring: [number, number][]): number {
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const [x, y] of ring) {
+    minX = Math.min(minX, x);
+    maxX = Math.max(maxX, x);
+    minY = Math.min(minY, y);
+    maxY = Math.max(maxY, y);
+  }
+  const shorterSide = Math.min(maxX - minX, maxY - minY);
+  return shorterSide > 0 ? Math.min(PRECISION_DEG, shorterSide / 10) : PRECISION_DEG;
 }
 
 function ringArea(ring: [number, number][]): number {

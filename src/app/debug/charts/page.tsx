@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation';
 
-import { fetchCharts } from '@/lib/charts-client';
+import { cachedCharts } from '@/lib/cached-charts';
 
 export default async function DebugChartsPage() {
   if (process.env.ENABLE_DEBUG !== '1') {
@@ -11,7 +11,7 @@ export default async function DebugChartsPage() {
     notFound();
   }
 
-  const charts = await fetchCharts(url);
+  const charts = await cachedCharts(url);
 
   return (
     <main className="min-h-dvh bg-void px-6 py-10 font-mono text-xs text-fg-1">

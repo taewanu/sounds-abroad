@@ -23,7 +23,7 @@ import { findAdjacentPlayable } from '@/lib/adjacent-playable';
 import { track as trackEvent } from '@/lib/analytics';
 import { DEFAULT_CHART_MODE, songsChartRows, withPlaying, type ChartMode } from '@/lib/chart-mode';
 import { isPlaylistRef, SONGS_CHART, type ChartRef } from '@/lib/chart-ref';
-import type { ChartFile, ChartTrack, Country } from '@/lib/chart-schema';
+import { emptyCountry, type ChartFile, type ChartTrack, type Country } from '@/lib/chart-schema';
 import {
   CHART_PARAM,
   chartFromUrl,
@@ -33,6 +33,7 @@ import {
   MODE_PARAM,
   modeFromUrl,
 } from '@/lib/chart-url';
+import { countryByCode } from '@/lib/country-code';
 import {
   backRollTarget,
   firstPlayable,
@@ -59,7 +60,7 @@ import {
 function validateUrlCode(raw: string | null, countries: ChartFile['countries']): string | null {
   if (raw === null) return null;
   const lower = raw.toLowerCase();
-  return Object.hasOwn(countries, lower) ? lower : null;
+  return Object.hasOwn(countries, lower) || countryByCode(lower) ? lower : null;
 }
 
 export interface ChartScreenProps {
@@ -92,9 +93,10 @@ export function ChartScreen({ charts }: ChartScreenProps) {
   // An explicit ?cc= outranks the path segment: legacy links carry the query,
   // and honouring it keeps them landing where they point even when they reach
   // the client unredirected; the canonical writer then relabels to the path.
+  const pathCode = countryCodeFromPath(pathname);
   const urlCode =
-    validateUrlCode(rawCc, charts.countries) ??
-    validateUrlCode(countryCodeFromPath(pathname), charts.countries);
+    validateUrlCode(rawCc, charts.countries) ?? validateUrlCode(pathCode, charts.countries);
+  const pending = urlCode && !charts.countries[urlCode] ? countryByCode(urlCode) : undefined;
   const [clientLandingSnapshot] = useState(() => createLandingSnapshot(charts.countries));
   const landingCode = useSyncExternalStore(
     emptySubscribe,
@@ -102,12 +104,12 @@ export function ChartScreen({ charts }: ChartScreenProps) {
     serverLandingSnapshot,
   );
   const countryCode = urlCode ?? landingCode;
+  const pendingCountry = useMemo(() => (pending ? emptyCountry(pending.name) : null), [pending]);
 
   // Publish the resolved country to the globe. The globe is a layout backdrop,
   // so its own URL hooks never see a client-side country change; this page
   // child does, and forwards it across the globe-chart store.
   useEffect(() => {
-    if (countryCode === null) return;
     globeChartStore.getState().setSelectedCountry(countryCode);
   }, [countryCode]);
 
@@ -126,8 +128,8 @@ export function ChartScreen({ charts }: ChartScreenProps) {
   }, [charts.countries]);
 
   if (countryCode === null) return null;
-
-  const urlChart = chartFromUrl(rawChart, charts.countries[countryCode]);
+  const country = pendingCountry ?? charts.countries[countryCode];
+  const urlChart = chartFromUrl(rawChart, country);
   // What the URL would have to carry to already name this chart, so the
   // canonical check fails for a bare `/`, an invalid code, a leftover ?cc=
   // query, or a chart parameter this country does not carry.
@@ -141,7 +143,7 @@ export function ChartScreen({ charts }: ChartScreenProps) {
   return (
     <AudioStoreProvider>
       <ChartScreenInner
-        country={charts.countries[countryCode]}
+        country={country}
         countryCode={countryCode}
         charts={charts}
         urlChart={urlChart}
@@ -295,6 +297,7 @@ function ChartScreenInner({
   useEffect(() => {
     openChartRef.current = openChart;
   }, [openChart]);
+  const waiting = country.tracks.length === 0 && !country.playlists?.length;
   const [snap, setSnap] = useState<SnapState>('peek');
   const [scrollSignal, setScrollSignal] = useState(0);
   const [focusIntent, setFocusIntent] = useState<{
@@ -398,8 +401,8 @@ function ChartScreenInner({
   // full = read mode: tell the globe to suspend its spin so a leftover fling
   // can't settle a new country while the chart covers it.
   useEffect(() => {
-    globeChartStore.getState().setReadMode(snap === 'full');
-  }, [snap]);
+    globeChartStore.getState().setReadMode(!waiting && snap === 'full');
+  }, [snap, waiting]);
 
   // Release read mode if the chart unmounts (e.g. a route change) while at full,
   // so the globe in the layout isn't left suspended with no sheet over it.
@@ -836,22 +839,31 @@ function ChartScreenInner({
 
   return (
     <>
-      <ChartSheet
-        country={country}
-        chart={chart}
-        countryCode={countryCode}
-        mode={mode}
-        onModeChange={setMode}
-        snap={snap}
-        onSnapChange={setSnap}
-        currentTrackRank={currentTrackRank}
-        currentCountryCode={currentCountryCode}
-        currentChartRef={currentChartRef}
-        hasMiniPlayer={hasCurrentTrack}
-        scrollSignal={scrollSignal}
-        stepSignal={lastStep?.nonce ?? 0}
-        focusIntent={focusIntent}
-      />
+      {waiting ? (
+        <p
+          role="status"
+          className="fixed inset-x-4 bottom-32 mx-auto w-fit rounded-lg bg-night px-4 py-3 text-small text-fg-1"
+        >
+          The chart for {country.name} isn’t available yet. Choose another country.
+        </p>
+      ) : (
+        <ChartSheet
+          country={country}
+          chart={chart}
+          countryCode={countryCode}
+          mode={mode}
+          onModeChange={setMode}
+          snap={snap}
+          onSnapChange={setSnap}
+          currentTrackRank={currentTrackRank}
+          currentCountryCode={currentCountryCode}
+          currentChartRef={currentChartRef}
+          hasMiniPlayer={hasCurrentTrack}
+          scrollSignal={scrollSignal}
+          stepSignal={lastStep?.nonce ?? 0}
+          focusIntent={focusIntent}
+        />
+      )}
       <MiniPlayer
         onTap={handleMiniTap}
         onCommentary={handleCommentaryTap}

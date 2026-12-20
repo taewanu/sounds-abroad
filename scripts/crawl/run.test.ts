@@ -8,19 +8,20 @@ import {
   type SongsTailFile,
   type Track,
 } from '../../src/lib/chart-schema';
+import { bakeGem } from '../../src/lib/chart-spread';
 import {
   COMMENTARY_EXPIRY_MS,
   commentaryKey,
   type CommentaryStore,
 } from '../../src/lib/commentary-store';
-import type { CountryEntry } from '../../src/lib/countries';
+import { BASE_COUNTRIES, type CountryEntry } from '../../src/lib/countries';
+import { EXPANSION_COUNTRIES } from '../../src/lib/expansion-countries';
 import { countryGem, selectGem } from '../../src/lib/select-gem';
 import { AppleRssError, type AppleRssTrack } from './apple-rss';
 import { DATA_CACHE_TARGET_SIZE } from './data-cache-entry';
 import { ItunesLookupError, type LookupResult } from './itunes-lookup';
 import type { BatchLookup } from './lookup-retry';
 import {
-  bakeGem,
   CacheHeadroomError,
   crawlAll,
   crawlCountry,
@@ -109,6 +110,18 @@ test('crawlCountry falls back to the search URL when Spotify resolution is uncon
       `${firstRss.name} ${firstRss.artist}`,
     )}`,
   });
+});
+
+test('a single expansion market uses search links without Spotify requests', async () => {
+  const resolve = vi.fn(async () => 'https://open.spotify.com/track/abc123');
+  const { country } = await crawlCountry(
+    makeCrawlCountryDeps({
+      cc: EXPANSION_COUNTRIES[0].code,
+      spotify: { resolve, throttle: async (fn) => fn() },
+    }),
+  );
+  expect(resolve).not.toHaveBeenCalled();
+  expect(country.tracks[0].spotifyUrl).toMatch(/^https:\/\/open\.spotify\.com\/search\//);
 });
 
 test('crawlCountry stores the resolved track URL when Spotify resolution succeeds', async () => {
@@ -422,7 +435,7 @@ test('crawlAll assembles a valid ChartFile, uploads once, and revalidates once',
     expect(parsed.countries[code].tracks).toHaveLength(fakeRssFor(code).length);
   }
   expect(deps.uploadCharts).toHaveBeenCalledTimes(1);
-  expect(deps.uploadCharts).toHaveBeenCalledWith(result.chartFile);
+  expect(deps.uploadCharts).toHaveBeenCalledWith(result.chartFile, []);
   expect(deps.triggerRevalidate).toHaveBeenCalledTimes(1);
   expect(result.carriedCodes).toEqual([]);
 });
@@ -520,7 +533,22 @@ test('crawlAll publishes a zero-playable country as invalid when no prior data e
   expect(result.carriedCodes).toEqual([]);
 });
 
-test('crawlAll snapshots the outgoing charts before overwriting them', async () => {
+test('a failed publication keeps the previous rank comparison intact', async () => {
+  const uploadPrevious = vi.fn(async () => {});
+  const deps = makeCrawlAllDeps({
+    countries: [KR],
+    fetchPrevious: async () => previousChartFile({ kr: priorCountry(KR.name, 2) }),
+    uploadPrevious,
+    uploadCharts: async () => {
+      throw new Error('release rejected');
+    },
+  });
+  await expect(crawlAll(deps)).rejects.toThrow('release rejected');
+  expect(uploadPrevious).not.toHaveBeenCalled();
+  expect(deps.triggerRevalidate).not.toHaveBeenCalled();
+});
+
+test('a successful publication saves the outgoing chart for rank comparisons', async () => {
   const events: string[] = [];
   const previous = previousChartFile({ kr: priorCountry(KR.name, 2) });
   const uploadPrevious = vi.fn(async () => {
@@ -540,7 +568,7 @@ test('crawlAll snapshots the outgoing charts before overwriting them', async () 
   await crawlAll(deps);
 
   expect(uploadPrevious).toHaveBeenCalledWith(previous);
-  expect(events).toEqual(['snapshot', 'publish']);
+  expect(events).toEqual(['publish', 'snapshot']);
 });
 
 test('crawlAll skips the snapshot when no previous payload exists', async () => {
@@ -1148,4 +1176,94 @@ test('publishes no charts when a songs tail fails to upload', async () => {
 
   await expect(crawlAll(deps)).rejects.toThrow('tail write failed');
   expect(deps.uploadCharts).not.toHaveBeenCalled();
+});
+
+test('publishes all configured song markets, including unavailable ones', async () => {
+  const [base] = BASE_COUNTRIES;
+  const [ready, unplayable, missing] = EXPANSION_COUNTRIES;
+  const deps = makeCrawlAllDeps({
+    countries: [base, ready, unplayable, missing],
+    fetchRss: failRssFor(missing.code),
+    lookupTracks: vi.fn<BatchLookup>(async (ids, cc) =>
+      cc === unplayable.code ? new Map() : countryPreviews(ids, cc),
+    ),
+  });
+  const result = await crawlAll(deps);
+  expect(Object.keys(result.chartFile.countries)).toEqual([
+    base.code,
+    ready.code,
+    unplayable.code,
+    missing.code,
+  ]);
+  expect(vi.mocked(deps.uploadSongsTail).mock.calls.map(([file]) => file.code)).toEqual([
+    base.code,
+    ready.code,
+  ]);
+  expect(result.chartFile.countries[ready.code].valid).toBe(true);
+  expect(result.chartFile.countries[unplayable.code].valid).toBe(false);
+  expect(result.chartFile.countries[missing.code].valid).toBe(false);
+});
+
+test('a cancellation during a tail upload stops subsequent writes', async () => {
+  const controller = new AbortController();
+  const deps = makeCrawlAllDeps({
+    countries: [KR, NG],
+    uploadSongsTail: vi.fn(async () => controller.abort()),
+  });
+  await expect(crawlAll({ ...deps, signal: controller.signal })).rejects.toMatchObject({
+    name: 'AbortError',
+  });
+  expect(deps.uploadSongsTail).toHaveBeenCalledOnce();
+  expect(deps.uploadCharts).not.toHaveBeenCalled();
+});
+
+test('cancellation after publication still revalidates the chart', async () => {
+  const controller = new AbortController();
+  const deps = makeCrawlAllDeps({
+    countries: [KR],
+    fetchPrevious: async () => previousChartFile({ kr: priorCountry(KR.name, 1) }),
+    uploadPrevious: async () => controller.abort(),
+  });
+  await crawlAll({ ...deps, signal: controller.signal });
+  expect(deps.uploadCharts).toHaveBeenCalledOnce();
+  expect(deps.triggerRevalidate).toHaveBeenCalledOnce();
+});
+
+test.each([1, 2])(
+  'retained deep rows count toward spread and only changed counts trigger a write (prior spread %i)',
+  async (spread) => {
+    const [daily] = EXPANSION_COUNTRIES;
+    const previous = previousChartFile({
+      [daily.code]: priorCountry(daily.name, EAGER_TRACK_COUNT),
+    });
+    const row = { ...priorSharingKrRow().tracks[0], rank: EAGER_TRACK_COUNT + 1, spread };
+    const tail = { code: daily.code, lastUpdated: previous.lastUpdated, tracks: [row] };
+    const deps = makeCrawlAllDeps({ countries: [KR, daily], fetchPrevious: async () => previous });
+    const result = await crawlAll({ ...deps, readRetainedTail: async () => tail });
+    expect(deps.fetchRss).toHaveBeenCalledExactlyOnceWith(KR.code);
+    expect(result.carriedCodes).toEqual([]);
+    expect(result.chartFile.countries[KR.code].tracks[0].spread).toBe(2);
+    expect(result.chartFile.countries[daily.code].tracks).toHaveLength(EAGER_TRACK_COUNT);
+    expect(previous.countries[daily.code].tracks).toHaveLength(EAGER_TRACK_COUNT);
+    expect(row.spread).toBe(spread);
+    expect(deps.uploadSongsTail).toHaveBeenCalledWith(
+      { ...tail, tracks: [{ ...row, spread: 2 }] },
+      spread === 2,
+    );
+  },
+);
+
+test('a missing previous chart or tail forces a fresh song request', async () => {
+  const [missing, incomplete] = EXPANSION_COUNTRIES;
+  const previous = previousChartFile({
+    [incomplete.code]: priorCountry(incomplete.name, EAGER_TRACK_COUNT),
+  });
+  const deps = makeCrawlAllDeps({
+    countries: [missing, incomplete],
+    fetchPrevious: async () => previous,
+  });
+  const readRetainedTail = vi.fn(async () => null);
+  await crawlAll({ ...deps, readRetainedTail });
+  expect(readRetainedTail).toHaveBeenCalledExactlyOnceWith(incomplete.code);
+  expect(deps.fetchRss).toHaveBeenCalledTimes(2);
 });

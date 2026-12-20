@@ -139,6 +139,8 @@ test('throws AppleRssError when fetch itself rejects', async () => {
 
 // Reject disallowed URLs at ingestion, before they can reach the published store.
 test.each([
+  { field: 'name', value: 'invalid\nrow' },
+  { field: 'artistName', value: 'x'.repeat(1001) },
   { field: 'url', value: 'javascript:alert(1)' },
   { field: 'url', value: 'https://evil.test/kr/song/1' },
   { field: 'artworkUrl100', value: 'data:image/svg+xml,<svg/onload=alert(1)>' },
@@ -152,4 +154,19 @@ test.each([
       fetch: fakeFetch({ ok: true, body: JSON.stringify(feed) }),
     }),
   ).rejects.toThrow(AppleRssError);
+});
+
+test('rejects a valid feed served for another storefront', async () => {
+  const body = await loadFixture();
+  await expect(fetchAppleRss('us', { fetch: fakeFetch({ ok: true, body }) })).rejects.toThrow(
+    'different storefront',
+  );
+});
+
+test('rejects a local feed whose song links point to another storefront', async () => {
+  const raw = JSON.parse(await loadFixture()) as RawFeed;
+  raw.feed.results[0].url = 'https://music.apple.com/us/album/1';
+  await expect(
+    fetchAppleRss('kr', { fetch: fakeFetch({ ok: true, body: JSON.stringify(raw) }) }),
+  ).rejects.toThrow('different storefront');
 });

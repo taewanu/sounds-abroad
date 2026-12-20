@@ -52,16 +52,16 @@ function borderDistance(rings: CountryRings, { lat, lon }: LatLon): number {
 }
 
 test.each(COUNTRIES.map((c) => [c.code, c] as const))(
-  'countryLabelPoint lands inside the country, at least as far from its borders as the anchor (%s)',
+  'countryLabelPoint lands inside the country and improves the anchor’s distance inland (%s)',
   (_, country) => {
     const rings = outlines.byIsoRings.get(country.isoNum)!;
 
     const point = countryLabelPoint(rings, country);
 
+    const anchorDistance = borderDistance(rings, country) * (isInside(rings, country) ? 1 : -1);
+
     expect(isInside(rings, point)).toBe(true);
-    expect(borderDistance(rings, point)).toBeGreaterThanOrEqual(
-      borderDistance(rings, country) - 0.05,
-    );
+    expect(borderDistance(rings, point)).toBeGreaterThanOrEqual(anchorDistance - 0.05);
   },
 );
 
@@ -88,4 +88,19 @@ test('countryLabelPoint stays on the largest ring when a smaller island has more
   const point = countryLabelPoint([smallerRoomierRing, largestRing], { lat: 0, lon: 0 });
 
   expect(isInside([largestRing], point)).toBe(true);
+});
+
+test('countryLabelPoint stays inside a ring narrower than the default search precision', () => {
+  const ring: [number, number][] = [
+    [0, 0],
+    [0.02, 0],
+    [0.02, 0.1],
+    [0, 0.1],
+    [0, 0],
+  ];
+
+  const point = countryLabelPoint([ring], { lat: 0.05, lon: 0.01 });
+
+  expect(isInside([ring], point)).toBe(true);
+  expect(borderDistance([ring], point)).toBeGreaterThan(0.009);
 });

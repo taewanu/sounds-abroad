@@ -2,7 +2,9 @@ import * as Sentry from '@sentry/nextjs';
 
 import { CHART_LIFETIME, MISCONFIGURED_MESSAGE, NEVER_STORE, json } from '@/lib/api-response';
 import { MUSIC_CHARTS_TAG } from '@/lib/cache-tags';
-import { ChartPartFetchError, ChartPartValidationError, fetchSongsTail } from '@/lib/chart-parts';
+import { cachedSongsTail, songSource, UnpublishedTail } from '@/lib/cached-charts';
+import { ChartPartFetchError, ChartPartValidationError } from '@/lib/chart-parts';
+import { ChartsFetchError, ChartsValidationError } from '@/lib/charts-client';
 
 export const runtime = 'nodejs';
 
@@ -30,18 +32,38 @@ export async function readSongsTail(
   }
 
   try {
-    const file = await fetchSongsTail(chartsUrl, cc);
-    // Matches the charts payload's own freshness: one crawl writes both, and a
-    // revalidation clears them together through the shared tag.
+    const source = await songSource(chartsUrl, cc);
+    if (!source) return json({ error: 'no deeper chart' }, 404, CHART_LIFETIME);
+    const file = await cachedSongsTail(chartsUrl, cc, source.version, source.publishedAt);
+    if (source.spread === null)
+      return json(
+        { ...file, tracks: file.tracks.map((track) => ({ ...track, spread: undefined })) },
+        200,
+        NEVER_STORE,
+      );
+    if (source.spread) {
+      const counts = source.spread;
+      if (counts.length !== file.tracks.length) {
+        return json({ error: 'inconsistent chart' }, 502, NEVER_STORE);
+      }
+      return json(
+        { ...file, tracks: file.tracks.map((track, i) => ({ ...track, spread: counts[i] })) },
+        200,
+        CHART_LIFETIME,
+      );
+    }
     return json(file, 200, CHART_LIFETIME);
   } catch (err) {
-    // A country whose chart the latest run never published deeper is ordinary,
-    // not a defect: a carried-forward country keeps whatever the run before it
-    // left. Anything else is the store failing, which is worth knowing about.
-    if (err instanceof ChartPartFetchError && err.status === 404) {
+    if (err instanceof UnpublishedTail) return json({ error: 'no deeper chart' }, 404, NEVER_STORE);
+    if (err instanceof ChartPartFetchError && err.part === cc && err.status === 404) {
       return json({ error: 'no deeper chart' }, 404, CHART_LIFETIME);
     }
-    if (err instanceof ChartPartFetchError || err instanceof ChartPartValidationError) {
+    if (
+      err instanceof ChartPartFetchError ||
+      err instanceof ChartPartValidationError ||
+      err instanceof ChartsFetchError ||
+      err instanceof ChartsValidationError
+    ) {
       Sentry.addBreadcrumb({
         category: 'songs',
         level: 'warning',

@@ -25,6 +25,7 @@ import { emptyCountry, type ChartFile, type Country, type Track } from '@/lib/ch
 import { chartPath, countryPath } from '@/lib/chart-url';
 import { COUNTRIES } from '@/lib/countries';
 import { MAX_ROLL_ATTEMPTS } from '@/lib/end-of-chart-roll';
+import { EXPANSION_COUNTRIES } from '@/lib/expansion-countries';
 import { globeChartStore } from '@/lib/globe-chart-store';
 import { selectGem } from '@/lib/select-gem';
 import { tourBridge } from '@/lib/tour-bridge';
@@ -475,6 +476,59 @@ describe('ChartScreen', () => {
 
     expect(screen.getAllByText(COUNTRY_US.tracks[0].name).length).toBeGreaterThan(0);
     expect(replaceState).toHaveBeenCalledWith(null, '', `/c/${CODE_US}`);
+  });
+
+  test('a direct link to a pending market never rolls a different chart', () => {
+    const [pending] = EXPANSION_COUNTRIES;
+    globeChartStore.getState().setSelectedCountry(CODE_US);
+    mockPathname.value = countryPath(pending.code);
+    renderChartScreen(CHARTS, CODE_US);
+    expect(screen.getByRole('status').textContent).toContain(pending.name);
+    expect(globeChartStore.getState().selectedCountry).toBe(pending.code);
+    expect(replaceState).not.toHaveBeenCalled();
+  });
+
+  test.each(['/', countryPath(CODE_BR)])(
+    'a pending country in the query outranks the landing and path at %s',
+    (path) => {
+      const [pending] = EXPANSION_COUNTRIES;
+      mockPathname.value = path;
+      mockSearchParams.value = new URLSearchParams({ cc: pending.code.toUpperCase() });
+
+      renderChartScreen(CHARTS, CODE_US);
+
+      expect(screen.getByRole('status').textContent).toContain(pending.name);
+      expect(globeChartStore.getState().selectedCountry).toBe(pending.code);
+      expect(replaceState).toHaveBeenCalledWith(null, '', countryPath(pending.code));
+    },
+  );
+
+  test('Only here shows availability guidance when a country has no charts', () => {
+    const [pending] = EXPANSION_COUNTRIES;
+    mockPathname.value = countryPath(pending.code);
+    mockSearchParams.value = new URLSearchParams({ mode: 'only_here' });
+
+    renderChartScreen(
+      {
+        ...CHARTS,
+        countries: { ...CHARTS.countries, [pending.code]: emptyCountry(pending.name) },
+      },
+      CODE_US,
+    );
+
+    expect(screen.getByRole('status').textContent).toContain(pending.name);
+    expect(screen.queryByTestId('chart-sheet')).toBeNull();
+    expect(replaceState).not.toHaveBeenCalled();
+  });
+
+  test('the mini-player stays usable when back navigation opens a pending market', () => {
+    audioEngine.reset();
+    const { rerender } = renderChartScreen(REDRAW_CHARTS, DRAW_2);
+    fireEvent.keyDown(document.body, { code: 'Space' });
+    mockPathname.value = countryPath(EXPANSION_COUNTRIES[0].code);
+    rerender(<ChartScreen charts={REDRAW_CHARTS} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Pause preview of ' + REDRAW_START }));
+    expect(screen.getByRole('button', { name: 'Play preview of ' + REDRAW_START })).toBeTruthy();
   });
 
   test('stays on a country whose chart is an empty entry', () => {

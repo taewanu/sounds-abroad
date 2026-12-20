@@ -294,11 +294,11 @@ test('a drag that returns inside the tap distance withdraws its promise, since i
   expect(emphasisOf(returned)).toEqual({ kind: 'rest' });
 });
 
-function slowDragTo({ lat, lon }: LatLon) {
+function slowDragTo({ lat, lon }: LatLon, config = FAIR) {
   const start = { ...initGestureState(START), el: lat * DEG, az: lon * DEG + 0.1 };
-  const dragged = run(start, drag(2), FAIR).state;
+  const dragged = run(start, drag(2), config).state;
   expect(dragged.az).toBeCloseTo(lon * DEG);
-  const { state, commands } = run(dragged, [release(2)], FAIR);
+  const { state, commands } = run(dragged, [release(2)], config);
   return {
     emphasis: emphasisOf(dragged),
     landings: landings(commands),
@@ -318,16 +318,38 @@ test.each(COUNTRIES)(
   },
 );
 
-test.each([
-  { lat: 0, lon: -140 },
-  { lat: 47, lon: 103 },
-])('a slow drag over ocean or uncharted land falls back to the nearest country (%o)', (point) => {
+test('a slow drag over ocean falls back to the nearest country', () => {
+  const point = { lat: 0, lon: -140 };
   const nearest = nearestAt(point.lat * DEG, point.lon * DEG);
   expect(slowDragTo(point)).toEqual({
     emphasis: { kind: 'promise', code: nearest },
     landings: [nearest],
     keepsView: false,
   });
+});
+
+test('a pending country cannot receive a slow drag, fling, or tap step', () => {
+  const countries = COUNTRIES.filter(({ code }) => code === 'us' || code === 'ca');
+  const config = cfg({
+    countries,
+    countryIndex: index.filter(({ code }) => countries.some((country) => country.code === code)),
+  });
+  const pending = country('mx');
+  const point = countryLabelPoint(byIsoRings.get(pending.isoNum)!, pending);
+
+  expect(slowDragTo(point, config)).toMatchObject({
+    emphasis: { kind: 'promise', code: START },
+    landings: [START],
+    keepsView: false,
+  });
+  const flung = {
+    ...initGestureState(START),
+    el: point.lat * DEG,
+    az: point.lon * DEG,
+    mode: 'fling' as const,
+  };
+  expect(landings(run(flung, frames(1), config).commands)).toEqual([START]);
+  expect(landings(run(initGestureState(START), tap('right'), config).commands)).toEqual(['ca']);
 });
 
 test('a slow drag recognises land at a wrapped longitude far from its capital', () => {

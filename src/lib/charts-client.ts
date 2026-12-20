@@ -1,7 +1,6 @@
-import { MUSIC_CHARTS_TAG } from './cache-tags';
 import { ChartFileSchema, emptyCountry, type ChartFile } from './chart-schema';
 import { chartsStoreHeaders } from './charts-store-fetch';
-import { COUNTRIES } from './countries';
+import { BASE_COUNTRIES, COUNTRIES } from './countries';
 
 /** Where the browser reads the chart file; served by `app/api/charts`. */
 export const CHARTS_ROUTE = '/api/charts';
@@ -36,8 +35,7 @@ export async function fetchCharts(url: string): Promise<ChartFile> {
   let res: Response;
   try {
     res = await fetch(url, {
-      cache: 'force-cache',
-      next: { tags: [MUSIC_CHARTS_TAG] },
+      cache: 'no-store',
       headers: chartsStoreHeaders(),
     });
   } catch (err) {
@@ -65,15 +63,16 @@ export async function fetchCharts(url: string): Promise<ChartFile> {
   if (!parsed.success) {
     throw new ChartsValidationError(parsed.error.issues, 'Charts payload failed schema validation');
   }
-  return withEveryListedCountry(parsed.data);
+  return withBaseCountries(parsed.data);
 }
 
-// Every listed country gets an entry, in the shape a crawl publishes for one it
-// could not read: a country joins the list before the crawl that first charts
-// it, and without an entry a link to it falls back to another country's sheet.
-function withEveryListedCountry(charts: ChartFile): ChartFile {
-  const countries = { ...charts.countries };
-  for (const { code, name } of COUNTRIES) {
+function withBaseCountries(charts: ChartFile): ChartFile {
+  const countries: ChartFile['countries'] = {};
+  for (const { code } of COUNTRIES) {
+    const country = charts.countries[code];
+    if (country) countries[code] = country;
+  }
+  for (const { code, name } of BASE_COUNTRIES) {
     countries[code] ??= emptyCountry(name);
   }
   return { ...charts, countries };

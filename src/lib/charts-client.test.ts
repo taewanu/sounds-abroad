@@ -2,10 +2,10 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { CHARTS, CODE_US } from './__fixtures__';
 import fixture from './__fixtures__/charts.json';
-import { MUSIC_CHARTS_TAG } from './cache-tags';
 import { emptyCountry } from './chart-schema';
 import { ChartsFetchError, ChartsValidationError, fetchCharts } from './charts-client';
-import { COUNTRIES } from './countries';
+import { BASE_COUNTRIES } from './countries';
+import { EXPANSION_COUNTRIES } from './expansion-countries';
 
 const FIXTURE_URL = 'https://data.example.com/charts/v1/charts.json';
 
@@ -46,8 +46,7 @@ test('fetchCharts returns parsed ChartFile when body matches schema', async () =
   expect(result.countries.kr.tracks[0].artist).toBe('악뮤');
   expect(result.lastUpdated).toBe('2026-04-25T03:00:00Z');
   expect(spy).toHaveBeenCalledWith(FIXTURE_URL, {
-    cache: 'force-cache',
-    next: { tags: [MUSIC_CHARTS_TAG] },
+    cache: 'no-store',
     // Empty with no key configured, which is how this suite runs. What it
     // carries when one is set has its own test below.
     headers: {},
@@ -105,19 +104,34 @@ test('fetchCharts carries the store credential when one is configured', async ()
 
   const init = spy.mock.calls[0][1] as RequestInit;
   expect(init.headers).toMatchObject({ 'x-charts-key': 'a-secret' });
-  // The credential must not cost the caching the read depends on.
-  expect(init.cache).toBe('force-cache');
-  expect(init.next).toEqual({ tags: [MUSIC_CHARTS_TAG] });
+  expect(init.cache).toBe('no-store');
 });
 
-test('fetchCharts gives every listed country the file lacks an empty entry', async () => {
-  const uncharted = COUNTRIES.find((c) => !(c.code in CHARTS.countries));
+test('fetchCharts gives each baseline country the file lacks an empty entry', async () => {
+  const uncharted = BASE_COUNTRIES.find((c) => !(c.code in CHARTS.countries));
   if (!uncharted) throw new Error('the fixture charts every listed country');
   mockFetch(new Response(JSON.stringify(CHARTS), { status: 200 }));
 
   const charts = await fetchCharts(FIXTURE_URL);
 
-  expect(Object.keys(charts.countries)).toHaveLength(COUNTRIES.length);
+  expect(Object.keys(charts.countries)).toHaveLength(BASE_COUNTRIES.length);
   expect(charts.countries[CODE_US]).toEqual(CHARTS.countries[CODE_US]);
   expect(charts.countries[uncharted.code]).toEqual(emptyCountry(uncharted.name));
+});
+
+test('only published markets with known routes join the base charts', async () => {
+  const [ready, pending] = EXPANSION_COUNTRIES;
+  const chart = {
+    ...CHARTS,
+    countries: {
+      ...CHARTS.countries,
+      [ready.code]: CHARTS.countries[CODE_US],
+      zz: CHARTS.countries[CODE_US],
+    },
+  };
+  mockFetch(Response.json(chart));
+  const { countries } = await fetchCharts(FIXTURE_URL);
+  expect(countries[ready.code].tracks).toHaveLength(CHARTS.countries[CODE_US].tracks.length);
+  expect(countries).not.toHaveProperty(pending.code);
+  expect(countries).not.toHaveProperty('zz');
 });

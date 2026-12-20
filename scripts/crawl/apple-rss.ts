@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { SongsTailFileSchema } from '../../src/lib/chart-schema';
 import { AppleArtworkUrlSchema, AppleStorefrontUrlSchema } from '../../src/lib/url-schema';
 
 export interface AppleRssTrack {
@@ -27,8 +28,8 @@ export interface FetchAppleRssOptions {
 
 const RssTrackSchema = z.object({
   id: z.string().min(1),
-  name: z.string().min(1),
-  artistName: z.string().min(1),
+  name: SongsTailFileSchema.shape.tracks.element.shape.name,
+  artistName: SongsTailFileSchema.shape.tracks.element.shape.artist,
   url: AppleStorefrontUrlSchema,
   artworkUrl100: AppleArtworkUrlSchema,
 });
@@ -44,6 +45,7 @@ export const RSS_DEPTH = 100;
 // the depth is a contract change and worth failing on.
 const RssResponseSchema = z.object({
   feed: z.object({
+    country: z.string(),
     results: z.array(RssTrackSchema).min(1).max(RSS_DEPTH),
   }),
 });
@@ -86,6 +88,13 @@ export async function fetchAppleRss(
   const parsed = RssResponseSchema.safeParse(json);
   if (!parsed.success) {
     throw new AppleRssError(cc, `Apple RSS shape mismatch: ${parsed.error.message}`);
+  }
+
+  if (
+    parsed.data.feed.country.toLowerCase() !== cc ||
+    parsed.data.feed.results.some(({ url }) => new URL(url).pathname.split('/')[1] !== cc)
+  ) {
+    throw new AppleRssError(cc, 'Apple RSS returned a different storefront');
   }
 
   return parsed.data.feed.results.map((raw, idx) => ({
