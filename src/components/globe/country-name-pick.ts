@@ -15,12 +15,13 @@ const lensAxis = new Vector3();
 
 const COUNTRY_BY_CODE = new Map(COUNTRIES.map((c) => [c.code, c]));
 
-const COMPACT_CLEARANCE_DEG = 0.5;
+const MARKER_CLEARANCE_DEG = 0.5;
+const LABEL_GAP_PX = 12;
 
 interface NamedCountry {
   country: CountryEntry;
   anchor: Vector3;
-  compact: boolean;
+  needsMarker: boolean;
 }
 
 const entries = new WeakMap<CountryRings, NamedCountry>();
@@ -38,7 +39,7 @@ export function namedEntry(
     entry = {
       country,
       anchor: latLonToVec3(lat, lon),
-      compact: clearanceDeg < COMPACT_CLEARANCE_DEG,
+      needsMarker: clearanceDeg < MARKER_CLEARANCE_DEG,
     };
     entries.set(rings, entry);
   }
@@ -96,7 +97,7 @@ type ScreenPoint = [number, number];
 type LabelSize = { offsetWidth: number; offsetHeight: number };
 
 export function labelPosition(
-  { anchor, compact }: Pick<NamedCountry, 'anchor' | 'compact'>,
+  { anchor, needsMarker }: Pick<NamedCountry, 'anchor' | 'needsMarker'>,
   camera: Camera,
   size: { width: number; height: number },
   magnify: number,
@@ -107,7 +108,9 @@ export function labelPosition(
   if (facesCamera(anchor, camera.position)) {
     const point = projectLabelPoint(anchor, camera, size, magnify);
     if (inScreenBounds(point, bounds)) {
-      return compact ? { marker: point, name: offsetName(point, bounds, label) } : { name: point };
+      return needsMarker
+        ? { marker: point, name: offsetName(point, bounds, label) }
+        : { name: point };
     }
   }
   // Outlying land can be visible even when the country's main label is not.
@@ -122,8 +125,16 @@ export function labelPosition(
 function offsetName([x, y]: ScreenPoint, bounds: ScreenBounds, label: LabelSize): ScreenPoint {
   const halfWidth = label.offsetWidth / 2;
   const halfHeight = label.offsetHeight / 2;
-  const gap = halfHeight + 12;
+  const gap = halfHeight + LABEL_GAP_PX;
   const nameY = y - gap < bounds.top + halfHeight ? y + gap : y - gap;
+  if (nameY + halfHeight > bounds.bottom) {
+    const right = x + LABEL_GAP_PX + halfWidth;
+    const left = x - LABEL_GAP_PX - halfWidth;
+    const side = right + halfWidth <= bounds.right ? right : left;
+    if (side - halfWidth >= bounds.left) {
+      return [side, Math.max(bounds.top + halfHeight, Math.min(bounds.bottom - halfHeight, y))];
+    }
+  }
   return [
     Math.max(bounds.left + halfWidth, Math.min(bounds.right - halfWidth, x)),
     Math.min(bounds.bottom - halfHeight, nameY),
