@@ -39,33 +39,24 @@ test('labels a scaled estimate separately from the measured snapshot', () => {
   expect(report.linearProjection).toEqual({
     countryEntries: 166,
     bodyBytes: estimatedBodyBytes,
-    cacheEntrySize: 4 * Math.ceil(estimatedBodyBytes / 3) + DATA_CACHE_ENTRY_OVERHEAD,
+    cacheEntrySize:
+      (dataCacheEntrySize(compact) - DATA_CACHE_ENTRY_OVERHEAD) * 83 + DATA_CACHE_ENTRY_OVERHEAD,
     fitsHeadroomTarget: true,
     fitsCacheLimit: true,
   });
 });
 
-test('distinguishes the cache headroom target from its hard limit', () => {
-  const asSmallestSnapshot = (bodyBytes: number) => {
-    const base = {
-      ...snapshot,
-      countries: { ci: { ...snapshot.countries.ci, name: '' } },
-    };
-    base.countries.ci.name = 'a'.repeat(bodyBytes - Buffer.byteLength(JSON.stringify(base)));
-    return JSON.stringify(base);
-  };
-  const lastTargetBody = Math.floor((DATA_CACHE_TARGET_SIZE - DATA_CACHE_ENTRY_OVERHEAD) / 4) * 3;
-  const lastCacheBody = Math.floor((DATA_CACHE_ENTRY_CAP - DATA_CACHE_ENTRY_OVERHEAD) / 4) * 3;
-
-  const target = compareChartCapacity(asSmallestSnapshot(lastTargetBody), 1);
-  const overTarget = compareChartCapacity(asSmallestSnapshot(lastTargetBody + 1), 1);
-  const limit = compareChartCapacity(asSmallestSnapshot(lastCacheBody), 1);
-  const overLimit = compareChartCapacity(asSmallestSnapshot(lastCacheBody + 1), 1);
-
-  expect(target.current.fitsHeadroomTarget).toBe(true);
-  expect(overTarget.current.fitsHeadroomTarget).toBe(false);
-  expect(limit.current.fitsCacheLimit).toBe(true);
-  expect(overLimit.current.fitsCacheLimit).toBe(false);
+test('distinguishes the cache headroom target from the hard limit', () => {
+  const input = JSON.stringify(snapshot);
+  const unit = (dataCacheEntrySize(input) - DATA_CACHE_ENTRY_OVERHEAD) / 2;
+  for (const [limit, key] of [
+    [DATA_CACHE_TARGET_SIZE, 'fitsHeadroomTarget'],
+    [DATA_CACHE_ENTRY_CAP, 'fitsCacheLimit'],
+  ] as const) {
+    const last = Math.floor((limit - DATA_CACHE_ENTRY_OVERHEAD) / unit);
+    expect(compareChartCapacity(input, last).linearProjection[key]).toBe(true);
+    expect(compareChartCapacity(input, last + 1).linearProjection[key]).toBe(false);
+  }
 });
 
 test('refuses an empty country set or an invalid target', () => {

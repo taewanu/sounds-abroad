@@ -23,12 +23,11 @@ test('reports the data-cache entry size of the body it published', async () => {
     countries: { zz: emptyCountry('Empty') },
   };
 
-  const { entrySize } = await uploadCharts(chartFile, 'outgoing-version', '2026-11-27');
+  const { entrySize } = await uploadCharts(chartFile, 'outgoing-version');
   expect(putJsonMock).toHaveBeenCalledWith(
     'charts/v1/charts.json',
     JSON.stringify(chartFile),
     'outgoing-version',
-    { 'expansion-date': '2026-11-27' },
   );
 
   const published = putJsonMock.mock.calls[0][1];
@@ -54,7 +53,7 @@ test('keys a playlist file under its country, then its id', async () => {
 
 test('the live writer refuses a chart that would prevent the next crawl from starting', async () => {
   await expect(
-    uploadCharts({ lastUpdated: '2026-12-01T00:00:00Z', countries: {} }, null, undefined),
+    uploadCharts({ lastUpdated: '2026-12-01T00:00:00Z', countries: {} }, null),
   ).rejects.toThrow();
   expect(putJsonMock).not.toHaveBeenCalled();
 });

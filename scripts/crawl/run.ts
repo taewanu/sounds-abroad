@@ -1,5 +1,4 @@
 import {
-  ChartFileSchema,
   EAGER_TRACK_COUNT,
   type ChartFile,
   type Country,
@@ -15,7 +14,7 @@ import {
   isBakeable,
   type CommentaryStore,
 } from '../../src/lib/commentary-store';
-import type { CountryEntry } from '../../src/lib/countries';
+import { BASE_COUNTRIES, type CountryEntry } from '../../src/lib/countries';
 import { selectGem } from '../../src/lib/select-gem';
 import { spotifySearchUrl } from '../../src/lib/spotify-search-url';
 import { trackKey } from '../../src/lib/track-identity';
@@ -26,11 +25,7 @@ import {
   isContractBroken,
   type CountryPlaylistsResult,
 } from './crawl-playlists';
-import {
-  DATA_CACHE_ENTRY_CAP,
-  DATA_CACHE_TARGET_SIZE,
-  dataCacheEntrySize,
-} from './data-cache-entry';
+import { DATA_CACHE_ENTRY_CAP, DATA_CACHE_TARGET_SIZE } from './data-cache-entry';
 import { batchIds, ItunesLookupError, type LookupTally } from './itunes-lookup';
 import type { BatchLookup } from './lookup-retry';
 import type { PlaylistTrack } from './playlist-page';
@@ -61,7 +56,6 @@ export interface CrawlCountryResult {
 
 export interface CrawlAllDeps {
   signal?: AbortSignal;
-  additions?: readonly CountryEntry[];
   countries: readonly CountryEntry[];
   fetchRss: (cc: string) => Promise<AppleRssTrack[]>;
   lookupTracks: BatchLookup;
@@ -375,53 +369,11 @@ export function resolvePlaylistAxis(
   return { playlists, playlistsValid: true, carriedIds };
 }
 
-function expansionFits(
-  countries: ChartFile['countries'],
-  carried: readonly string[],
-  feeds: ReadonlyMap<string, ApplePlaylist[]>,
-  previous: ChartFile | null,
-  commentary: CommentaryStore | null,
-  lang: string,
-  now: Date,
-): boolean {
-  const preview = structuredClone(countries);
-  bakeSpread(preview);
-  bakeGem(preview, carried);
-  const spread = countPlaylistSpread(feeds);
-  const markets = Object.keys(preview).length;
-  for (const [code, country] of Object.entries(preview)) {
-    country.tracks = country.tracks.slice(0, EAGER_TRACK_COUNT);
-    const prior = previous?.countries[code]?.playlists ?? [];
-    const feed = feeds.get(code);
-    country.playlistsValid = false;
-    const selected = feed
-      ? selectLocalPlaylists(feed, spread, markets).map(({ id, name }) => {
-          // A failed page can retain an older, longer title under the same ID.
-          const old = prior.find((p) => p.id === id);
-          return old &&
-            Buffer.byteLength(JSON.stringify(old.name)) > Buffer.byteLength(JSON.stringify(name))
-            ? old
-            : { id, name };
-        })
-      : prior;
-    const retained = country.playlists ?? [];
-    country.playlists =
-      Buffer.byteLength(JSON.stringify(retained)) > Buffer.byteLength(JSON.stringify(selected))
-        ? retained
-        : selected;
-  }
-  bakeCommentary(preview, commentary, lang, now);
-  const chart = { countries: preview, lastUpdated: now.toISOString() };
-  return (
-    ChartFileSchema.safeParse(chart).success &&
-    dataCacheEntrySize(JSON.stringify(chart)) <= DATA_CACHE_TARGET_SIZE
-  );
-}
-
 export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
   const { fetchRss, lookupTracks, spotify, uploadCharts, triggerRevalidate } = deps;
-  const additions = new Set(deps.additions?.map((c) => c.code));
-  const countries = [...deps.countries, ...(deps.additions ?? [])];
+  const countries = deps.countries;
+  const playlistMarketCodes = new Set(BASE_COUNTRIES.map(({ code }) => code));
+  const playlistCountries = countries.filter(({ code }) => playlistMarketCodes.has(code));
   const now = deps.now ?? (() => new Date());
 
   console.log(`[crawl] starting all-countries crawl (${countries.length} countries)...`);
@@ -434,7 +386,8 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
   const feeds = new Map<string, ApplePlaylist[]>();
   for (const entry of countries) {
     deps.signal?.throwIfAborted();
-    if (deps.playlistAxis) {
+    const isPlaylistMarket = playlistMarketCodes.has(entry.code);
+    if (deps.playlistAxis && isPlaylistMarket) {
       try {
         feeds.set(entry.code, await deps.playlistAxis.fetchPlaylists(entry.code));
       } catch (err) {
@@ -454,16 +407,11 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
       name: entry.name,
       fetchRss,
       lookupTracks,
-      spotify,
+      spotify: isPlaylistMarket ? spotify : undefined,
     });
     lookups.requested += countryLookups.requested;
     lookups.resolved += countryLookups.resolved;
 
-    if (additions.has(cc) && !country.valid) {
-      feeds.delete(cc);
-      console.warn(`[crawl ${cc}] deferring new market without a playable chart`);
-      continue;
-    }
     const prior = previous?.countries[cc];
     if (!country.valid && prior?.valid && prior.tracks.length > 0) {
       // Recomputing spread and commentary must leave the outgoing snapshot intact.
@@ -479,28 +427,6 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
     console.log(`[crawl ${cc}] ${country.tracks.length} tracks (valid=${country.valid})`);
   }
 
-  let commentaryRead: Promise<CommentaryStore | null> | undefined;
-  const readCommentary = () =>
-    (commentaryRead ??= deps.fetchCommentary?.() ?? Promise.resolve(null));
-  if (
-    additions.size &&
-    !expansionFits(
-      countriesMap,
-      carriedCodes,
-      feeds,
-      previous,
-      await readCommentary(),
-      deps.lang ?? DEFAULT_LANG,
-      now(),
-    )
-  ) {
-    console.warn('[crawl] deferring expansion to keep the published chart within budget');
-    for (const code of additions) {
-      delete countriesMap[code];
-      feeds.delete(code);
-    }
-  }
-
   // Compute spread before splitting so deep tracks count across countries.
   bakeSpread(countriesMap);
   bakeGem(countriesMap, carriedCodes);
@@ -509,7 +435,7 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
     ? await crawlPlaylistAxis({
         axis: deps.playlistAxis,
         signal: deps.signal,
-        countries: countries.filter((c) => Object.hasOwn(countriesMap, c.code)),
+        countries: playlistCountries,
         countriesMap,
         feeds,
         previous,
@@ -522,7 +448,7 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
 
   await publishSongsTails(countriesMap, carriedCodes, deps.uploadSongsTail, now, deps.signal);
 
-  const commentary = await readCommentary();
+  const commentary = deps.fetchCommentary ? await deps.fetchCommentary() : null;
   const publishedAt = now();
   const bakedCommentaryRows = bakeCommentary(
     countriesMap,

@@ -1,7 +1,14 @@
 import { expect, test, vi } from 'vitest';
 
-import type { ChartFile, Country, Playlist, PlaylistFile } from '../../src/lib/chart-schema';
-import type { CountryEntry } from '../../src/lib/countries';
+import {
+  EAGER_TRACK_COUNT,
+  type ChartFile,
+  type Country,
+  type Playlist,
+  type PlaylistFile,
+} from '../../src/lib/chart-schema';
+import { BASE_COUNTRIES, type CountryEntry } from '../../src/lib/countries';
+import { EXPANSION_COUNTRIES } from '../../src/lib/expansion-countries';
 import { ApplePlaylistsError, type ApplePlaylist } from './apple-playlists';
 import type { AppleRssTrack } from './apple-rss';
 import type { LookupResult } from './itunes-lookup';
@@ -277,6 +284,47 @@ test('drops a playlist every storefront carries', async () => {
   expect(result.chartFile.countries.kr.playlists?.map((p) => p.id)).toEqual(['pl.kr']);
 });
 
+test('refreshes every songs chart while limiting playlist work and Spotify resolution to the original markets', async () => {
+  const songsOnly = EXPANSION_COUNTRIES.slice(0, 6);
+  const shared = applePlaylist('pl.global');
+  const { deps, uploaded } = makeDeps({
+    countries: [KR, NG, ...songsOnly],
+    feedsByCc: { kr: [shared, applePlaylist('pl.kr')], ng: [shared, applePlaylist('pl.ng')] },
+  });
+  deps.fetchRss = vi.fn(async (cc: string) => {
+    const [track] = rssFor(cc);
+    return Array.from({ length: 100 }, (_, index) => ({
+      ...track,
+      id: `${cc}-${index + 1}`,
+      rank: index + 1,
+    }));
+  });
+  const spotifyUrl = 'https://open.spotify.com/track/abc123';
+  const resolve = vi.fn(async () => spotifyUrl);
+  const result = await crawlAll({ ...deps, spotify: { resolve, throttle: async (fn) => fn() } });
+
+  expect(deps.playlistAxis!.fetchPlaylists).toHaveBeenCalledTimes(2);
+  expect(uploaded.map(({ countryCode, file }) => `${countryCode}/${file.id}`).sort()).toEqual([
+    'kr/pl.kr',
+    'ng/pl.ng',
+  ]);
+  expect(result.invalidPlaylistCodes).toEqual([]);
+  expect(result.carriedPlaylistCodes).toEqual([]);
+  expect(resolve).toHaveBeenCalledTimes(200);
+  expect(result.chartFile.countries.kr.tracks[0].spotifyUrl).toBe(spotifyUrl);
+  for (const { code } of songsOnly) {
+    const country = result.chartFile.countries[code];
+    expect(country.valid).toBe(true);
+    expect(country.playlists).toBeUndefined();
+    expect(country.tracks).toHaveLength(EAGER_TRACK_COUNT);
+    expect(country.tracks[0].spotifyUrl).toContain('https://open.spotify.com/search/');
+    const tail = vi.mocked(deps.uploadSongsTail).mock.calls.find(([file]) => file.code === code);
+    expect(tail?.[0].tracks.map(({ rank }) => rank)).toEqual(
+      Array.from({ length: 100 - EAGER_TRACK_COUNT }, (_, index) => EAGER_TRACK_COUNT + index + 1),
+    );
+  }
+});
+
 test('reports the countries whose playlist axis was carried', async () => {
   const stale = playlistMeta('pl.stale');
   const previous: ChartFile = {
@@ -399,11 +447,7 @@ test('publishes no charts when a playlist file fails to upload', async () => {
 
 // Twelve, so a playlist listed by three of them still passes the locality
 // filter, which keeps a quarter of the storefronts or fewer.
-const STOREFRONTS: CountryEntry[] = Array.from({ length: 12 }, (_, index) => ({
-  ...KR,
-  code: `s${String.fromCharCode(97 + index)}`,
-  name: `Storefront ${index}`,
-}));
+const STOREFRONTS = BASE_COUNTRIES.slice(0, 12);
 
 const SHARED_BY: Record<string, string[]> = {
   'pl.three': [STOREFRONTS[2], STOREFRONTS[5], STOREFRONTS[9]].map(({ code }) => code),

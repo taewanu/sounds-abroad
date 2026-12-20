@@ -1,4 +1,4 @@
-import { fetchCharts } from '@/lib/charts-client';
+import { cachedCharts } from '@/lib/cached-charts';
 
 // Prerendered, and refreshed when a crawl revalidates the tag on its fetch; the
 // daily timer is only the fallback should a revalidation be missed. This is the
@@ -11,7 +11,7 @@ export async function serveCharts(): Promise<Response> {
   if (!url) {
     throw new Error('CHARTS_BLOB_URL is not configured');
   }
-  return Response.json(await fetchCharts(url));
+  return Response.json(await cachedCharts(url));
 }
 
 export { serveCharts as GET };

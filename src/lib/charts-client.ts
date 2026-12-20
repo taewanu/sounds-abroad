@@ -1,4 +1,3 @@
-import { MUSIC_CHARTS_TAG } from './cache-tags';
 import { ChartFileSchema, emptyCountry, type ChartFile } from './chart-schema';
 import { chartsStoreHeaders } from './charts-store-fetch';
 import { BASE_COUNTRIES, COUNTRIES } from './countries';
@@ -36,8 +35,7 @@ export async function fetchCharts(url: string): Promise<ChartFile> {
   let res: Response;
   try {
     res = await fetch(url, {
-      cache: 'force-cache',
-      next: { tags: [MUSIC_CHARTS_TAG] },
+      cache: 'no-store',
       headers: chartsStoreHeaders(),
     });
   } catch (err) {

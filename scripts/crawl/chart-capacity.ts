@@ -2,11 +2,11 @@ import { ChartFileSchema } from '../../src/lib/chart-schema';
 import {
   DATA_CACHE_ENTRY_CAP,
   DATA_CACHE_TARGET_SIZE,
-  dataCacheEntrySizeFromBytes,
+  dataCacheEntrySize,
+  DATA_CACHE_ENTRY_OVERHEAD,
 } from './data-cache-entry';
 
-function estimateEntry(bodyBytes: number, countryEntries: number) {
-  const cacheEntrySize = dataCacheEntrySizeFromBytes(bodyBytes);
+function estimateEntry(bodyBytes: number, countryEntries: number, cacheEntrySize: number) {
   return {
     countryEntries,
     bodyBytes,
@@ -24,7 +24,14 @@ export function compareChartCapacity(chartJson: string, targetCountryEntries: nu
   const raw: unknown = JSON.parse(chartJson);
   const chart = ChartFileSchema.parse(raw);
   const currentCountryEntries = Object.keys(chart.countries).length;
-  const currentBodyBytes = Buffer.byteLength(JSON.stringify(raw));
+  const body = JSON.stringify(raw);
+  const currentBodyBytes = Buffer.byteLength(body);
+  const currentSize = dataCacheEntrySize(body);
+  const projectedSize =
+    DATA_CACHE_ENTRY_OVERHEAD +
+    Math.ceil(
+      ((currentSize - DATA_CACHE_ENTRY_OVERHEAD) * targetCountryEntries) / currentCountryEntries,
+    );
   const projectedBodyBytes = Math.ceil(
     (currentBodyBytes * targetCountryEntries) / currentCountryEntries,
   );
@@ -32,7 +39,7 @@ export function compareChartCapacity(chartJson: string, targetCountryEntries: nu
   return {
     cacheEntryLimit: DATA_CACHE_ENTRY_CAP,
     cacheEntryHeadroomTarget: DATA_CACHE_TARGET_SIZE,
-    current: estimateEntry(currentBodyBytes, currentCountryEntries),
-    linearProjection: estimateEntry(projectedBodyBytes, targetCountryEntries),
+    current: estimateEntry(currentBodyBytes, currentCountryEntries, currentSize),
+    linearProjection: estimateEntry(projectedBodyBytes, targetCountryEntries, projectedSize),
   };
 }

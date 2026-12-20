@@ -2,7 +2,6 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { CHARTS, CODE_US } from './__fixtures__';
 import fixture from './__fixtures__/charts.json';
-import { MUSIC_CHARTS_TAG } from './cache-tags';
 import { emptyCountry } from './chart-schema';
 import { ChartsFetchError, ChartsValidationError, fetchCharts } from './charts-client';
 import { BASE_COUNTRIES } from './countries';
@@ -47,8 +46,7 @@ test('fetchCharts returns parsed ChartFile when body matches schema', async () =
   expect(result.countries.kr.tracks[0].artist).toBe('악뮤');
   expect(result.lastUpdated).toBe('2026-04-25T03:00:00Z');
   expect(spy).toHaveBeenCalledWith(FIXTURE_URL, {
-    cache: 'force-cache',
-    next: { tags: [MUSIC_CHARTS_TAG] },
+    cache: 'no-store',
     // Empty with no key configured, which is how this suite runs. What it
     // carries when one is set has its own test below.
     headers: {},
@@ -106,9 +104,7 @@ test('fetchCharts carries the store credential when one is configured', async ()
 
   const init = spy.mock.calls[0][1] as RequestInit;
   expect(init.headers).toMatchObject({ 'x-charts-key': 'a-secret' });
-  // The credential must not cost the caching the read depends on.
-  expect(init.cache).toBe('force-cache');
-  expect(init.next).toEqual({ tags: [MUSIC_CHARTS_TAG] });
+  expect(init.cache).toBe('no-store');
 });
 
 test('fetchCharts gives each baseline country the file lacks an empty entry', async () => {

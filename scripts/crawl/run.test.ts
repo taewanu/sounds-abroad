@@ -1151,81 +1151,28 @@ test('publishes no charts when a songs tail fails to upload', async () => {
   expect(deps.uploadCharts).not.toHaveBeenCalled();
 });
 
-test('only playable new markets contribute to published rows, spread and tails', async () => {
+test('publishes all configured song markets, including unavailable ones', async () => {
   const [base] = BASE_COUNTRIES;
   const [ready, unplayable, missing] = EXPANSION_COUNTRIES;
   const deps = makeCrawlAllDeps({
-    countries: [base],
+    countries: [base, ready, unplayable, missing],
     fetchRss: failRssFor(missing.code),
     lookupTracks: vi.fn<BatchLookup>(async (ids, cc) =>
       cc === unplayable.code ? new Map() : countryPreviews(ids, cc),
     ),
   });
-  const fetchCommentary = vi.fn(async () => null);
-  const result = await crawlAll({
-    ...deps,
-    fetchCommentary,
-    additions: [ready, unplayable, missing],
-  });
-  expect(fetchCommentary).toHaveBeenCalledOnce();
-  expect(Object.keys(result.chartFile.countries)).toEqual([base.code, ready.code]);
-  expect(deps.uploadSongsTail).toHaveBeenCalledTimes(2);
+  const result = await crawlAll(deps);
+  expect(Object.keys(result.chartFile.countries)).toEqual([
+    base.code,
+    ready.code,
+    unplayable.code,
+    missing.code,
+  ]);
+  expect(deps.uploadSongsTail).toHaveBeenCalledTimes(4);
   expect(result.chartFile.countries[ready.code].valid).toBe(true);
+  expect(result.chartFile.countries[unplayable.code].valid).toBe(false);
+  expect(result.chartFile.countries[missing.code].valid).toBe(false);
 });
-test('an oversized expansion leaves the existing chart and tails free to refresh', async () => {
-  const [base] = BASE_COUNTRIES;
-  const deps = makeCrawlAllDeps({
-    countries: [base],
-    fetchPrevious: vi.fn(async () =>
-      previousChartFile({ [base.code]: priorCountry(base.name, 1) }),
-    ),
-    uploadPrevious: vi.fn(async () => {}),
-  });
-  const expansion = { ...EXPANSION_COUNTRIES[0], name: 'x'.repeat(DATA_CACHE_TARGET_SIZE) };
-  const result = await crawlAll({
-    ...deps,
-    additions: [expansion],
-    fetchRss: vi.fn(async () => deepRssFor(base.code, 26)),
-  });
-  expect(Object.keys(result.chartFile.countries)).toEqual([base.code]);
-  expect(result.chartFile.countries[base.code].tracks[0].spread).toBe(1);
-  expect(deps.uploadSongsTail).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({ code: base.code }),
-  );
-  expect(deps.uploadPrevious).toHaveBeenCalledOnce();
-  expect(deps.uploadCharts).toHaveBeenCalledOnce();
-  expect(deps.triggerRevalidate).toHaveBeenCalledOnce();
-});
-
-test.each([false, true])(
-  'expansion counts retained playlist metadata when a feed selects nothing (large=%s)',
-  async (large) => {
-    const [base] = BASE_COUNTRIES;
-    const [candidate] = EXPANSION_COUNTRIES;
-    const previous = priorCountry(base.name, 1);
-    previous.playlists = [
-      { id: 'pl.' + 'a'.repeat(32), name: 'x'.repeat(large ? DATA_CACHE_TARGET_SIZE : 1) },
-    ];
-    previous.playlistsValid = true;
-    const deps = makeCrawlAllDeps({
-      countries: [base],
-      fetchPrevious: async () => previousChartFile({ [base.code]: previous }),
-      fetchRss: failRssFor(base.code),
-    });
-    const result = await crawlAll({
-      ...deps,
-      additions: [candidate],
-      playlistAxis: {
-        fetchPlaylists: async () => [],
-        fetchPlaylistPage: async () => [],
-        uploadPlaylistFile: async () => {},
-      },
-    });
-    expect(result.chartFile.countries[base.code].playlists).toEqual(previous.playlists);
-    expect(Object.hasOwn(result.chartFile.countries, candidate.code)).toBe(!large);
-    expect(deps.uploadSongsTail).toHaveBeenCalledTimes(large ? 0 : 1);
-  },
-);
 
 test('a cancellation during a tail upload stops subsequent writes', async () => {
   const controller = new AbortController();

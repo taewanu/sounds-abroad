@@ -250,6 +250,14 @@ export const EXPANSION_COUNTRIES: readonly CountryEntry[] = [
     isoNum: 266,
   },
   {
+    code: 'gd',
+    name: 'Grenada',
+    region: 'Americas',
+    lat: 12.05288,
+    lon: -61.75226,
+    isoNum: 308,
+  },
+  {
     code: 'ge',
     name: 'Georgia',
     region: 'Asia',
@@ -272,6 +280,14 @@ export const EXPANSION_COUNTRIES: readonly CountryEntry[] = [
     lat: 14.62,
     lon: -90.52,
     isoNum: 320,
+  },
+  {
+    code: 'gw',
+    name: 'Guinea-Bissau',
+    region: 'Africa',
+    lat: 11.86357,
+    lon: -15.59767,
+    isoNum: 624,
   },
   {
     code: 'gy',
@@ -368,6 +384,14 @@ export const EXPANSION_COUNTRIES: readonly CountryEntry[] = [
     lat: 33.87,
     lon: 35.5,
     isoNum: 422,
+  },
+  {
+    code: 'lc',
+    name: 'Saint Lucia',
+    region: 'Americas',
+    lat: 13.9957,
+    lon: -61.00614,
+    isoNum: 662,
   },
   {
     code: 'lk',
@@ -480,6 +504,14 @@ export const EXPANSION_COUNTRIES: readonly CountryEntry[] = [
     lat: 18.07,
     lon: -15.97,
     isoNum: 478,
+  },
+  {
+    code: 'ms',
+    name: 'Montserrat',
+    region: 'Americas',
+    lat: 16.7918,
+    lon: -62.2106,
+    isoNum: 500,
   },
   {
     code: 'mt',

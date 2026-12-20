@@ -19,15 +19,9 @@ const SONGS_TAIL_PREFIX = 'charts/v1/songs';
 export async function uploadCharts(
   chartFile: ChartFile,
   etag: string | null,
-  lastAttempt: string | undefined,
 ): Promise<{ url: string; entrySize: number }> {
   const body = JSON.stringify(ChartFileSchema.parse(chartFile));
-  const url = await putJson(
-    BLOB_PATHNAME,
-    body,
-    etag,
-    lastAttempt ? { 'expansion-date': lastAttempt } : undefined,
-  );
+  const url = await putJson(BLOB_PATHNAME, body, etag);
   return { url, entrySize: dataCacheEntrySize(body) };
 }
 
