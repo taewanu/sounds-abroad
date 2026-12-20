@@ -10,7 +10,7 @@ import {
 import { BASE_COUNTRIES, COUNTRIES, type CountryEntry } from '../../src/lib/countries';
 import { EXPANSION_COUNTRIES } from '../../src/lib/expansion-countries';
 import { ApplePlaylistsError, type ApplePlaylist } from './apple-playlists';
-import type { AppleRssTrack } from './apple-rss';
+import { AppleRssError, type AppleRssTrack } from './apple-rss';
 import type { LookupResult } from './itunes-lookup';
 import type { BatchLookup } from './lookup-retry';
 import { retainedCodesAt } from './market-plan';
@@ -429,6 +429,69 @@ test('off-slot storefronts count towards locality without refreshing their playl
   ]);
   expect(canReusePlaylist).toHaveBeenCalledTimes(2);
   expect(restored.uploaded.map(({ countryCode }) => countryCode)).toEqual([due.code]);
+});
+
+test('a failed song fetch leaves playlists pending until a file is available', async () => {
+  const feedsByCc = { kr: [applePlaylist('pl.pending')] };
+  const retainedPlaylistCodes = new Set([KR.code]);
+  let previous: ChartFile | null = null;
+  const { deps, uploaded } = makeDeps({
+    countries: [KR],
+    feedsByCc,
+    fetchPrevious: async () => previous,
+  });
+  const run = (available: boolean) =>
+    crawlAll({
+      ...deps,
+      retainedPlaylistCodes,
+      canReusePlaylist: async () => available,
+    });
+  vi.mocked(deps.fetchRss).mockRejectedValueOnce(new AppleRssError(KR.code, 'unavailable'));
+  for (const valid of [false, true]) {
+    const result = await run(false);
+    previous = result.chartFile;
+    expect(previous.countries.kr.valid).toBe(valid);
+    expect(previous.countries.kr.playlistsValid).toBeUndefined();
+    expect(result.invalidPlaylistCodes).toEqual([]);
+  }
+  const restored = await run(true);
+  expect(restored.chartFile.countries.kr.playlists).toEqual([playlistMeta('pl.pending')]);
+  expect(restored.chartFile.countries.kr.playlistsValid).toBe(true);
+  expect(uploaded).toHaveLength(0);
+});
+
+test('a first playlist upload can be recovered before its catalog was published', async () => {
+  const { deps, uploaded } = makeDeps({
+    countries: [KR],
+    feedsByCc: { kr: [applePlaylist('pl.uploaded'), applePlaylist('pl.absent')] },
+  });
+  const result = await crawlAll({
+    ...deps,
+    retainedPlaylistCodes: new Set([KR.code]),
+    canReusePlaylist: async (code, id) => code === KR.code && id === 'pl.uploaded',
+  });
+  expect(result.chartFile.countries.kr.playlists).toEqual([playlistMeta('pl.uploaded')]);
+  expect(uploaded).toHaveLength(0);
+});
+
+test('retained playlists respect the same local rank limit as a full refresh', async () => {
+  const feed = Array.from({ length: 16 }, (_, i) => applePlaylist('pl.' + i));
+  const { deps } = makeDeps({
+    countries: [KR],
+    feedsByCc: { kr: feed },
+    fetchPrevious: async () => ({
+      lastUpdated: '2026-07-19T00:00:00Z',
+      countries: {
+        kr: priorCountry({ playlists: [playlistMeta(feed[15].id)], playlistsValid: true }),
+      },
+    }),
+  });
+  const result = await crawlAll({
+    ...deps,
+    retainedPlaylistCodes: new Set([KR.code]),
+    canReusePlaylist: async (_, id) => id === feed[0].id,
+  });
+  expect(result.chartFile.countries.kr.playlists).toEqual([playlistMeta(feed[0].id)]);
 });
 
 test('losing the last retained playlist reports lost coverage before the next refresh', async () => {

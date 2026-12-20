@@ -531,6 +531,26 @@ interface PlaylistAxisReport {
   contractBreak: { pagesAttempted: number; pageFailures: number } | null;
 }
 
+async function retainedPlaylists(
+  cc: string,
+  selected: ApplePlaylist[],
+  prior: Country | undefined,
+  canReuse: PlaylistAxisRun['canReusePlaylist'],
+): Promise<PlaylistAxisOutcome> {
+  const saved = new Set(prior?.playlistsValid ? prior.playlists?.map((p) => p.id) : []);
+  const candidates = await Promise.all(
+    selected.map(async ({ id, name }) =>
+      saved.has(id) || (await canReuse?.(cc, id)) ? { id, name } : undefined,
+    ),
+  );
+  const playlists = candidates.filter((playlist) => playlist !== undefined);
+  return {
+    playlists: playlists.length ? playlists : undefined,
+    playlistsValid: playlists.length > 0,
+    carriedIds: [],
+  };
+}
+
 async function crawlPlaylistAxis(run: PlaylistAxisRun): Promise<PlaylistAxisReport> {
   const { axis, countries, countriesMap, feeds, previous, now } = run;
 
@@ -546,39 +566,9 @@ async function crawlPlaylistAxis(run: PlaylistAxisRun): Promise<PlaylistAxisRepo
     const prior = previous?.countries[cc];
     const feed = feeds.get(cc);
     const selected = feed && selectLocalPlaylists(feed, spread, feeds.size);
-    if (run.retainedPlaylistCodes?.has(cc)) {
-      if (prior?.playlistsValid === undefined) continue;
-      const country = countriesMap[cc];
-      const saved = prior.playlistsValid ? (prior.playlists ?? []) : [];
-      const ids = new Set(saved.map((p) => p.id));
-      const canReuse = run.canReusePlaylist;
-      if (selected && canReuse) {
-        await Promise.all(
-          selected.map(async ({ id }) => {
-            if (!ids.has(id) && (await canReuse(cc, id))) ids.add(id);
-          }),
-        );
-      }
-      const eligible = feed
-        ? selectLocalPlaylists(
-            feed.filter((p) => ids.has(p.id)),
-            spread,
-            feeds.size,
-          ).map(({ id, name }) => ({ id, name }))
-        : saved;
-      country.playlistsValid = eligible.length > 0;
-      if (eligible.length) {
-        country.playlists = eligible;
-        if (!feed) carried.push(cc);
-      } else {
-        delete country.playlists;
-        invalid.push(cc);
-      }
-      continue;
-    }
-
+    const retained = run.retainedPlaylistCodes?.has(cc);
     let attempt: PlaylistAttempt | null = null;
-    if (selected) {
+    if (selected && !retained) {
       const result = await crawlCountryPlaylists(
         cc,
         selected,
@@ -596,15 +586,22 @@ async function crawlPlaylistAxis(run: PlaylistAxisRun): Promise<PlaylistAxisRepo
       run.lookups.resolved += result.lookups.resolved;
     }
 
-    const outcome = resolvePlaylistAxis(cc, attempt, prior);
+    const outcome =
+      retained && selected
+        ? await retainedPlaylists(cc, selected, prior, run.canReusePlaylist)
+        : resolvePlaylistAxis(cc, attempt, prior);
+    const country = countriesMap[cc];
+    if (retained && prior?.playlistsValid === undefined && !outcome.playlistsValid) {
+      delete country.playlistsValid;
+      delete country.playlists;
+      continue;
+    }
     if (outcome.carriedIds.length > 0) carried.push(cc);
     if (!outcome.playlistsValid) invalid.push(cc);
 
-    const country = { ...countriesMap[cc] };
     country.playlistsValid = outcome.playlistsValid;
     if (outcome.playlists) country.playlists = outcome.playlists;
     else delete country.playlists;
-    countriesMap[cc] = country;
 
     if (attempt) {
       for (const file of attempt.result.files) {

@@ -10,6 +10,14 @@ export interface ItunesFetchers {
   lookupTracks: BatchLookup;
 }
 
+// Only shorten feeds with a verified depth limit. A transient 500 elsewhere must not shrink a chart.
+const FALLBACK_DEPTHS = new Map([
+  ['gd', 50],
+  ['gw', 50],
+  ['lc', 25],
+  ['ms', 2],
+]);
+
 const defaultSleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -38,18 +46,21 @@ export function createItunesFetchers(deps: {
         shouldRetry: (err) => err instanceof AppleRssError,
       }),
     fetchPlaylists: (cc) => {
-      // Small storefronts can return HTTP 500 when the requested list is too long.
-      const smallerDepths = [25, 2];
       let depth: number | undefined;
-      return withRetry(() => throttle(() => deps.fetchPlaylists(cc, { depth })), {
-        retries: smallerDepths.length,
+      const fetchFeed = async () => {
+        try {
+          return await deps.fetchPlaylists(cc, { depth });
+        } catch (err) {
+          if (err instanceof ApplePlaylistsError && err.status === 500)
+            depth = FALLBACK_DEPTHS.get(cc);
+          throw err;
+        }
+      };
+      return withRetry(() => throttle(fetchFeed), {
+        retries: 2,
         backoffMs: 500,
         sleep,
-        shouldRetry: (err) => {
-          if (!(err instanceof ApplePlaylistsError)) return false;
-          if (err.status === 500) depth = smallerDepths.shift();
-          return true;
-        },
+        shouldRetry: (err) => err instanceof ApplePlaylistsError,
       });
     },
     lookupTracks: withLookupRetry((ids, cc) => throttle(() => deps.lookupTracks(ids, cc)), {
