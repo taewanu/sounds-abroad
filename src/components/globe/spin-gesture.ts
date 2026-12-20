@@ -68,6 +68,7 @@ export interface GestureState {
 
 export interface GestureConfig {
   countryIndex: readonly IndexedCountry[];
+  countries?: readonly CountryEntry[];
   sensitivity: number;
   friction: number;
   horizontalLock: boolean;
@@ -161,13 +162,13 @@ const owns = (s: GestureState, id: number) => s.activePointerId === id;
 
 function centredAt(
   { el, az, settledCode }: GestureState,
-  { countryIndex }: GestureConfig,
+  { countryIndex, countries }: GestureConfig,
 ): DragTarget {
   if (countryIndex.length === 0) return { code: settledCode, keepView: false };
   const code = countryAt(countryIndex, { lat: el / DEG, lon: az / DEG });
   return code
     ? { code, keepView: true }
-    : { code: rankNearest(el, az, 1)[0].code, keepView: false };
+    : { code: rankNearest(el, az, 1, countries)[0].code, keepView: false };
 }
 
 export type Emphasis =
@@ -270,7 +271,7 @@ function runStep(
     s.mode = 'settle';
     return;
   }
-  const step = pickStep(s.stepEl, s.stepAz, side === 'left' ? -1 : 1);
+  const step = pickStep(s.stepEl, s.stepAz, side === 'left' ? -1 : 1, cfg.countries);
   s.stepAz = step.az;
   // The tour must not count a tap as a flick.
   settleTo(s, commands, cfg, { code: step.code, viaTap: true });
@@ -476,7 +477,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
         s.vEl *= decay;
         if (Math.hypot(s.vAz, s.vEl) < SETTLE_VEL) {
           settleTo(s, commands, cfg, {
-            code: pickSnapCountry(s.el, s.az, cfg.visited, cfg.fair, event.rng),
+            code: pickSnapCountry(s.el, s.az, cfg.visited, cfg.fair, event.rng, cfg.countries),
           });
         }
       } else if (s.mode === 'settle') {

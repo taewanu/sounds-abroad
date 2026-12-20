@@ -1,3 +1,5 @@
+import { EXPANSION_COUNTRIES } from './expansion-countries';
+
 export type Region = 'Americas' | 'Europe' | 'Asia' | 'Oceania' | 'Africa';
 
 export interface CountryEntry {
@@ -9,7 +11,7 @@ export interface CountryEntry {
   isoNum: number;
 }
 
-export const COUNTRIES: readonly CountryEntry[] = [
+export const BASE_COUNTRIES: readonly CountryEntry[] = [
   // Americas
   {
     code: 'us',
@@ -548,3 +550,10 @@ export const COUNTRIES: readonly CountryEntry[] = [
     isoNum: 788,
   },
 ];
+
+export const COUNTRIES: readonly CountryEntry[] = [...BASE_COUNTRIES, ...EXPANSION_COUNTRIES];
+
+export function activeCountries(drawableCodes: readonly string[]): readonly CountryEntry[] {
+  const available = new Set(drawableCodes);
+  return [...BASE_COUNTRIES, ...EXPANSION_COUNTRIES.filter(({ code }) => available.has(code))];
+}

@@ -25,6 +25,7 @@ import { emptyCountry, type ChartFile, type Country, type Track } from '@/lib/ch
 import { chartPath, countryPath } from '@/lib/chart-url';
 import { COUNTRIES } from '@/lib/countries';
 import { MAX_ROLL_ATTEMPTS } from '@/lib/end-of-chart-roll';
+import { EXPANSION_COUNTRIES } from '@/lib/expansion-countries';
 import { globeChartStore } from '@/lib/globe-chart-store';
 import { selectGem } from '@/lib/select-gem';
 import { tourBridge } from '@/lib/tour-bridge';
@@ -475,6 +476,14 @@ describe('ChartScreen', () => {
 
     expect(screen.getAllByText(COUNTRY_US.tracks[0].name).length).toBeGreaterThan(0);
     expect(replaceState).toHaveBeenCalledWith(null, '', `/c/${CODE_US}`);
+  });
+
+  test('a direct link to a pending market never rolls a different chart', () => {
+    const [pending] = EXPANSION_COUNTRIES;
+    mockPathname.value = countryPath(pending.code);
+    renderChartScreen(CHARTS, CODE_US);
+    expect(screen.getByRole('status').textContent).toContain(pending.name);
+    expect(replaceState).not.toHaveBeenCalled();
   });
 
   test('stays on a country whose chart is an empty entry', () => {

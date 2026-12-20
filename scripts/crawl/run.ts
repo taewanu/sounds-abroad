@@ -1,4 +1,5 @@
 import {
+  ChartFileSchema,
   EAGER_TRACK_COUNT,
   type ChartFile,
   type Country,
@@ -25,7 +26,11 @@ import {
   isContractBroken,
   type CountryPlaylistsResult,
 } from './crawl-playlists';
-import { DATA_CACHE_ENTRY_CAP, DATA_CACHE_TARGET_SIZE } from './data-cache-entry';
+import {
+  DATA_CACHE_ENTRY_CAP,
+  DATA_CACHE_TARGET_SIZE,
+  dataCacheEntrySize,
+} from './data-cache-entry';
 import { batchIds, ItunesLookupError, type LookupTally } from './itunes-lookup';
 import type { BatchLookup } from './lookup-retry';
 import type { PlaylistTrack } from './playlist-page';
@@ -54,6 +59,7 @@ export interface CrawlCountryResult {
 }
 
 export interface CrawlAllDeps {
+  additions?: readonly CountryEntry[];
   countries: readonly CountryEntry[];
   fetchRss: (cc: string) => Promise<AppleRssTrack[]>;
   lookupTracks: BatchLookup;
@@ -362,7 +368,9 @@ export function resolvePlaylistAxis(
 }
 
 export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
-  const { countries, fetchRss, lookupTracks, spotify, uploadCharts, triggerRevalidate } = deps;
+  const { fetchRss, lookupTracks, spotify, uploadCharts, triggerRevalidate } = deps;
+  const additions = new Set(deps.additions?.map((c) => c.code));
+  const countries = [...deps.countries, ...(deps.additions ?? [])];
   const now = deps.now ?? (() => new Date());
 
   console.log(`[crawl] starting all-countries crawl (${countries.length} countries)...`);
@@ -397,6 +405,11 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
     lookups.requested += countryLookups.requested;
     lookups.resolved += countryLookups.resolved;
 
+    if (additions.has(cc) && !country.valid) {
+      feeds.delete(cc);
+      console.warn(`[crawl ${cc}] deferring new market without a playable chart`);
+      continue;
+    }
     const prior = previous?.countries[cc];
     if (!country.valid && prior?.valid && prior.tracks.length > 0) {
       // Recomputing spread and commentary must leave the outgoing snapshot intact.
@@ -419,7 +432,7 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
   const playlistAxisRun = deps.playlistAxis
     ? await crawlPlaylistAxis({
         axis: deps.playlistAxis,
-        countries,
+        countries: countries.filter((c) => Object.hasOwn(countriesMap, c.code)),
         countriesMap,
         feeds,
         previous,
@@ -445,6 +458,12 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
     lastUpdated: publishedAt.toISOString(),
     countries: countriesMap,
   };
+
+  if (additions.size) {
+    ChartFileSchema.parse(chartFile);
+    const size = dataCacheEntrySize(JSON.stringify(chartFile));
+    if (size > DATA_CACHE_TARGET_SIZE) throw new CacheHeadroomError(size);
+  }
 
   // Overwriting the previous charts first would lose a generation of movement data.
   if (deps.uploadPrevious && previous) {

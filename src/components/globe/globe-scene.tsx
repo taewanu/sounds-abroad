@@ -6,12 +6,12 @@ import { PerspectiveCamera } from 'three';
 
 import { SONGS_CHART } from '@/lib/chart-ref';
 import { chartPath, countryCodeFromPath } from '@/lib/chart-url';
-import { COUNTRIES } from '@/lib/countries';
+import { activeCountries, COUNTRIES } from '@/lib/countries';
 import { type IndexedCountry, indexCountryRings } from '@/lib/country-at-point';
-import type { CountryOutlines } from '@/lib/country-outlines';
+import { buildCountryOutlines, type CountryOutlines } from '@/lib/country-outlines';
 import { addVisited, pickShuffleCountry } from '@/lib/fairness-draw';
 import { globeChartStore, useGlobeChart } from '@/lib/globe-chart-store';
-import { getCountryOutlinesPromise } from '@/lib/topo-loader';
+import { getCountryTopologyPromise, type CountryTopology } from '@/lib/topo-loader';
 import { tourBridge } from '@/lib/tour-bridge';
 
 import { usePrefersReducedMotion } from '../use-prefers-reduced-motion';
@@ -86,13 +86,19 @@ function SceneContent() {
   const reducedMotion = usePrefersReducedMotion();
   const readMode = useGlobeChart((s) => s.readMode);
   const shuffleSignal = useGlobeChart((s) => s.shuffleSignal);
+  const drawableCodes = useGlobeChart((s) => s.drawableCodes);
+  const countries = useMemo(() => activeCountries(drawableCodes), [drawableCodes]);
 
   const [emphasis, setEmphasis] = useState<Emphasis>(REST);
-  const [outlines, setOutlines] = useState<CountryOutlines | null>(null);
+  const [topology, setTopology] = useState<CountryTopology | null>(null);
   // Selection and gesture changes retry failed requests because the globe stays mounted.
   useEffect(() => {
-    if (!outlines) void getCountryOutlinesPromise().then(setOutlines);
-  }, [outlines, selectedCode, emphasis.kind]);
+    if (!topology) void getCountryTopologyPromise().then(setTopology);
+  }, [topology, selectedCode, emphasis.kind]);
+  const outlines = useMemo(
+    () => (topology ? buildCountryOutlines(topology, 1, countries) : null),
+    [topology, countries],
+  );
   const countryIndex = useMemo(
     () => (outlines ? indexCountryRings(outlines.byIsoRings) : []),
     [outlines],
@@ -152,6 +158,7 @@ function SceneContent() {
       </mesh>
       <SpinSnapControls
         countryIndex={countryIndex}
+        countries={countries}
         initialCode={initialCode}
         targetCode={selectedCode}
         previewCode={previewCode}

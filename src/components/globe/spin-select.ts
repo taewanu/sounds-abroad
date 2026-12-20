@@ -1,7 +1,7 @@
 import type { Camera } from 'three';
 import { Raycaster, Sphere, Vector2, Vector3 } from 'three';
 
-import { COUNTRIES } from '@/lib/countries';
+import { COUNTRIES, type CountryEntry } from '@/lib/countries';
 import { countryAt, type IndexedCountry } from '@/lib/country-at-point';
 import { weightedDraw } from '@/lib/fairness-draw';
 
@@ -47,18 +47,26 @@ export interface PoolEntry {
 // distance. This is the fling's candidate pool: geography narrows the choice
 // to a neighbourhood, and the distance lets fairness pick only within a genuine
 // cluster instead of across open water.
-export function rankNearest(el: number, az: number, n: number): PoolEntry[] {
+export function rankNearest(
+  el: number,
+  az: number,
+  n: number,
+  countries: readonly CountryEntry[] = COUNTRIES,
+): PoolEntry[] {
   const cx = Math.cos(el) * Math.sin(az);
   const cy = Math.sin(el);
   const cz = Math.cos(el) * Math.cos(az);
-  return COUNTRIES.map((c) => {
-    const lat = c.lat * DEG;
-    const lon = c.lon * DEG;
-    const dot =
-      Math.cos(lat) * Math.sin(lon) * cx + Math.sin(lat) * cy + Math.cos(lat) * Math.cos(lon) * cz;
-    // dot is cos(angle) for unit vectors; clamp guards acos against fp drift.
-    return { code: c.code, angle: Math.acos(Math.min(1, Math.max(-1, dot))) };
-  })
+  return countries
+    .map((c) => {
+      const lat = c.lat * DEG;
+      const lon = c.lon * DEG;
+      const dot =
+        Math.cos(lat) * Math.sin(lon) * cx +
+        Math.sin(lat) * cy +
+        Math.cos(lat) * Math.cos(lon) * cz;
+      // dot is cos(angle) for unit vectors; clamp guards acos against fp drift.
+      return { code: c.code, angle: Math.acos(Math.min(1, Math.max(-1, dot))) };
+    })
     .sort((a, b) => a.angle - b.angle)
     .slice(0, n);
 }
@@ -80,8 +88,9 @@ export function pickSnapCountry(
   visited: ReadonlySet<string>,
   fair: boolean,
   rng: () => number = Math.random,
+  countries: readonly CountryEntry[] = COUNTRIES,
 ): string {
-  const ranked = rankNearest(el, az, SNAP_POOL);
+  const ranked = rankNearest(el, az, SNAP_POOL, countries);
   if (!fair) return ranked[0].code;
 
   // Fairness only randomises within a genuine neighbourhood. Over open water
@@ -104,11 +113,16 @@ export const STEP_SWEEP = 0.1 * DEG;
 // A step sweeps from (el, az) along that latitude toward `dir` (-1 west, 1 east)
 // until the nearest country changes, and returns that country with the azimuth
 // where the sweep entered it so the next step continues the same row.
-export function pickStep(el: number, az: number, dir: 1 | -1): { code: string; az: number } {
-  const from = rankNearest(el, az, 1)[0].code;
+export function pickStep(
+  el: number,
+  az: number,
+  dir: 1 | -1,
+  countries: readonly CountryEntry[] = COUNTRIES,
+): { code: string; az: number } {
+  const from = rankNearest(el, az, 1, countries)[0].code;
   for (let offset = STEP_SWEEP; offset < 2 * Math.PI; offset += STEP_SWEEP) {
     const at = az + dir * offset;
-    const code = rankNearest(el, at, 1)[0].code;
+    const code = rankNearest(el, at, 1, countries)[0].code;
     if (code !== from) return { code, az: at };
   }
   return { code: from, az };

@@ -1,7 +1,6 @@
 import './sentry-init';
 import * as Sentry from '@sentry/node';
 
-import { COUNTRIES } from '../../src/lib/countries';
 import {
   fetchCommentaryStore,
   withCommentaryDegradationSignal,
@@ -11,25 +10,18 @@ import { fetchPlaylists } from './apple-playlists';
 import { fetchAppleRss } from './apple-rss';
 import { createItunesFetchers } from './itunes-fetchers';
 import { lookupTracks } from './itunes-lookup';
+import { loadCrawlPlan } from './market-plan';
 import { fetchPlaylistPage } from './playlist-page';
-import { fetchPublishedCharts } from './published-charts';
 import { triggerRevalidate } from './revalidate-trigger';
 import { crawlAll, summarizeValidity, throwPostPublishFaults, type SpotifyResolution } from './run';
 import { createSpotifyResolver } from './spotify-resolve';
 import { crawlWithHeartbeat } from './staleness-monitor';
 import { createPlaylistPageThrottle, createSpotifyThrottle, createThrottle } from './throttle';
-import {
-  uploadCharts,
-  uploadPlaylistFile,
-  uploadPreviousCharts,
-  uploadSongsTail,
-} from './upload-blob';
+import { uploadPlaylistFile, uploadPreviousCharts, uploadSongsTail } from './upload-blob';
 
 assertObjectStoreEnv('Set them as workflow secrets.');
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-const previousUrl = process.env.CHARTS_BLOB_URL;
 
 const spotifyClientId = process.env.SPOTIFY_CLIENT_ID;
 const spotifyClientSecret = process.env.SPOTIFY_CLIENT_SECRET;
@@ -63,7 +55,7 @@ async function crawlAndPublish(): Promise<void> {
   // Feed requests share the iTunes limit, while playlist pages use a separate host.
   const pageThrottle = createPlaylistPageThrottle();
   const result = await crawlAll({
-    countries: COUNTRIES,
+    ...(await loadCrawlPlan()),
     playlistAxis: {
       fetchPlaylists: itunes.fetchPlaylists,
       fetchPlaylistPage: (id, url) => pageThrottle(() => fetchPlaylistPage(id, url)),
@@ -72,7 +64,6 @@ async function crawlAndPublish(): Promise<void> {
     fetchRss: itunes.fetchRss,
     lookupTracks: itunes.lookupTracks,
     spotify,
-    uploadCharts,
     uploadSongsTail,
     // A missed snapshot delays movement comparisons but should not block fresh charts.
     uploadPrevious: async (chartFile) => {
@@ -89,7 +80,6 @@ async function crawlAndPublish(): Promise<void> {
       }
     },
     triggerRevalidate,
-    fetchPrevious: previousUrl ? () => fetchPublishedCharts(previousUrl) : undefined,
     fetchCommentary: commentaryUrl
       ? withCommentaryDegradationSignal(
           () => fetchCommentaryStore(commentaryUrl),

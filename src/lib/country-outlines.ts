@@ -1,7 +1,7 @@
 import { feature } from 'topojson-client';
 import type { GeometryCollection, Topology } from 'topojson-specification';
 
-import { COUNTRIES } from './countries';
+import { COUNTRIES, type CountryEntry } from './countries';
 import { latLonToVec3 } from './lat-lon-to-vec3';
 
 export type CountryRings = [number, number][][];
@@ -13,12 +13,12 @@ export interface CountryOutlines {
   byIsoRings: Map<number, CountryRings>;
 }
 
-const CHART_COUNTRY_ISO_NUMS = new Set(COUNTRIES.map((c) => c.isoNum));
-
 export function buildCountryOutlines(
   topology: Topology<{ countries: GeometryCollection }>,
   sphereRadius = 1,
+  countries: readonly CountryEntry[] = COUNTRIES,
 ): CountryOutlines {
+  const chartCountryIsoNums = new Set(countries.map((country) => country.isoNum));
   const collection = feature(topology, topology.objects.countries);
 
   const tier1Buffers: number[] = [];
@@ -27,7 +27,7 @@ export function buildCountryOutlines(
 
   for (const f of collection.features) {
     const id = parseFeatureId(f.id);
-    const inSet = !Number.isNaN(id) && CHART_COUNTRY_ISO_NUMS.has(id);
+    const inSet = !Number.isNaN(id) && chartCountryIsoNums.has(id);
     const rings = polygonToLatLonRings(f.geometry);
 
     const segmentTarget = inSet ? tier2Buffers : tier1Buffers;

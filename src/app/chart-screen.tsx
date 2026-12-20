@@ -33,6 +33,7 @@ import {
   MODE_PARAM,
   modeFromUrl,
 } from '@/lib/chart-url';
+import { countryByCode } from '@/lib/country-code';
 import {
   backRollTarget,
   firstPlayable,
@@ -92,16 +93,17 @@ export function ChartScreen({ charts }: ChartScreenProps) {
   // An explicit ?cc= outranks the path segment: legacy links carry the query,
   // and honouring it keeps them landing where they point even when they reach
   // the client unredirected; the canonical writer then relabels to the path.
+  const pathCode = countryCodeFromPath(pathname);
   const urlCode =
-    validateUrlCode(rawCc, charts.countries) ??
-    validateUrlCode(countryCodeFromPath(pathname), charts.countries);
+    validateUrlCode(rawCc, charts.countries) ?? validateUrlCode(pathCode, charts.countries);
+  const pending = urlCode === null && pathCode ? countryByCode(pathCode) : undefined;
   const [clientLandingSnapshot] = useState(() => createLandingSnapshot(charts.countries));
   const landingCode = useSyncExternalStore(
     emptySubscribe,
     clientLandingSnapshot,
     serverLandingSnapshot,
   );
-  const countryCode = urlCode ?? landingCode;
+  const countryCode = pending ? null : (urlCode ?? landingCode);
 
   // Publish the resolved country to the globe. The globe is a layout backdrop,
   // so its own URL hooks never see a client-side country change; this page
@@ -125,6 +127,16 @@ export function ChartScreen({ charts }: ChartScreenProps) {
     setPickerCharts(pickerCharts);
   }, [charts.countries]);
 
+  if (pending) {
+    return (
+      <p
+        role="status"
+        className="fixed inset-x-4 bottom-8 mx-auto w-fit rounded-lg bg-night px-4 py-3 text-small text-fg-1"
+      >
+        The chart for {pending.name} isn’t available yet. Choose another country.
+      </p>
+    );
+  }
   if (countryCode === null) return null;
 
   const urlChart = chartFromUrl(rawChart, charts.countries[countryCode]);

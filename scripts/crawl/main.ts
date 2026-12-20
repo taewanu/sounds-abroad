@@ -4,17 +4,12 @@ import { fetchPlaylists } from './apple-playlists';
 import { fetchAppleRss } from './apple-rss';
 import { createItunesFetchers } from './itunes-fetchers';
 import { lookupTracks } from './itunes-lookup';
+import { loadCrawlPlan } from './market-plan';
 import { fetchPlaylistPage } from './playlist-page';
-import { fetchPublishedCharts } from './published-charts';
 import { crawlAll, crawlCountry, throwPostPublishFaults, type SpotifyResolution } from './run';
 import { createSpotifyResolver } from './spotify-resolve';
 import { createPlaylistPageThrottle, createSpotifyThrottle, createThrottle } from './throttle';
-import {
-  uploadCharts,
-  uploadPlaylistFile,
-  uploadPreviousCharts,
-  uploadSongsTail,
-} from './upload-blob';
+import { uploadPlaylistFile, uploadPreviousCharts, uploadSongsTail } from './upload-blob';
 
 // Spotify resolution for local debug: enabled only when both credentials are in
 // .env.local; otherwise links fall back to the search URL, same as production.
@@ -66,15 +61,6 @@ async function runSingleCountry(cc: string): Promise<void> {
 
 async function runAllCountries(): Promise<void> {
   assertObjectStoreEnv('Run with: pnpm crawl (loads .env.local via tsx --env-file).');
-  // This run publishes to the live pathname, so it must keep the same
-  // read/snapshot pair as cron: without them a local run overwrites the
-  // outgoing charts unsnapshotted and skips carry-forward.
-  const previousUrl = process.env.CHARTS_BLOB_URL;
-  if (!previousUrl) {
-    console.warn(
-      '[crawl] CHARTS_BLOB_URL not set: carry-forward and prev snapshot skipped this run.',
-    );
-  }
   const itunes = createItunesFetchers({
     fetchRss: fetchAppleRss,
     fetchPlaylists,
@@ -83,7 +69,7 @@ async function runAllCountries(): Promise<void> {
   });
   const pageThrottle = createPlaylistPageThrottle();
   const result = await crawlAll({
-    countries: COUNTRIES,
+    ...(await loadCrawlPlan()),
     playlistAxis: {
       fetchPlaylists: itunes.fetchPlaylists,
       fetchPlaylistPage: (id, url) => pageThrottle(() => fetchPlaylistPage(id, url)),
@@ -92,9 +78,7 @@ async function runAllCountries(): Promise<void> {
     fetchRss: itunes.fetchRss,
     lookupTracks: itunes.lookupTracks,
     spotify: spotifyFromEnv(),
-    uploadCharts,
     uploadSongsTail,
-    fetchPrevious: previousUrl ? () => fetchPublishedCharts(previousUrl) : undefined,
     uploadPrevious: async (chartFile) => {
       try {
         await uploadPreviousCharts(chartFile);

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test, vi, type MockInstance } 
 
 import { ESCAPE_LAYER, useEscapeLayer } from '@/components/use-escape-layer';
 import { SONGS_CHART } from '@/lib/chart-ref';
+import { EXPANSION_COUNTRIES } from '@/lib/expansion-countries';
 import { globeChartStore } from '@/lib/globe-chart-store';
 import { tourBridge } from '@/lib/tour-bridge';
 
@@ -310,7 +311,10 @@ describe('CountrySelector', () => {
     openList();
     expect(screen.getByRole('button', { name: 'France' })).toBeDefined();
 
-    act(() => globeChartStore.getState().setPickerCharts(songsCharts('jp')));
+    const [pending] = EXPANSION_COUNTRIES;
+    expect(screen.queryByRole('button', { name: pending.name })).toBeNull();
+    act(() => globeChartStore.getState().setPickerCharts(songsCharts('jp', pending.code)));
+    expect(screen.getByRole('button', { name: pending.name })).toBeDefined();
 
     expect(screen.queryByRole('button', { name: 'France' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Japan' })).toBeDefined();

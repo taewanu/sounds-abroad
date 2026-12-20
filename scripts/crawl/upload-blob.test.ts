@@ -20,7 +20,12 @@ afterEach(() => {
 test('reports the data-cache entry size of the body it published', async () => {
   const chartFile: ChartFile = { lastUpdated: '2026-11-28T00:00:00.000Z', countries: {} };
 
-  const { entrySize } = await uploadCharts(chartFile);
+  const { entrySize } = await uploadCharts(chartFile, 'outgoing-version');
+  expect(putJsonMock).toHaveBeenCalledWith(
+    'charts/v1/charts.json',
+    JSON.stringify(chartFile),
+    'outgoing-version',
+  );
 
   const published = putJsonMock.mock.calls[0][1];
   expect(published).toBe(JSON.stringify(chartFile));

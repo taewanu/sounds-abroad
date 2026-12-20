@@ -2,7 +2,7 @@ import type { ChartFile, PlaylistFile, SongsTailFile } from '../../src/lib/chart
 import { putJson } from '../lib/object-store';
 import { dataCacheEntrySize } from './data-cache-entry';
 
-const BLOB_PATHNAME = 'charts/v1/charts.json';
+export const BLOB_PATHNAME = 'charts/v1/charts.json';
 const PREV_BLOB_PATHNAME = 'charts/v1/charts-prev.json';
 const PLAYLIST_BLOB_PREFIX = 'charts/v1/playlists';
 const SONGS_TAIL_PREFIX = 'charts/v1/songs';
@@ -13,9 +13,10 @@ const SONGS_TAIL_PREFIX = 'charts/v1/songs';
  */
 export async function uploadCharts(
   chartFile: ChartFile,
+  etag: string | null,
 ): Promise<{ url: string; entrySize: number }> {
   const body = JSON.stringify(chartFile);
-  const url = await putJson(BLOB_PATHNAME, body);
+  const url = await putJson(BLOB_PATHNAME, body, etag);
   return { url, entrySize: dataCacheEntrySize(body) };
 }
 

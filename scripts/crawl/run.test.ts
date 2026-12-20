@@ -13,7 +13,8 @@ import {
   commentaryKey,
   type CommentaryStore,
 } from '../../src/lib/commentary-store';
-import type { CountryEntry } from '../../src/lib/countries';
+import { BASE_COUNTRIES, type CountryEntry } from '../../src/lib/countries';
+import { EXPANSION_COUNTRIES } from '../../src/lib/expansion-countries';
 import { countryGem, selectGem } from '../../src/lib/select-gem';
 import { AppleRssError, type AppleRssTrack } from './apple-rss';
 import { DATA_CACHE_TARGET_SIZE } from './data-cache-entry';
@@ -1148,4 +1149,37 @@ test('publishes no charts when a songs tail fails to upload', async () => {
 
   await expect(crawlAll(deps)).rejects.toThrow('tail write failed');
   expect(deps.uploadCharts).not.toHaveBeenCalled();
+});
+
+test('only playable new markets contribute to published rows, spread and tails', async () => {
+  const [base] = BASE_COUNTRIES;
+  const [ready, unplayable, missing] = EXPANSION_COUNTRIES;
+  const deps = makeCrawlAllDeps({
+    countries: [base],
+    fetchRss: failRssFor(missing.code),
+    lookupTracks: vi.fn<BatchLookup>(async (ids, cc) =>
+      cc === unplayable.code ? new Map() : countryPreviews(ids, cc),
+    ),
+  });
+  const result = await crawlAll({ ...deps, additions: [ready, unplayable, missing] });
+  expect(Object.keys(result.chartFile.countries)).toEqual([base.code, ready.code]);
+  expect(deps.uploadSongsTail).toHaveBeenCalledTimes(2);
+  expect(result.chartFile.countries[ready.code].valid).toBe(true);
+});
+test('an oversized expansion stops before the live chart or its snapshot changes', async () => {
+  const [base] = BASE_COUNTRIES;
+  const deps = makeCrawlAllDeps({
+    countries: [base],
+    fetchPrevious: vi.fn(async () =>
+      previousChartFile({ [base.code]: priorCountry(base.name, 1) }),
+    ),
+    uploadPrevious: vi.fn(async () => {}),
+  });
+  const expansion = { ...EXPANSION_COUNTRIES[0], name: 'x'.repeat(DATA_CACHE_TARGET_SIZE) };
+  await expect(crawlAll({ ...deps, additions: [expansion] })).rejects.toBeInstanceOf(
+    CacheHeadroomError,
+  );
+  expect(deps.uploadPrevious).not.toHaveBeenCalled();
+  expect(deps.uploadCharts).not.toHaveBeenCalled();
+  expect(deps.triggerRevalidate).not.toHaveBeenCalled();
 });

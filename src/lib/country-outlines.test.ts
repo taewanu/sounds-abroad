@@ -11,11 +11,17 @@ const realTopology = JSON.parse(
   readFileSync(join(process.cwd(), 'public/data/countries-50m.json'), 'utf-8'),
 ) as Topology<{ countries: GeometryCollection }>;
 
-test('buildCountryOutlines splits chart-set countries from others by isoNum', () => {
-  const outlines = buildCountryOutlines(realTopology);
+test('buildCountryOutlines keeps inactive countries in the background outlines', () => {
+  const [active, inactive] = COUNTRIES;
+  const outlines = buildCountryOutlines(realTopology, 1, [active]);
+  const all = buildCountryOutlines(realTopology);
 
-  expect(outlines.byIso.has(410)).toBe(true);
-  expect(outlines.byIso.has(716)).toBe(false);
+  expect(outlines.byIso.has(active.isoNum)).toBe(true);
+  expect(outlines.byIso.has(inactive.isoNum)).toBe(false);
+  expect(outlines.byIsoRings.has(inactive.isoNum)).toBe(false);
+  expect(outlines.tier1Positions.length + outlines.tier2Positions.length).toBe(
+    all.tier1Positions.length + all.tier2Positions.length,
+  );
   expect(outlines.tier1Positions.length).toBeGreaterThan(0);
   expect(outlines.tier2Positions.length).toBeGreaterThan(0);
 });
