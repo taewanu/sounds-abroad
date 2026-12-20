@@ -61,3 +61,12 @@ test('an old checkout cannot remove published markets', async () => {
   vi.mocked(getJsonSnapshot).mockResolvedValue({ value: current, etag: 'live' });
   await expect(loadCrawlPlan()).rejects.toThrow('outside this checkout');
 });
+
+test('a missing initial snapshot still permits the first full refresh', async () => {
+  const current = snapshot(BASE_COUNTRIES);
+  vi.mocked(getJsonSnapshot).mockResolvedValue({ value: current, etag: 'live' });
+  vi.mocked(getJson).mockResolvedValue(null);
+  const plan = await loadCrawlPlan();
+  expect(plan.countries).toEqual(COUNTRIES);
+  expect(await plan.fetchPrevious()).toEqual(current);
+});

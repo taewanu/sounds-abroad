@@ -10,7 +10,9 @@ export async function completeCatalog(
   const missing = EXPANSION_COUNTRIES.filter(({ code }) => !Object.hasOwn(live.countries, code));
   if (!missing.length) return live;
 
-  const initial = ChartFileSchema.parse(await readInitial());
+  const snapshot = await readInitial();
+  if (snapshot === null) return live;
+  const initial = ChartFileSchema.parse(snapshot);
   const countries = { ...live.countries };
   for (const { code } of missing) {
     const entry = initial.countries[code];
