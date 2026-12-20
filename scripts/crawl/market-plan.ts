@@ -35,29 +35,24 @@ export async function loadCrawlPlan(now = new Date()) {
       'Published chart contains a country outside this checkout. Update before publishing.',
     );
   }
-  let stagedAt: string | undefined;
-  const previous =
+  const catalog =
     live &&
-    (await completeCatalog(live, async () => {
-      const initial = ChartFileSchema.nullable().parse(
-        await getJson('charts/v1/' + INITIAL_CHARTS),
-      );
-      stagedAt = initial?.lastUpdated;
-      return initial;
-    }));
+    (await completeCatalog(live, async () =>
+      ChartFileSchema.nullable().parse(await getJson('charts/v1/' + INITIAL_CHARTS)),
+    ));
   return {
     countries: COUNTRIES,
     async readRetainedTail(code: string) {
       if (!live || !retained.has(code)) return null;
       const current = live.countries[code];
       if (current && (!current.valid || !current.tracks.length)) return null;
-      const publishedAt = current ? live.lastUpdated : stagedAt;
-      if (!publishedAt) return null;
+      const publishedAt = catalog?.publishedAt[code];
+      if (publishedAt === undefined) return null;
       const stored = await getJson(songsTailPath(code)).catch(() => null);
       const result = SongsTailFileSchema.safeParse(stored);
       if (!result.success || result.data.code !== code) return null;
       const tail = result.data;
-      if (Date.parse(tail.lastUpdated) > Date.parse(publishedAt)) return null;
+      if (Date.parse(tail.lastUpdated) > publishedAt) return null;
       if (
         tail.tracks.some(
           (track, i) =>
@@ -69,7 +64,7 @@ export async function loadCrawlPlan(now = new Date()) {
       }
       return tail;
     },
-    fetchPrevious: () => Promise.resolve(previous),
+    fetchPrevious: () => Promise.resolve(catalog?.chart ?? null),
     uploadCharts: (chart: ChartFile) => uploadCharts(chart, etag),
   };
 }

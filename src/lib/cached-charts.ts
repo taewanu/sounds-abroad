@@ -10,15 +10,19 @@ import { packChart, unpackChart } from './packed-chart';
 const packedCharts = unstable_cache(
   async (url: string) => {
     const live = await fetchCharts(url);
-    const catalog = await completeCatalog(live, () =>
+    const { chart, publishedAt } = await completeCatalog(live, () =>
       fetchCharts(new URL(INITIAL_CHARTS, url).href),
     );
-    return packChart(JSON.stringify(catalog));
+    return { packed: packChart(JSON.stringify(chart)), publishedAt };
   },
-  ['packed-charts', COUNTRIES.map(({ code }) => code).join('-')],
+  ['packed-charts-with-dates', COUNTRIES.map(({ code }) => code).join('-')],
   { tags: [MUSIC_CHARTS_TAG], revalidate: 86400 },
 );
 
 export async function cachedCharts(url: string): Promise<ChartFile> {
-  return JSON.parse(unpackChart(await packedCharts(url))) as ChartFile;
+  return JSON.parse(unpackChart((await packedCharts(url)).packed)) as ChartFile;
+}
+
+export async function chartPublishedAt(url: string, code: string): Promise<number | undefined> {
+  return (await packedCharts(url)).publishedAt[code];
 }

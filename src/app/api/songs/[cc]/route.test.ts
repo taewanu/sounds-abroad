@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
+import { CHARTS, CODE_BR } from '@/lib/__fixtures__';
 import { ChartPartFetchError, ChartPartValidationError, fetchSongsTail } from '@/lib/chart-parts';
 
 import { readSongsTail } from './route';
@@ -9,10 +10,12 @@ vi.mock('@/lib/chart-parts', async () => {
   return { ...actual, fetchSongsTail: vi.fn() };
 });
 
+vi.mock('next/cache', () => ({ unstable_cache: (fn: unknown) => fn }));
+
 const fetchSongsTailMock = vi.mocked(fetchSongsTail);
 
 const CHARTS_URL = 'https://data.test/charts/v1/charts.json';
-const COUNTRY = 'br';
+const COUNTRY = CODE_BR;
 
 const songsTailFile = {
   code: COUNTRY,
@@ -40,10 +43,18 @@ function params(cc: string) {
 
 beforeEach(() => {
   process.env.CHARTS_BLOB_URL = CHARTS_URL;
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ ...CHARTS, lastUpdated: songsTailFile.lastUpdated }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 })),
+  );
 });
 
 afterEach(() => {
   delete process.env.CHARTS_BLOB_URL;
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
 
@@ -55,6 +66,31 @@ test('returns the chart tail for a country that resolves', async () => {
   expect(res.status).toBe(200);
   await expect(res.json()).resolves.toEqual(songsTailFile);
   expect(fetchSongsTailMock).toHaveBeenCalledWith(CHARTS_URL, COUNTRY);
+});
+
+test('an invalid summary hides an older file even when deeper rows remain in storage', async () => {
+  const country = { ...CHARTS.countries[COUNTRY], valid: false };
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json({ ...CHARTS, countries: { [COUNTRY]: country } }))
+      .mockResolvedValueOnce(new Response(null, { status: 404 })),
+  );
+  fetchSongsTailMock.mockResolvedValue(songsTailFile);
+  const res = await readSongsTail(makeReq(), params(COUNTRY));
+  expect(res.status).toBe(404);
+  expect(fetchSongsTailMock).not.toHaveBeenCalled();
+});
+
+test('a newer file cannot extend an older published chart', async () => {
+  fetchSongsTailMock.mockResolvedValue({
+    ...songsTailFile,
+    lastUpdated: '2026-07-21T00:00:01.000Z',
+  });
+  const res = await readSongsTail(makeReq(), params(COUNTRY));
+  expect(res.status).toBe(404);
+  expect(res.headers.get('cache-control')).toBe('no-store');
 });
 
 test('caches an absent tail for as long as a present one', async () => {

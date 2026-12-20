@@ -6,25 +6,26 @@ export const INITIAL_CHARTS = 'catalog/initial.json';
 export async function completeCatalog(
   live: ChartFile,
   readInitial: () => Promise<ChartFile | null>,
-): Promise<ChartFile> {
-  const missing = EXPANSION_COUNTRIES.filter(({ code }) => {
-    const chart = live.countries[code];
-    return !chart?.valid || !chart.tracks.length;
-  });
-  if (!missing.length) return live;
-
-  let initial: ChartFile | null;
-  try {
-    initial = await readInitial();
-    if (!initial) return live;
-  } catch {
-    console.warn('Initial charts unavailable. Using published charts only.');
-    return live;
-  }
+) {
   const countries = { ...live.countries };
-  for (const { code } of missing) {
-    const entry = initial.countries[code];
-    if (entry?.valid && entry.tracks.length) countries[code] = entry;
+  const publishedAt: Record<string, number> = {};
+  for (const [code, chart] of Object.entries(countries)) {
+    if (chart.valid && chart.tracks.length) publishedAt[code] = Date.parse(live.lastUpdated);
   }
-  return { ...live, countries };
+  const missing = EXPANSION_COUNTRIES.filter(({ code }) => !Object.hasOwn(publishedAt, code));
+  if (missing.length) {
+    const initial = await readInitial().catch(() => {
+      console.warn('Initial charts unavailable. Using published charts only.');
+      return null;
+    });
+    if (initial) {
+      for (const { code } of missing) {
+        const chart = initial.countries[code];
+        if (!chart?.valid || !chart.tracks.length) continue;
+        countries[code] = chart;
+        publishedAt[code] = Date.parse(initial.lastUpdated);
+      }
+    }
+  }
+  return { chart: { ...live, countries }, publishedAt };
 }
