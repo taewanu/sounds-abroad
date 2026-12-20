@@ -370,17 +370,16 @@ test('a pause does not suppress the next fast mouse swipe', () => {
   expect(run(initGestureState(START), events).state.mode).toBe('fling');
 });
 
-test('a small correction after a pause does not fling the globe', () => {
-  const events = [
-    down(1, 0, 0),
-    move(1, 12, 0, 500),
-    move(1, 13, 0, 501),
-    up(1, 13, 0, 501, 'right'),
-  ];
-  expect(run(initGestureState(START), events, cfg({ sensitivity: 1.4 })).state.mode).not.toBe(
-    'fling',
-  );
-});
+test.each([1, 4, TAP_MAX_PX])(
+  'a %i px correction after a pause keeps the previewed country',
+  (px) => {
+    const config = cfg({ sensitivity: 1.4 });
+    const events = [down(1, 0, 0), move(1, 12, 0, 500), move(1, 12 + px, 0, 500 + px)];
+    const dragged = run(initGestureState(START), events, config).state;
+    const released = reduce(dragged, up(1, 12 + px, 0, 500 + px, 'right'), config);
+    expect(landings(released.commands)).toEqual([dragged.dragTarget?.code]);
+  },
+);
 
 test.each(['touch', 'pen'])('slow %s drags keep the original travel', (pointerType) => {
   const start = initGestureState(START);

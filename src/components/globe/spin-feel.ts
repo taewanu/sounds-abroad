@@ -1,3 +1,5 @@
+import { TAP_MAX_PX } from './tap-detect';
+
 const PRECISION_SPEED_PX_PER_MS = 0.15;
 const FULL_SPEED_PX_PER_MS = 0.65;
 const PRECISION_SCALE = 0.1;
@@ -21,14 +23,9 @@ export function mouseDrag(current: MouseMove, previous: readonly MouseMove[]) {
     dy += move.dy;
     dt += move.dt;
   }
-  const speed = Math.hypot(dx, dy) / Math.max(dt, MOUSE_SPEED_WINDOW_MS);
-  const aiming = speed <= PRECISION_SPEED_PX_PER_MS;
-  return {
-    moves,
-    vx: aiming ? 0 : dx / dt,
-    vy: aiming ? 0 : dy / dt,
-    scale: mouseDragScale(speed),
-  };
+  const distance = Math.hypot(dx, dy);
+  const elapsed = distance <= TAP_MAX_PX ? Math.max(dt, MOUSE_SPEED_WINDOW_MS) : dt;
+  return { moves, vx: dx / elapsed, vy: dy / elapsed, scale: mouseDragScale(distance / elapsed) };
 }
 
 function mouseDragScale(speedPxPerMs: number): number {
