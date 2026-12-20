@@ -1,6 +1,7 @@
 import * as Sentry from '@sentry/node';
 
 import { dataCollection, v10Behavior } from '../../src/lib/sentry-options';
+import { observeCheckIns } from './check-in-transport';
 
 const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
 if (!dsn) {
@@ -12,6 +13,7 @@ Sentry.init({
   environment: 'production-cron',
   release: process.env.GITHUB_SHA?.slice(0, 7),
   tracesSampleRate: 0,
+  transport: (options) => observeCheckIns(Sentry.makeNodeTransport(options)),
   dataCollection,
   ...v10Behavior,
 });

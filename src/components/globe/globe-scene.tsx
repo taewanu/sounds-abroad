@@ -2,7 +2,7 @@
 
 import { Canvas, useThree } from '@react-three/fiber';
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { PerspectiveCamera } from 'three';
+import { PerspectiveCamera, WebGLRenderer } from 'three';
 
 import { SONGS_CHART } from '@/lib/chart-ref';
 import { chartPath, countryCodeFromPath } from '@/lib/chart-url';
@@ -19,6 +19,7 @@ import { cameraForViewport } from './camera-fit';
 import { ChartedCountryFill, SelectedCountryFill } from './country-fill';
 import { CountryNameLabel } from './country-name-label';
 import { CountryOutlinesLayer } from './country-outlines';
+import { globeContext } from './globe-context';
 import { type HoverPointer, type PickNamedCountry, NO_HOVER_POINTER } from './hover-pointer';
 import { triggerLandingHaptic } from './landing-haptic';
 import { LensDriver } from './lens-driver';
@@ -216,7 +217,10 @@ export function GlobeScene() {
     <Canvas
       camera={{ fov: 45, position: [0, 0, 3.5] }}
       dpr={[1, 2]}
-      gl={{ antialias: true }}
+      gl={({ canvas }) => {
+        if (!(canvas instanceof HTMLCanvasElement)) throw new Error('Expected a globe canvas');
+        return new WebGLRenderer({ canvas, context: globeContext(canvas) });
+      }}
       onCreated={() => {
         setReady(true);
         // Waiting for transitionend can stall the tour if the first frame never paints.

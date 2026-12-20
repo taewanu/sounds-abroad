@@ -6,6 +6,7 @@ import {
   AppleStorefrontUrlSchema,
 } from '../../src/lib/url-schema';
 import { assertAllowedTarget, guardedFetch, RefusedTargetError } from '../lib/outbound-fetch';
+import { createPlaylistPageThrottle } from './throttle';
 
 export interface PlaylistTrack {
   rank: number;
@@ -29,6 +30,7 @@ export class PlaylistPageError extends Error {
     public readonly playlistId: string,
     public readonly kind: PlaylistPageErrorKind,
     message: string,
+    public readonly status?: number,
   ) {
     super(message);
     this.name = 'PlaylistPageError';
@@ -162,6 +164,31 @@ export function parsePlaylistPage(html: string, playlistId: string): PlaylistTra
   return tracks;
 }
 
+export function createPlaylistPageFetcher(
+  signal?: AbortSignal,
+  options: FetchPlaylistPageOptions = {},
+) {
+  const throttle = createPlaylistPageThrottle(signal);
+  // An outage must not double the page requests for the entire crawl.
+  let retriesLeft = 10;
+  return async (id: string, url: string) => {
+    const request = () => throttle(() => fetchPlaylistPage(id, url, options));
+    try {
+      return await request();
+    } catch (error) {
+      if (
+        !(error instanceof PlaylistPageError) ||
+        !error.status ||
+        ![500, 502, 503, 504].includes(error.status) ||
+        retriesLeft === 0
+      )
+        throw error;
+      retriesLeft--;
+      return request();
+    }
+  };
+}
+
 export async function fetchPlaylistPage(
   playlistId: string,
   appleUrl: string,
@@ -192,6 +219,7 @@ export async function fetchPlaylistPage(
       playlistId,
       'http',
       `playlist page returned ${res.status} ${res.statusText}`,
+      res.status,
     );
   }
 

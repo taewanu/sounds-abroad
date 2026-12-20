@@ -12,6 +12,7 @@ import {
 
 import { CountrySelector } from '@/components/country-selector';
 import { readRecord } from '@/components/globe/edge-hint-record';
+import { GlobeContextUnavailable } from '@/components/globe/globe-context';
 import { GlobeMount } from '@/components/globe/globe-mount';
 import {
   readRecord as readTourRecord,
@@ -121,7 +122,7 @@ vi.mock('next/dynamic', () => ({
 import { ChartScreen } from './chart-screen';
 
 test('a WebGL initialization failure leaves the linked chart, picker and playback usable', () => {
-  const error = new Error('Error creating WebGL context.');
+  const error = new GlobeContextUnavailable();
   renderer.error = error;
   const originalTour = tourBridge.getState();
   const originalRecord = readTourRecord();
@@ -142,7 +143,7 @@ test('a WebGL initialization failure leaves the linked chart, picker and playbac
     { onCaughtError: () => {} },
   );
 
-  expect(captureGlobeError).toHaveBeenCalledExactlyOnceWith(error);
+  expect(captureGlobeError).toHaveBeenCalledExactlyOnceWith(error, { level: 'warning' });
   expect(screen.queryByLabelText('Globe')).toBeNull();
   expect(screen.queryByRole('button', { name: /surprise me/i })).toBeNull();
   expect(screen.queryByTestId('tour-overlay')).toBeNull();
@@ -167,6 +168,19 @@ test('a WebGL initialization failure leaves the linked chart, picker and playbac
   expect(screen.getByRole('button', { name: label?.replace(/^Play/, 'Pause') })).toBeTruthy();
   expect(pushState).toHaveBeenCalledExactlyOnceWith(null, '', countryPath(CODE_US));
   expect(globeChartStore.getState().selectedCountry).toBe(CODE_US);
+});
+
+test('unexpected renderer failures still reach error monitoring', () => {
+  const error = new Error('renderer failed');
+  const originalTour = tourBridge.getState();
+  renderer.error = error;
+  onTestFinished(() => {
+    renderer.error = null;
+    captureGlobeError.mockClear();
+    tourBridge.setState(originalTour);
+  });
+  render(<GlobeMount />, { onCaughtError: () => {} });
+  expect(captureGlobeError).toHaveBeenCalledExactlyOnceWith(error);
 });
 
 test('keeps the globe and its shuffle control when the renderer initializes', () => {

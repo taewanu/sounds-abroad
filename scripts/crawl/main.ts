@@ -6,10 +6,10 @@ import { releaseStoppedLocalCrawl, withCrawlLease } from './crawl-lease';
 import { createItunesFetchers } from './itunes-fetchers';
 import { lookupTracks } from './itunes-lookup';
 import { loadCrawlPlan } from './market-plan';
-import { fetchPlaylistPage } from './playlist-page';
+import { createPlaylistPageFetcher } from './playlist-page';
 import { crawlAll, crawlCountry, throwPostPublishFaults, type SpotifyResolution } from './run';
 import { createSpotifyResolver } from './spotify-resolve';
-import { createPlaylistPageThrottle, createSpotifyThrottle, createThrottle } from './throttle';
+import { createSpotifyThrottle, createThrottle } from './throttle';
 import { uploadPlaylistFile, uploadPreviousCharts } from './upload-blob';
 
 // Spotify resolution for local debug: enabled only when both credentials are in
@@ -75,13 +75,12 @@ async function runAllCountries(): Promise<void> {
       lookupTracks,
       throttle: createThrottle(undefined, signal),
     });
-    const pageThrottle = createPlaylistPageThrottle(signal);
     return crawlAll({
       signal,
       ...(await loadCrawlPlan()),
       playlistAxis: {
         fetchPlaylists: itunes.fetchPlaylists,
-        fetchPlaylistPage: (id, url) => pageThrottle(() => fetchPlaylistPage(id, url)),
+        fetchPlaylistPage: createPlaylistPageFetcher(signal),
         uploadPlaylistFile,
       },
       fetchRss: itunes.fetchRss,

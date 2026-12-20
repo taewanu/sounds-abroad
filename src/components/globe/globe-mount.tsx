@@ -7,6 +7,8 @@ import { Component, type ReactNode } from 'react';
 import { ShuffleButton } from '@/components/shuffle-button';
 import { tourBridge } from '@/lib/tour-bridge';
 
+import { GlobeContextUnavailable } from './globe-context';
+
 // The WebGL canvas is client-only. Deferring it also lets the chart paint
 // without waiting for the Three.js bundle.
 const GlobeScene = dynamic(() => import('./globe-scene').then((m) => m.GlobeScene), { ssr: false });
@@ -20,7 +22,11 @@ class GlobeErrorBoundary extends Component<{ children: ReactNode }, { failed: bo
 
   componentDidCatch(error: Error) {
     tourBridge.getState().setGlobeStatus('unavailable');
-    Sentry.captureException(error);
+    if (error instanceof GlobeContextUnavailable) {
+      Sentry.captureException(error, { level: 'warning' });
+    } else {
+      Sentry.captureException(error);
+    }
   }
 
   render() {
