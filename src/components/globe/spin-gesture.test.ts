@@ -64,8 +64,7 @@ test('preview and return use the snap spring without changing the landing or ste
   const back = reduce(frame.state, { type: 'cameraPreview', code: null }, CFG);
   expect(back.commands).toEqual([]);
   expect(back.state).toMatchObject({ settledCode: START, settleAz: start.az, settleEl: start.el });
-  expect(emphasisOf(back.state)).toEqual({ kind: 'offTarget' });
-  expect(emphasisOf(run(back.state, frames(120)).state)).toEqual(REST);
+  expect(emphasisOf(back.state)).toEqual(REST);
 });
 
 test('a reduced-motion camera ignores hover preview', () => {
@@ -551,8 +550,7 @@ test('a fast flick keeps the emphasis off until the draw picks its landing as th
 
   expect(landed).not.toBeNull();
   expect(s.mode).toBe('settle');
-  expect(emphasisOf(s)).toEqual({ kind: 'offTarget' });
-  expect(emphasisOf(run(s, frames(120), FAIR).state)).toEqual(REST);
+  expect(emphasisOf(s)).toEqual({ kind: 'rest' });
 });
 
 test('previewing and leaving a country during a flick preserves its landing', () => {
@@ -601,16 +599,6 @@ test('a press that stops a fling emphasises nothing until it promises a country'
   expect(emphasisOf(promising)).toEqual({ kind: 'promise', code: promising.dragTarget?.code });
 });
 
-test('the destination is only at rest after the camera arrives', () => {
-  const start = initGestureState(START);
-  const moving = reduce(start, { type: 'externalSelect', code: 'lu' }, CFG).state;
-  expect(emphasisOf(moving)).toEqual({ kind: 'offTarget' });
-  expect(sameEmphasis(emphasisOf(moving), REST)).toBe(false);
-  const interrupted = run(moving, [...frames(2), down(1, 100, 100), move(1, 102, 100, 50)]).state;
-  expect(emphasisOf(interrupted)).toEqual({ kind: 'offTarget' });
-  expect(emphasisOf(run(moving, frames(120)).state)).toEqual(REST);
-});
-
 test('a fresh gesture state rests, which is the emphasis the shell starts from', () => {
   expect(emphasisOf(initGestureState(DENSE))).toEqual(REST);
 });
@@ -633,8 +621,7 @@ test('a pointer cancel mid-drag lands on the promised country without a history 
     viaTap: false,
     origin: 'external',
   });
-  expect(emphasisOf(state).kind).toBe('offTarget');
-  expect(emphasisOf(run(state, frames(120)).state)).toEqual(REST);
+  expect(emphasisOf(state).kind).toBe('rest');
 });
 
 test('a slow release under read mode lands nowhere and the next frame parks the globe', () => {
@@ -657,8 +644,7 @@ test('an external landing during a drag withdraws the promise', () => {
   const { state } = run(dragged, [{ type: 'externalSelect', code: 'fi' }], FAIR);
 
   expect(state.dragTarget).toBeNull();
-  expect(emphasisOf(state).kind).toBe('offTarget');
-  expect(emphasisOf(run(state, frames(120)).state)).toEqual(REST);
+  expect(emphasisOf(state).kind).toBe('rest');
 });
 
 test('a tap on the left half steps to another country west of the current one', () => {
@@ -1076,7 +1062,6 @@ test('a tap after read mode parked a fling steps from where it parked', () => {
     el: elOf(parkedAt),
   };
   const parked = run(flinging, frames(1), cfg({ readMode: true })).state;
-  expect(emphasisOf(parked)).toEqual({ kind: 'offTarget' });
 
   const { state } = run(parked, tap('right'));
 

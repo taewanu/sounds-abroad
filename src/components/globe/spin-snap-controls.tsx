@@ -105,7 +105,7 @@ export function SpinSnapControls({
     if (indexChanged) dispatch({ type: 'outlinesReady' });
   });
 
-  useLayoutEffect(() => {
+  useEffect(() => {
     dispatch({ type: 'externalSelect', code: targetCode });
   }, [targetCode, dispatch]);
 

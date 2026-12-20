@@ -16,16 +16,15 @@ const LAND_GAP = 1e-3;
 interface LensDriverProps {
   emphasis: Emphasis['kind'];
   reducedMotion: boolean;
-  smallCountry: boolean;
 }
 
 // Ramps the lens gain toward what the emphasis asks for and aims the lens at the
 // centre of the view. Mounted after the spin controls, so it reads this frame's
 // camera rather than the last one's.
-export function LensDriver({ emphasis, reducedMotion, smallCountry }: LensDriverProps) {
-  const target = lensTarget(emphasis, reducedMotion, smallCountry);
+export function LensDriver({ emphasis, reducedMotion }: LensDriverProps) {
   useFrame(({ camera }, dt) => {
     const { uLensAxis, uLensMagnify } = lensUniforms;
+    const target = lensTarget(emphasis, reducedMotion);
     const current = uLensMagnify.value;
     const next = rampToward(
       current,

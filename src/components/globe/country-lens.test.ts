@@ -12,7 +12,6 @@ import {
   LENS_DRAG_MAGNIFY,
   LENS_RADIUS,
   LENS_REST_MAGNIFY,
-  LENS_SMALL_COUNTRY_MAGNIFY,
   lensPoint,
   lensTarget,
   lensUniforms,
@@ -28,23 +27,14 @@ describe('lensTarget', () => {
     expect(lensTarget('rest', false)).toBeGreaterThan(1);
   });
 
-  test('extra magnification applies only after a small country lands', () => {
-    expect(lensTarget('rest', false, true)).toBe(2);
-    expect(lensTarget('rest', false, false)).toBe(1.2);
-    expect(lensTarget('offTarget', false, true)).toBe(1.2);
-    expect(lensTarget('promise', false, true)).toBe(2.4);
-    expect(lensTarget('off', false, true)).toBe(1);
-    expect(lensTarget('rest', true, true)).toBe(1);
-  });
-
   test('a flick too fast to read switches the lens off', () => {
     expect(lensTarget('off', false)).toBe(1);
   });
 
   test('reduced motion switches the lens off for every emphasis', () => {
-    const emphases = ['promise', 'offTarget', 'rest', 'off'] as const;
+    const emphases = ['promise', 'rest', 'off'] as const;
 
-    expect(emphases.map((e) => lensTarget(e, true))).toEqual([1, 1, 1, 1]);
+    expect(emphases.map((e) => lensTarget(e, true))).toEqual([1, 1, 1]);
   });
 });
 
@@ -61,7 +51,7 @@ describe('magnifiedAngle', () => {
     expect(magnifiedAngle(theta, LENS_DRAG_MAGNIFY) / theta).toBeCloseTo(LENS_DRAG_MAGNIFY, 3);
   });
 
-  test.each([LENS_REST_MAGNIFY, LENS_SMALL_COUNTRY_MAGNIFY, LENS_DRAG_MAGNIFY])(
+  test.each([LENS_REST_MAGNIFY, LENS_DRAG_MAGNIFY])(
     'never folds the lens over itself at a gain of %s',
     (magnification) => {
       const angles = Array.from({ length: 101 }, (_, i) => (i / 100) * LENS_RADIUS);
@@ -109,7 +99,7 @@ describe('lensPoint', () => {
 describe('unlensPoint', () => {
   const axis = new Vector3(0, 0, 1);
 
-  test.each([LENS_REST_MAGNIFY, LENS_SMALL_COUNTRY_MAGNIFY, LENS_DRAG_MAGNIFY])(
+  test.each([LENS_REST_MAGNIFY, LENS_DRAG_MAGNIFY])(
     'returns every point inside the lens to where it was before a gain of %s moved it',
     (magnification) => {
       for (const fraction of [0.01, 0.25, 0.5, 0.9]) {
