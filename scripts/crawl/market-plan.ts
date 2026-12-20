@@ -17,7 +17,7 @@ const calendar = new Intl.DateTimeFormat('en-CA', {
   day: '2-digit',
 });
 
-export function planMarkets(previous: ChartFile | null, now: Date, started = false) {
+export function planMarkets(previous: ChartFile | null, now: Date, lastAttempt?: string) {
   if (!previous)
     return {
       countries: BASE_COUNTRIES,
@@ -32,13 +32,11 @@ export function planMarkets(previous: ChartFile | null, now: Date, started = fal
     );
   }
   const pending = EXPANSION_COUNTRIES.filter(({ code }) => !known.has(code));
-  const initial = !started && countries.length === BASE_COUNTRIES.length;
-  const last = new Date(previous.lastUpdated);
+  const initial = !lastAttempt && countries.length === BASE_COUNTRIES.length;
+  const day = calendar.format(now);
+  const last = lastAttempt ?? calendar.format(new Date(previous.lastUpdated));
   const additions: CountryEntry[] = [];
-  if (
-    pending.length &&
-    (initial || (last < now && calendar.format(last) !== calendar.format(now)))
-  ) {
+  if (pending.length && (initial || last < day)) {
     const room = DATA_CACHE_TARGET_SIZE - dataCacheEntrySize(JSON.stringify(previous));
     const limit = Math.min(
       Math.floor(room / DATA_CACHE_HEADROOM),
@@ -50,8 +48,8 @@ export function planMarkets(previous: ChartFile | null, now: Date, started = fal
       additions.push(...pending.slice(0, limit));
     } else {
       // Rotate past a storefront that repeatedly fails its first playable crawl.
-      const day = Number(calendar.format(now).replace(/\D/g, ''));
-      additions.push(pending[day % pending.length]);
+      const rotation = Number(day.replace(/\D/g, ''));
+      additions.push(pending[rotation % pending.length]);
     }
   }
   return { countries, additions };
@@ -60,7 +58,10 @@ export function planMarkets(previous: ChartFile | null, now: Date, started = fal
 export async function loadCrawlPlan() {
   const { value, etag, metadata } = await getJsonSnapshot(BLOB_PATHNAME);
   const previous = etag === null ? null : ChartFileSchema.parse(value);
-  const plan = planMarkets(previous, new Date(), metadata?.['market-expansion'] === 'started');
+  const startedAt = new Date();
+  const priorDate = metadata?.['expansion-date'];
+  const plan = planMarkets(previous, startedAt, priorDate);
+  const lastAttempt = plan.additions.length ? calendar.format(startedAt) : priorDate;
   console.log(
     '[crawl] trying new markets:',
     plan.additions.map(({ code }) => code).join(', ') || 'none',
@@ -68,6 +69,6 @@ export async function loadCrawlPlan() {
   return {
     ...plan,
     fetchPrevious: () => Promise.resolve(previous),
-    uploadCharts: (chart: ChartFile) => uploadCharts(chart, etag),
+    uploadCharts: (chart: ChartFile) => uploadCharts(chart, etag, lastAttempt),
   };
 }

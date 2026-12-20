@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { SongsTailFileSchema } from '../../src/lib/chart-schema';
 import { AppleArtworkUrlSchema, AppleStorefrontUrlSchema } from '../../src/lib/url-schema';
 
 export interface AppleRssTrack {
@@ -27,8 +28,8 @@ export interface FetchAppleRssOptions {
 
 const RssTrackSchema = z.object({
   id: z.string().min(1),
-  name: z.string().min(1),
-  artistName: z.string().min(1),
+  name: SongsTailFileSchema.shape.tracks.element.shape.name,
+  artistName: SongsTailFileSchema.shape.tracks.element.shape.artist,
   url: AppleStorefrontUrlSchema,
   artworkUrl100: AppleArtworkUrlSchema,
 });

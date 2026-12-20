@@ -60,7 +60,6 @@ export interface CrawlCountryResult {
 
 export interface CrawlAllDeps {
   additions?: readonly CountryEntry[];
-  checkWrite?: () => void;
   countries: readonly CountryEntry[];
   fetchRss: (cc: string) => Promise<AppleRssTrack[]>;
   lookupTracks: BatchLookup;
@@ -259,7 +258,6 @@ async function publishSongsTails(
   carriedCodes: readonly string[],
   upload: CrawlAllDeps['uploadSongsTail'],
   now: () => Date,
-  checkWrite?: () => void,
 ): Promise<void> {
   const carried = new Set(carriedCodes);
   for (const [code, country] of Object.entries(countriesMap)) {
@@ -269,7 +267,6 @@ async function publishSongsTails(
       ...country,
       tracks: country.tracks.slice(0, EAGER_TRACK_COUNT),
     };
-    checkWrite?.();
     await upload({
       code,
       lastUpdated: now().toISOString(),
@@ -389,7 +386,7 @@ function expansionFits(
     const prior = previous?.countries[code]?.playlists ?? [];
     const feed = feeds.get(code);
     country.playlistsValid = false;
-    country.playlists = feed
+    const selected = feed
       ? selectLocalPlaylists(feed, spread, markets).map(({ id, name }) => {
           // A failed page can retain an older, longer title under the same ID.
           const old = prior.find((p) => p.id === id);
@@ -399,6 +396,11 @@ function expansionFits(
             : { id, name };
         })
       : prior;
+    const retained = country.playlists ?? [];
+    country.playlists =
+      Buffer.byteLength(JSON.stringify(retained)) > Buffer.byteLength(JSON.stringify(selected))
+        ? retained
+        : selected;
   }
   bakeCommentary(preview, commentary, lang, now);
   const chart = { countries: preview, lastUpdated: now.toISOString() };
@@ -495,7 +497,6 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
   const playlistAxisRun = deps.playlistAxis
     ? await crawlPlaylistAxis({
         axis: deps.playlistAxis,
-        checkWrite: deps.checkWrite,
         countries: countries.filter((c) => Object.hasOwn(countriesMap, c.code)),
         countriesMap,
         feeds,
@@ -507,7 +508,7 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
     : { carried: [], invalid: [], contractBreak: null };
   const { carried: carriedPlaylistCodes, invalid: invalidPlaylistCodes } = playlistAxisRun;
 
-  await publishSongsTails(countriesMap, carriedCodes, deps.uploadSongsTail, now, deps.checkWrite);
+  await publishSongsTails(countriesMap, carriedCodes, deps.uploadSongsTail, now);
 
   const commentary = await readCommentary();
   const publishedAt = now();
@@ -525,11 +526,9 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
 
   // Overwriting the previous charts first would lose a generation of movement data.
   if (deps.uploadPrevious && previous) {
-    deps.checkWrite?.();
     await deps.uploadPrevious(previous);
   }
 
-  deps.checkWrite?.();
   const { url, entrySize } = await uploadCharts(chartFile);
   console.log(`[crawl] uploaded → ${url}`);
   console.log(`[crawl] lookups: ${lookups.resolved}/${lookups.requested} ids resolved`);
@@ -567,7 +566,6 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
 }
 
 interface PlaylistAxisRun {
-  checkWrite?: () => void;
   axis: PlaylistAxisWiring;
   countries: readonly CountryEntry[];
   countriesMap: ChartFile['countries'];
@@ -627,7 +625,6 @@ async function crawlPlaylistAxis(run: PlaylistAxisRun): Promise<PlaylistAxisRepo
 
     if (attempt) {
       for (const file of attempt.result.files) {
-        run.checkWrite?.();
         await axis.uploadPlaylistFile(cc, file);
       }
     }

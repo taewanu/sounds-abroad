@@ -55,9 +55,8 @@ async function crawlAndPublish(): Promise<void> {
   });
   // Feed requests share the iTunes limit, while playlist pages use a separate host.
   const pageThrottle = createPlaylistPageThrottle();
-  const result = await withCrawlLease(async (checkWrite) =>
+  const result = await withCrawlLease(async () =>
     crawlAll({
-      checkWrite,
       ...(await loadCrawlPlan()),
       playlistAxis: {
         fetchPlaylists: itunes.fetchPlaylists,

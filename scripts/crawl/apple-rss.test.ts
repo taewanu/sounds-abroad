@@ -139,6 +139,8 @@ test('throws AppleRssError when fetch itself rejects', async () => {
 
 // Reject disallowed URLs at ingestion, before they can reach the published store.
 test.each([
+  { field: 'name', value: 'invalid\nrow' },
+  { field: 'artistName', value: 'x'.repeat(1001) },
   { field: 'url', value: 'javascript:alert(1)' },
   { field: 'url', value: 'https://evil.test/kr/song/1' },
   { field: 'artworkUrl100', value: 'data:image/svg+xml,<svg/onload=alert(1)>' },

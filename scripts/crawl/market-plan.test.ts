@@ -55,8 +55,10 @@ test('a missing chart starts a rollout while a completed empty rollout rotates p
   expect(first.countries).toEqual(BASE_COUNTRIES);
   expect(first.additions).toHaveLength(5);
   const previous = snapshot(BASE_COUNTRIES, now.toISOString());
-  expect(planMarkets(previous, now, true).additions).toEqual([]);
-  expect(planMarkets(previous, new Date('2026-06-03T11:17:00Z'), true).additions).toHaveLength(1);
+  expect(planMarkets(previous, now, '2026-06-02').additions).toEqual([]);
+  expect(
+    planMarkets(previous, new Date('2026-06-03T11:17:00Z'), '2026-06-02').additions,
+  ).toHaveLength(1);
 });
 
 test('a retry across UTC midnight keeps the same local-day candidate', () => {
@@ -65,4 +67,10 @@ test('a retry across UTC midnight keeps the same local-day candidate', () => {
   const after = planMarkets(previous, new Date('2026-06-03T00:01:00Z'));
   expect(before.additions).toHaveLength(1);
   expect(after.additions).toEqual(before.additions);
+});
+
+test('a late publication still allows a new attempt on the next local date', () => {
+  const chart = snapshot([...BASE_COUNTRIES, EXPANSION_COUNTRIES[0]], '2026-06-02T07:01:00Z');
+  expect(planMarkets(chart, now, '2026-06-01').additions).toHaveLength(1);
+  expect(planMarkets(chart, now, '2026-06-02').additions).toHaveLength(0);
 });

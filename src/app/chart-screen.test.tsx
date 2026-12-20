@@ -484,8 +484,18 @@ describe('ChartScreen', () => {
     mockPathname.value = countryPath(pending.code);
     renderChartScreen(CHARTS, CODE_US);
     expect(screen.getByRole('status').textContent).toContain(pending.name);
-    expect(globeChartStore.getState().selectedCountry).toBeNull();
+    expect(globeChartStore.getState().selectedCountry).toBe(pending.code);
     expect(replaceState).not.toHaveBeenCalled();
+  });
+
+  test('the mini-player stays usable when back navigation opens a pending market', () => {
+    audioEngine.reset();
+    const { rerender } = renderChartScreen(REDRAW_CHARTS, DRAW_2);
+    fireEvent.keyDown(document.body, { code: 'Space' });
+    mockPathname.value = countryPath(EXPANSION_COUNTRIES[0].code);
+    rerender(<ChartScreen charts={REDRAW_CHARTS} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Pause preview of ' + REDRAW_START }));
+    expect(screen.getByRole('button', { name: 'Play preview of ' + REDRAW_START })).toBeTruthy();
   });
 
   test('stays on a country whose chart is an empty entry', () => {

@@ -69,9 +69,8 @@ async function runAllCountries(): Promise<void> {
     throttle: createThrottle(),
   });
   const pageThrottle = createPlaylistPageThrottle();
-  const result = await withCrawlLease(async (checkWrite) =>
+  const result = await withCrawlLease(async () =>
     crawlAll({
-      checkWrite,
       ...(await loadCrawlPlan()),
       playlistAxis: {
         fetchPlaylists: itunes.fetchPlaylists,

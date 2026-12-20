@@ -7,16 +7,16 @@ vi.mock('../lib/object-store', () => ({ getJsonSnapshot: vi.fn(), putJson: vi.fn
 
 afterEach(() => {
   vi.resetAllMocks();
-  vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 test('an active publisher blocks all writes from another full crawl', async () => {
   vi.mocked(getJsonSnapshot).mockResolvedValue({
-    value: { id: 'other', until: Date.now() + 60000 },
+    value: { id: 'other', workflow: true, until: Date.now() + 60000 },
     etag: 'current',
   });
   const run = vi.fn(async () => {});
-  await expect(withCrawlLease(run)).rejects.toThrow('already running');
+  await expect(withCrawlLease(run)).rejects.toThrow('holds the lease');
   expect(run).not.toHaveBeenCalled();
   expect(putJson).not.toHaveBeenCalled();
 });
@@ -37,20 +37,40 @@ test('a failed crawl releases only its own lease using the stored version', asyn
   expect(putJson).toHaveBeenNthCalledWith(2, expect.any(String), 'null', 'held');
 });
 
-test('a suspended writer cannot keep publishing or clear a newer lease', async () => {
-  vi.useFakeTimers();
+test('the serialized workflow can reclaim its expired lease without clearing a newer one', async () => {
+  vi.stubEnv('GITHUB_ACTIONS', 'true');
+  vi.stubEnv('GITHUB_WORKFLOW', 'Cron Crawl');
   vi.mocked(getJsonSnapshot)
-    .mockResolvedValueOnce({ value: { id: 'old', until: 0 }, etag: 'expired' })
-    .mockResolvedValueOnce({ value: { id: 'next', until: Date.now() + 86400000 }, etag: 'new' });
-  await expect(
-    withCrawlLease(async (check) => {
-      vi.advanceTimersByTime(3 * 3600000);
-      check();
-    }),
-  ).rejects.toThrow('expired');
+    .mockResolvedValueOnce({ value: { id: 'old', workflow: true, until: 0 }, etag: 'expired' })
+    .mockResolvedValueOnce({
+      value: { id: 'next', workflow: true, until: Date.now() + 86400000 },
+      etag: 'new',
+    });
+  await withCrawlLease(async () => {});
   expect(putJson).toHaveBeenCalledExactlyOnceWith(
     expect.any(String),
     expect.any(String),
     'expired',
   );
+});
+
+test('an expired local lease is never taken from a potentially suspended writer', async () => {
+  vi.stubEnv('GITHUB_ACTIONS', 'true');
+  vi.stubEnv('GITHUB_WORKFLOW', 'Cron Crawl');
+  vi.mocked(getJsonSnapshot).mockResolvedValueOnce({
+    value: { id: 'local', workflow: false, until: 0 },
+    etag: 'old',
+  });
+  await expect(withCrawlLease(async () => {})).rejects.toThrow('holds the lease');
+  expect(putJson).not.toHaveBeenCalled();
+});
+
+test('cleanup failure does not mask a completed publication or its fresh heartbeat', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.mocked(getJsonSnapshot)
+    .mockResolvedValueOnce({ value: null, etag: null })
+    .mockRejectedValueOnce(new Error('unavailable'));
+  await expect(withCrawlLease(async () => 42)).resolves.toEqual(42);
+  expect(warn).toHaveBeenCalledOnce();
+  warn.mockRestore();
 });

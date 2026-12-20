@@ -1196,3 +1196,33 @@ test('an oversized expansion leaves the existing chart and tails free to refresh
   expect(deps.uploadCharts).toHaveBeenCalledOnce();
   expect(deps.triggerRevalidate).toHaveBeenCalledOnce();
 });
+
+test.each([false, true])(
+  'expansion counts retained playlist metadata when a feed selects nothing (large=%s)',
+  async (large) => {
+    const [base] = BASE_COUNTRIES;
+    const [candidate] = EXPANSION_COUNTRIES;
+    const previous = priorCountry(base.name, 1);
+    previous.playlists = [
+      { id: 'pl.' + 'a'.repeat(32), name: 'x'.repeat(large ? DATA_CACHE_TARGET_SIZE : 1) },
+    ];
+    previous.playlistsValid = true;
+    const deps = makeCrawlAllDeps({
+      countries: [base],
+      fetchPrevious: async () => previousChartFile({ [base.code]: previous }),
+      fetchRss: failRssFor(base.code),
+    });
+    const result = await crawlAll({
+      ...deps,
+      additions: [candidate],
+      playlistAxis: {
+        fetchPlaylists: async () => [],
+        fetchPlaylistPage: async () => [],
+        uploadPlaylistFile: async () => {},
+      },
+    });
+    expect(result.chartFile.countries[base.code].playlists).toEqual(previous.playlists);
+    expect(Object.hasOwn(result.chartFile.countries, candidate.code)).toBe(!large);
+    expect(deps.uploadSongsTail).toHaveBeenCalledTimes(large ? 0 : 1);
+  },
+);

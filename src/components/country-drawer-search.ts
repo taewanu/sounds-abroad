@@ -34,7 +34,8 @@ export function findDrawerCountries(
       region,
       countries: countries.filter(
         (country) =>
-          (country.code === currentCode || (pickerCharts ?? BASE_CODES).has(country.code)) &&
+          ((country.code === currentCode && BASE_CODES.has(country.code)) ||
+            (pickerCharts ?? BASE_CODES).has(country.code)) &&
           (country.code === search || words.every((word) => country.searchName.includes(word))),
       ),
     }))
