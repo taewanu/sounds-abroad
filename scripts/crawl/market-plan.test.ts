@@ -40,7 +40,7 @@ test('a refresh publishes the whole catalogue and keeps staged rows on the first
   expect(plan.countries).toEqual(COUNTRIES);
   expect(await plan.fetchPrevious()).toEqual(snapshot());
   expect(getJson).toHaveBeenCalledWith('charts/v1/catalog/initial.json');
-  await expect(plan.uploadCharts(snapshot())).rejects.toThrow('Missing song file');
+  await expect(plan.uploadCharts(snapshot())).rejects.toThrow('Missing song version');
   for (const { code } of COUNTRIES) {
     await plan.uploadSongsTail({ code, lastUpdated: live.lastUpdated, tracks: [] }, true);
   }
@@ -50,6 +50,14 @@ test('a refresh publishes the whole catalogue and keeps staged rows on the first
     JSON.stringify(snapshot()),
     'current',
   );
+});
+
+test('a partial release cannot silently reuse legacy files for a published market', async () => {
+  const [market] = EXPANSION_COUNTRIES;
+  vi.mocked(getJsonSnapshot).mockResolvedValue({ value: snapshot([market]), etag: 'current' });
+  vi.mocked(getJson).mockResolvedValue({});
+  await expect(loadCrawlPlan()).rejects.toThrow('Missing song version');
+  expect(putJson).not.toHaveBeenCalled();
 });
 
 test('a complete live chart needs no staging read', async () => {

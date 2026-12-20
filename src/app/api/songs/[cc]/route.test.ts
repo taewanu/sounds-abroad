@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 import { CHARTS, CODE_BR } from '@/lib/__fixtures__';
 import { ChartPartFetchError, ChartPartValidationError, fetchSongsTail } from '@/lib/chart-parts';
+import { EXPANSION_COUNTRIES } from '@/lib/expansion-countries';
 
 import { readSongsTail } from './route';
 
@@ -100,6 +101,40 @@ test('caches an absent tail for as long as a present one', async () => {
 
   expect(res.status).toBe(404);
   expect(res.headers.get('cache-control')).toBe('public, max-age=60');
+});
+
+test.each([
+  [
+    'timeout',
+    async () => {
+      throw new DOMException('timeout', 'TimeoutError');
+    },
+  ],
+  ['invalid JSON', async () => new Response('{')],
+  ['missing file', async () => new Response(null, { status: 404 })],
+  ['invalid version', async () => Response.json({ [COUNTRY]: 'bad' })],
+  ['missing entry', async () => Response.json({})],
+] as const)('release metadata failure returns a retryable gateway error (%s)', async (_, read) => {
+  const chart = {
+    ...CHARTS,
+    countries: {
+      [COUNTRY]: CHARTS.countries[COUNTRY],
+      [EXPANSION_COUNTRIES[0].code]: CHARTS.countries[COUNTRY],
+    },
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi
+      .fn()
+      .mockResolvedValueOnce(Response.json(chart))
+      .mockImplementationOnce(read)
+      .mockResolvedValueOnce(new Response(null, { status: 404 })),
+  );
+  const response = await readSongsTail(makeReq(), params(COUNTRY));
+  expect(response.status).toBe(502);
+  expect(response.headers.get('cache-control')).toBe('no-store');
+  await expect(response.json()).resolves.toEqual({ error: 'upstream failed' });
+  expect(fetchSongsTailMock).not.toHaveBeenCalled();
 });
 
 test('reports an upstream server error as a bad gateway', async () => {

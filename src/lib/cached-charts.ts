@@ -3,13 +3,18 @@ import { connection } from 'next/server';
 
 import { MUSIC_CHARTS_TAG } from './cache-tags';
 import { completeCatalog, INITIAL_CHARTS } from './chart-catalog';
-import { fetchSongReleases, fetchSongsTail } from './chart-parts';
+import {
+  ChartPartFetchError,
+  ChartPartValidationError,
+  fetchSongReleases,
+  fetchSongsTail,
+} from './chart-parts';
 import { EAGER_TRACK_COUNT, type ChartFile } from './chart-schema';
 import { bakeGem, bakeSpread } from './chart-spread';
 import { fetchCharts } from './charts-client';
 import { COUNTRIES } from './countries';
 import { packChart, unpackChart } from './packed-chart';
-import { matchesPublication, releasePath, songSnapshot } from './song-releases';
+import { matchesPublication, releasePath, songSnapshot, type SongVersions } from './song-releases';
 import { sameTrack } from './track-identity';
 
 interface SongSource {
@@ -25,10 +30,26 @@ interface CatalogueEntry {
 
 // A rejected cache fill keeps the next read eligible to recover missing ranks.
 class IncompleteCatalogue extends Error {
-  constructor(readonly entry: CatalogueEntry) {
+  constructor(
+    readonly entry: CatalogueEntry,
+    readonly sourceError?: Error,
+  ) {
     super('Song ranks unavailable');
   }
 }
+
+export class UnpublishedTail extends Error {}
+
+export const cachedSongsTail = unstable_cache(
+  async (url: string, code: string, version: string | undefined, publishedAt: number) => {
+    const file = await fetchSongsTail(url, code, version);
+    if (!matchesPublication(file, code, publishedAt))
+      throw new UnpublishedTail('Unpublished ranks for ' + code);
+    return file;
+  },
+  ['published-song-tail'],
+  { tags: [MUSIC_CHARTS_TAG] },
+);
 
 const TAIL_BATCH_SIZE = 12;
 
@@ -49,8 +70,18 @@ async function combineRankings(
       entries.slice(i, i + TAIL_BATCH_SIZE).map(async ([code, source]) => {
         const country = countries[code];
         if (country.tracks.length < EAGER_TRACK_COUNT) return;
-        const file = await fetchSongsTail(url, code, source.version).catch(() => null);
-        if (!file || !matchesPublication(file, code, source.publishedAt)) {
+        const file = await cachedSongsTail(url, code, source.version, source.publishedAt).catch(
+          (error: unknown) => {
+            if (
+              error instanceof UnpublishedTail ||
+              error instanceof ChartPartFetchError ||
+              error instanceof ChartPartValidationError
+            )
+              return null;
+            throw error;
+          },
+        );
+        if (!file) {
           console.warn(`[charts] unavailable ranks for ${code}`);
           missing.add(code);
           return;
@@ -79,7 +110,19 @@ const fillCatalogue = unstable_cache(
   async (url: string) => {
     const live = await fetchCharts(url);
     const path = releasePath(live);
-    const versions = path ? await fetchSongReleases(url, path) : {};
+    let versions: SongVersions = {};
+    if (path) {
+      try {
+        versions = await fetchSongReleases(url, path, live);
+      } catch (error) {
+        if (!(error instanceof ChartPartFetchError || error instanceof ChartPartValidationError))
+          throw error;
+        throw new IncompleteCatalogue(
+          { packed: packChart(JSON.stringify(live)), sources: {} },
+          error,
+        );
+      }
+    }
     const { chart, publishedAt, staged } = await completeCatalog(live, () =>
       fetchCharts(new URL(INITIAL_CHARTS, url).href),
     );
@@ -88,9 +131,6 @@ const fillCatalogue = unstable_cache(
     for (const [code, time] of Object.entries(publishedAt)) {
       const version = versions[code];
       if (typeof version === 'object') recovering.push(code);
-      if (path && live.countries[code]?.valid && !version) {
-        throw new Error('Missing song version for ' + code);
-      }
       sources[code] = songSnapshot(version, time);
     }
     if (staged || recovering.length) return combineRankings(url, chart, sources, recovering);
@@ -100,11 +140,12 @@ const fillCatalogue = unstable_cache(
   { tags: [MUSIC_CHARTS_TAG], revalidate: 86400 },
 );
 
-async function packedCharts(url: string) {
+async function packedCharts(url: string, requireSources: boolean) {
   try {
     return await fillCatalogue(url);
   } catch (error) {
     if (!(error instanceof IncompleteCatalogue)) throw error;
+    if (requireSources && error.sourceError) throw error.sourceError;
     // A partial chart must also stay out of the prerendered route.
     await connection();
     return error.entry;
@@ -112,9 +153,9 @@ async function packedCharts(url: string) {
 }
 
 export async function cachedCharts(url: string): Promise<ChartFile> {
-  return JSON.parse(unpackChart((await packedCharts(url)).packed)) as ChartFile;
+  return JSON.parse(unpackChart((await packedCharts(url, false)).packed)) as ChartFile;
 }
 
 export async function songSource(url: string, code: string): Promise<SongSource | undefined> {
-  return (await packedCharts(url)).sources[code];
+  return (await packedCharts(url, true)).sources[code];
 }

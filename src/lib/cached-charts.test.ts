@@ -4,7 +4,7 @@ import { afterEach, expect, test, vi } from 'vitest';
 import { serveCharts, revalidate } from '../app/api/charts/route';
 import { CHARTS, CODE_US } from './__fixtures__';
 import { MUSIC_CHARTS_TAG } from './cache-tags';
-import { cachedCharts, songSource } from './cached-charts';
+import { cachedCharts, cachedSongsTail, songSource, UnpublishedTail } from './cached-charts';
 import { ChartFileSchema } from './chart-schema';
 import { COUNTRIES } from './countries';
 import { EXPANSION_COUNTRIES } from './expansion-countries';
@@ -12,13 +12,20 @@ import { countryGem } from './select-gem';
 
 vi.mock('next/server', () => ({ connection: vi.fn() }));
 const cacheOptions = vi.hoisted(() => ({}));
+const tailWrite = vi.hoisted(() => vi.fn());
 const cacheWrite = vi.hoisted(() => vi.fn());
 vi.mock('next/cache', () => ({
-  unstable_cache: (fn: (url: string) => Promise<string>, _keys: string[], options: object) => {
-    Object.assign(cacheOptions, options);
-    return async (url: string) => {
-      const value = await fn(url);
-      cacheWrite();
+  unstable_cache: (
+    fn: (...args: unknown[]) => Promise<unknown>,
+    keys: string[],
+    options: object,
+  ) => {
+    const tail = keys[0] === 'published-song-tail';
+    if (!tail) Object.assign(cacheOptions, options);
+    return async (...args: unknown[]) => {
+      const value = await fn(...args);
+      if (tail) tailWrite();
+      else cacheWrite();
       return value;
     };
   },
@@ -27,8 +34,33 @@ vi.mock('next/cache', () => ({
 afterEach(() => {
   vi.unstubAllGlobals();
   cacheWrite.mockClear();
+  tailWrite.mockClear();
   vi.mocked(connection).mockClear();
   vi.unstubAllEnvs();
+});
+
+test('a corrected song file at the same URL can fill the cache after a rejected response', async () => {
+  const url = 'https://data.example.com/charts/v1/charts.json';
+  const lastUpdated = CHARTS.lastUpdated;
+  const valid = { code: CODE_US, lastUpdated, tracks: [] };
+  const request = vi
+    .fn()
+    .mockResolvedValueOnce(Response.json({}))
+    .mockResolvedValueOnce(
+      Response.json({ ...valid, lastUpdated: new Date(Date.parse(lastUpdated) + 1).toISOString() }),
+    )
+    .mockResolvedValueOnce(Response.json(valid));
+  vi.stubGlobal('fetch', request);
+  const read = () => cachedSongsTail(url, CODE_US, undefined, Date.parse(lastUpdated));
+  await expect(read()).rejects.toMatchObject({ name: 'ChartPartValidationError' });
+  await expect(read()).rejects.toBeInstanceOf(UnpublishedTail);
+  expect(tailWrite).not.toHaveBeenCalled();
+  await expect(read()).resolves.toEqual(valid);
+  expect(tailWrite).toHaveBeenCalledOnce();
+  expect(request).toHaveBeenCalledWith(
+    new URL('songs/' + CODE_US + '.json', url).href,
+    expect.objectContaining({ cache: 'no-store' }),
+  );
 });
 
 test('the packed cache follows the route fallback and refresh tag', () => {
@@ -92,6 +124,22 @@ test.each([404, 503])(
     expect(live.countries[CODE_US]).toEqual(CHARTS.countries[CODE_US]);
   },
 );
+test('unavailable release metadata leaves the published summary readable without caching it', async () => {
+  const [market] = EXPANSION_COUNTRIES;
+  const chart = { ...CHARTS, countries: { [market.code]: CHARTS.countries[CODE_US] } };
+  const url = 'https://data.example.com/charts/v1/charts.json';
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (address: string) =>
+      address === url ? Response.json(chart) : new Response(null, { status: 503 }),
+    ),
+  );
+  const summary = await cachedCharts(url);
+  expect(summary.countries[market.code]).toEqual(chart.countries[market.code]);
+  expect(cacheWrite).not.toHaveBeenCalled();
+  expect(connection).toHaveBeenCalled();
+});
+
 test('a missing live chart cannot be replaced with staged rows', async () => {
   const request = vi.fn().mockResolvedValue(new Response(null, { status: 404 }));
   vi.stubGlobal('fetch', request);

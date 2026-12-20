@@ -2,13 +2,14 @@ import type { ZodType } from 'zod';
 
 import { MUSIC_CHARTS_TAG } from './cache-tags';
 import {
+  type ChartFile,
   PlaylistFileSchema,
   SongsTailFileSchema,
   type PlaylistFile,
   type SongsTailFile,
 } from './chart-schema';
 import { chartsStoreHeaders } from './charts-store-fetch';
-import { songsFolder, SongReleases } from './song-releases';
+import { songsFolder, releasesFor } from './song-releases';
 
 /**
  * How long the server waits on the store. Without a bound a hung connection
@@ -54,31 +55,16 @@ export function chartPartUrl(chartsUrl: string, folder: string, name: string): s
   return `${chartsUrl.slice(0, cut)}/${folder}/${encodeURIComponent(name)}.json`;
 }
 
-/**
- * Reads one part of the published charts.
- *
- * Shares the charts cache tag, because one crawl publishes every part, so a
- * revalidation that refreshes the charts must not leave a part behind on the
- * previous generation.
- *
- * A missing part is an ordinary outcome rather than a defect: a country carried
- * forward can advertise more than the latest run rewrote, so callers handle the
- * failure rather than assuming every part is there.
- */
-async function fetchChartPart<T>(
-  chartsUrl: string,
+async function readPartJson(
+  url: string,
   folder: string,
   name: string,
-  schema: ZodType<T>,
-  identifies: (parsed: T) => string,
-): Promise<T> {
-  const url = chartPartUrl(chartsUrl, folder, name);
-
+  options: RequestInit,
+): Promise<unknown> {
   let res: Response;
   try {
     res = await fetch(url, {
-      cache: 'force-cache',
-      next: { tags: [MUSIC_CHARTS_TAG] },
+      ...options,
       signal: AbortSignal.timeout(READ_TIMEOUT_MS),
       headers: chartsStoreHeaders(),
     });
@@ -98,9 +84,8 @@ async function fetchChartPart<T>(
     );
   }
 
-  let json: unknown;
   try {
-    json = await res.json();
+    return await res.json();
   } catch (err) {
     throw new ChartPartFetchError(
       name,
@@ -108,7 +93,19 @@ async function fetchChartPart<T>(
       `${folder} fetch failed: invalid JSON (${err instanceof Error ? err.message : 'parse error'})`,
     );
   }
+}
 
+async function fetchChartPart<T>(
+  chartsUrl: string,
+  folder: string,
+  name: string,
+  schema: ZodType<T>,
+  identifies: (parsed: T) => string,
+  options: RequestInit,
+): Promise<T> {
+  const url = chartPartUrl(chartsUrl, folder, name);
+
+  const json = await readPartJson(url, folder, name, options);
   const parsed = schema.safeParse(json);
   if (!parsed.success) {
     throw new ChartPartValidationError(
@@ -151,7 +148,10 @@ export async function fetchPlaylistFile(
   countryCode?: string,
 ): Promise<PlaylistFile> {
   const readFrom = (folder: string) =>
-    fetchChartPart(chartsUrl, folder, playlistId, PlaylistFileSchema, (file) => file.id);
+    fetchChartPart(chartsUrl, folder, playlistId, PlaylistFileSchema, (file) => file.id, {
+      cache: 'force-cache',
+      next: { tags: [MUSIC_CHARTS_TAG] },
+    });
   if (countryCode === undefined) return readFrom('playlists');
   try {
     return await readFrom(playlistFolder(countryCode));
@@ -173,17 +173,15 @@ export function fetchSongsTail(
     countryCode,
     SongsTailFileSchema,
     (file) => file.code,
+    { cache: 'no-store' },
   );
 }
 
-export async function fetchSongReleases(url: string, path: string) {
-  const res = await fetch(new URL(path, url).href, {
+export async function fetchSongReleases(url: string, path: string, chart: ChartFile) {
+  const json = await readPartJson(new URL(path, url).href, 'song versions', path, {
     cache: 'no-store',
-    signal: AbortSignal.timeout(READ_TIMEOUT_MS),
-    headers: chartsStoreHeaders(),
   });
-  if (!res.ok) throw new ChartPartFetchError(path, 502, 'Could not read song versions');
-  const parsed = SongReleases.safeParse(await res.json());
+  const parsed = releasesFor(chart).safeParse(json);
   if (!parsed.success) {
     throw new ChartPartValidationError(path, parsed.error.issues, 'Invalid song versions');
   }

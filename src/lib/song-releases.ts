@@ -10,6 +10,16 @@ const SongRelease = z.union([
 export const SongReleases = z.record(z.string().regex(/^[a-z]{2}$/), SongRelease);
 export type SongVersions = z.infer<typeof SongReleases>;
 
+export function releasesFor(chart: ChartFile) {
+  return SongReleases.superRefine((versions, ctx) => {
+    for (const [code, country] of Object.entries(chart.countries)) {
+      if (country.valid && country.tracks.length && !versions[code]) {
+        ctx.addIssue({ code: 'custom', path: [code], message: 'Missing song version for ' + code });
+      }
+    }
+  });
+}
+
 export function songSnapshot(version: SongVersions[string] | undefined, publishedAt: number) {
   return typeof version === 'object'
     ? { version: version.recover ?? undefined, publishedAt: version.publishedAt }
