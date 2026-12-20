@@ -1226,3 +1226,16 @@ test.each([false, true])(
     expect(deps.uploadSongsTail).toHaveBeenCalledTimes(large ? 0 : 1);
   },
 );
+
+test('a cancellation during a tail upload stops subsequent writes', async () => {
+  const controller = new AbortController();
+  const deps = makeCrawlAllDeps({
+    countries: [KR, NG],
+    uploadSongsTail: vi.fn(async () => controller.abort()),
+  });
+  await expect(crawlAll({ ...deps, signal: controller.signal })).rejects.toMatchObject({
+    name: 'AbortError',
+  });
+  expect(deps.uploadSongsTail).toHaveBeenCalledOnce();
+  expect(deps.uploadCharts).not.toHaveBeenCalled();
+});

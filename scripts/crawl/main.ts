@@ -2,7 +2,7 @@ import { COUNTRIES } from '../../src/lib/countries';
 import { assertObjectStoreEnv } from '../lib/object-store';
 import { fetchPlaylists } from './apple-playlists';
 import { fetchAppleRss } from './apple-rss';
-import { withCrawlLease } from './crawl-lease';
+import { releaseStoppedLocalCrawl, withCrawlLease } from './crawl-lease';
 import { createItunesFetchers } from './itunes-fetchers';
 import { lookupTracks } from './itunes-lookup';
 import { loadCrawlPlan } from './market-plan';
@@ -26,6 +26,12 @@ function spotifyFromEnv(): SpotifyResolution | undefined {
 
 async function main(): Promise<void> {
   const cc = process.argv[2];
+  if (cc === '--release-stopped-local') {
+    const id = process.argv[3];
+    if (!id) throw new Error('Provide the stopped local crawl’s lease ID.');
+    await releaseStoppedLocalCrawl(id);
+    return;
+  }
   if (cc) {
     await runSingleCountry(cc);
     return;
@@ -69,8 +75,9 @@ async function runAllCountries(): Promise<void> {
     throttle: createThrottle(),
   });
   const pageThrottle = createPlaylistPageThrottle();
-  const result = await withCrawlLease(async () =>
+  const result = await withCrawlLease(async (signal) =>
     crawlAll({
+      signal,
       ...(await loadCrawlPlan()),
       playlistAxis: {
         fetchPlaylists: itunes.fetchPlaylists,

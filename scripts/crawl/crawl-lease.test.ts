@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from 'vitest';
 
 import { getJsonSnapshot, putJson } from '../lib/object-store';
-import { withCrawlLease } from './crawl-lease';
+import { releaseStoppedLocalCrawl, withCrawlLease } from './crawl-lease';
 
 vi.mock('../lib/object-store', () => ({ getJsonSnapshot: vi.fn(), putJson: vi.fn() }));
 
@@ -74,3 +74,38 @@ test('cleanup failure does not mask a completed publication or its fresh heartbe
   expect(warn).toHaveBeenCalledOnce();
   warn.mockRestore();
 });
+
+test('manual recovery clears only the confirmed local lease and its exact version', async () => {
+  const held = { id: 'stopped', workflow: false, until: 0 };
+  vi.mocked(getJsonSnapshot)
+    .mockResolvedValueOnce({ value: { ...held, workflow: true }, etag: 'workflow' })
+    .mockResolvedValue({ value: held, etag: 'local' });
+  await expect(releaseStoppedLocalCrawl(held.id)).rejects.toThrow('No matching');
+  await expect(releaseStoppedLocalCrawl('other')).rejects.toThrow('No matching');
+  await releaseStoppedLocalCrawl(held.id);
+  expect(putJson).toHaveBeenCalledExactlyOnceWith(expect.any(String), 'null', 'local');
+});
+
+test.each(['SIGINT', 'SIGTERM'] as const)(
+  'a %s cancellation drains running work before releasing the lease',
+  async (event) => {
+    const before = process.listeners(event);
+    vi.mocked(getJsonSnapshot)
+      .mockResolvedValueOnce({ value: null, etag: null })
+      .mockImplementationOnce(async () => ({
+        value: JSON.parse(vi.mocked(putJson).mock.calls[0][1]) as unknown,
+        etag: 'owned',
+      }));
+    await expect(
+      withCrawlLease(async (signal) => {
+        const stop = process.listeners(event).find((listener) => !before.includes(listener));
+        stop!(event);
+        await Promise.resolve();
+        expect(putJson).toHaveBeenCalledOnce();
+        signal.throwIfAborted();
+      }),
+    ).rejects.toMatchObject({ name: 'AbortError' });
+    expect(putJson).toHaveBeenLastCalledWith(expect.any(String), 'null', 'owned');
+    expect(process.listeners(event)).toEqual(before);
+  },
+);
