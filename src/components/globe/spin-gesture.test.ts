@@ -268,11 +268,11 @@ test('a moved release flings with velocity from the flick, not a step', () => {
 });
 
 const DENSE = 'de';
-const drag = (moves: number, px = 10, ms = 50): GestureEvent[] => [
+const drag = (moves: number, px = 10, ms = 15): GestureEvent[] => [
   down(1, 100, 100, 0),
   ...Array.from({ length: moves }, (_, i) => move(1, 100 + px * (i + 1), 100, ms * (i + 1))),
 ];
-const release = (moves: number, px = 10, ms = 50, after = 0): GestureEvent =>
+const release = (moves: number, px = 10, ms = 15, after = 0): GestureEvent =>
   up(1, 100 + px * moves, 100, ms * moves + after, 'right');
 const FAIR = cfg({ fair: true });
 
@@ -292,6 +292,63 @@ test('a drag that returns inside the tap distance withdraws its promise, since i
 
   expect(returned.dragTarget).toBeNull();
   expect(emphasisOf(returned)).toEqual({ kind: 'rest' });
+});
+
+test('a slow mouse drag gives a small neighbouring outline room beyond the click threshold', () => {
+  const start = initGestureState('be');
+  const config = cfg({ sensitivity: 1.4 });
+  let dragging = reduce(start, down(1, 100, 100, 0, { named: start.settledCode }), config).state;
+  for (let i = 1; i <= 45; i++) {
+    const x = 100 - i;
+    const y = 100 - Math.round(i * 0.58);
+    const t = i * 16;
+    dragging = reduce(dragging, move(1, x, y, t), config).state;
+    if (i < 41) continue;
+    expect(emphasisOf(dragging)).toEqual({ kind: 'promise', code: 'lu' });
+    const { commands, state } = reduce(dragging, up(1, x, y, t, 'left'), config);
+    expect(landings(commands)).toEqual(['lu']);
+    expect(state.settleAz).toBe(dragging.az);
+    expect(state.settleEl).toBe(dragging.el);
+  }
+});
+
+test('mouse gain rises smoothly with speed and keeps full speed for a fast swipe', () => {
+  const start = initGestureState(START);
+  const travel = (ms: number) => {
+    const { state } = run(start, [down(1, 0, 0), move(1, 12, 16, ms)]);
+    return Math.hypot(state.az - start.az, state.el - start.el);
+  };
+  const slow = travel(200);
+  const medium = travel(50);
+  const fast = travel(20);
+  expect(slow).toBeCloseTo(0.01, 6);
+  expect(medium).toBeGreaterThan(slow);
+  expect(medium).toBeLessThan(fast);
+  expect(fast).toBeCloseTo(0.1, 6);
+});
+
+test('uneven mouse event intervals keep a slow drag precise', () => {
+  function travel(short: number) {
+    const start = initGestureState(START);
+    const events = [down(1, 0, 0)];
+    for (let i = 0; i < 10; i++) {
+      events.push(move(1, 2 * i + 1, 0, i * 32 + short), move(1, 2 * i + 2, 0, i * 32 + 32));
+    }
+    const config = cfg({ sensitivity: 1.4 });
+    const dragged = run(start, events, config).state;
+    const released = reduce(dragged, up(1, 20, 0, 320, 'left'), config);
+    expect(landings(released.commands)).toEqual([dragged.dragTarget?.code]);
+    return start.az - dragged.az;
+  }
+  expect(travel(1)).toBeCloseTo(travel(16), 6);
+  expect(travel(31)).toBeCloseTo(travel(16), 6);
+});
+
+test.each(['touch', 'pen'])('slow %s drags keep the original travel', (pointerType) => {
+  const start = initGestureState(START);
+  const { state } = run(start, [down(1, 0, 0, 0, { pointerType }), move(1, 12, 16, 200)]);
+  expect(state.az).toBeCloseTo(start.az - 0.06, 6);
+  expect(state.el).toBeCloseTo(start.el + 0.08, 6);
 });
 
 function slowDragTo({ lat, lon }: LatLon, config = FAIR) {
