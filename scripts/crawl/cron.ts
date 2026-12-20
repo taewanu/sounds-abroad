@@ -8,6 +8,7 @@ import {
 import { assertObjectStoreEnv } from '../lib/object-store';
 import { fetchPlaylists } from './apple-playlists';
 import { fetchAppleRss } from './apple-rss';
+import { withCrawlLease } from './crawl-lease';
 import { createItunesFetchers } from './itunes-fetchers';
 import { lookupTracks } from './itunes-lookup';
 import { loadCrawlPlan } from './market-plan';
@@ -54,45 +55,48 @@ async function crawlAndPublish(): Promise<void> {
   });
   // Feed requests share the iTunes limit, while playlist pages use a separate host.
   const pageThrottle = createPlaylistPageThrottle();
-  const result = await crawlAll({
-    ...(await loadCrawlPlan()),
-    playlistAxis: {
-      fetchPlaylists: itunes.fetchPlaylists,
-      fetchPlaylistPage: (id, url) => pageThrottle(() => fetchPlaylistPage(id, url)),
-      uploadPlaylistFile,
-    },
-    fetchRss: itunes.fetchRss,
-    lookupTracks: itunes.lookupTracks,
-    spotify,
-    uploadSongsTail,
-    // A missed snapshot delays movement comparisons but should not block fresh charts.
-    uploadPrevious: async (chartFile) => {
-      try {
-        await uploadPreviousCharts(chartFile);
-      } catch (err) {
-        console.warn(
-          `[crawl] prev snapshot write failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
-        Sentry.captureMessage('charts:prev-snapshot-failed', {
-          level: 'warning',
-          extra: { run_id: process.env.GITHUB_RUN_ID },
-        });
-      }
-    },
-    triggerRevalidate,
-    fetchCommentary: commentaryUrl
-      ? withCommentaryDegradationSignal(
-          () => fetchCommentaryStore(commentaryUrl),
-          () => {
-            console.warn('[crawl] commentary store unreadable: bake skipped this run.');
-            Sentry.captureMessage('commentary:unavailable', {
-              level: 'warning',
-              extra: { run_id: process.env.GITHUB_RUN_ID },
-            });
-          },
-        )
-      : undefined,
-  });
+  const result = await withCrawlLease(async (checkWrite) =>
+    crawlAll({
+      checkWrite,
+      ...(await loadCrawlPlan()),
+      playlistAxis: {
+        fetchPlaylists: itunes.fetchPlaylists,
+        fetchPlaylistPage: (id, url) => pageThrottle(() => fetchPlaylistPage(id, url)),
+        uploadPlaylistFile,
+      },
+      fetchRss: itunes.fetchRss,
+      lookupTracks: itunes.lookupTracks,
+      spotify,
+      uploadSongsTail,
+      // A missed snapshot delays movement comparisons but should not block fresh charts.
+      uploadPrevious: async (chartFile) => {
+        try {
+          await uploadPreviousCharts(chartFile);
+        } catch (err) {
+          console.warn(
+            `[crawl] prev snapshot write failed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+          Sentry.captureMessage('charts:prev-snapshot-failed', {
+            level: 'warning',
+            extra: { run_id: process.env.GITHUB_RUN_ID },
+          });
+        }
+      },
+      triggerRevalidate,
+      fetchCommentary: commentaryUrl
+        ? withCommentaryDegradationSignal(
+            () => fetchCommentaryStore(commentaryUrl),
+            () => {
+              console.warn('[crawl] commentary store unreadable: bake skipped this run.');
+              Sentry.captureMessage('commentary:unavailable', {
+                level: 'warning',
+                extra: { run_id: process.env.GITHUB_RUN_ID },
+              });
+            },
+          )
+        : undefined,
+    }),
+  );
 
   const summary = summarizeValidity(result.chartFile);
   Sentry.captureMessage('charts:published', {

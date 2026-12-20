@@ -16,7 +16,7 @@ export async function uploadCharts(
   etag: string | null,
 ): Promise<{ url: string; entrySize: number }> {
   const body = JSON.stringify(chartFile);
-  const url = await putJson(BLOB_PATHNAME, body, etag);
+  const url = await putJson(BLOB_PATHNAME, body, etag, { 'market-expansion': 'started' });
   return { url, entrySize: dataCacheEntrySize(body) };
 }
 

@@ -2,6 +2,7 @@ import { COUNTRIES } from '../../src/lib/countries';
 import { assertObjectStoreEnv } from '../lib/object-store';
 import { fetchPlaylists } from './apple-playlists';
 import { fetchAppleRss } from './apple-rss';
+import { withCrawlLease } from './crawl-lease';
 import { createItunesFetchers } from './itunes-fetchers';
 import { lookupTracks } from './itunes-lookup';
 import { loadCrawlPlan } from './market-plan';
@@ -68,32 +69,35 @@ async function runAllCountries(): Promise<void> {
     throttle: createThrottle(),
   });
   const pageThrottle = createPlaylistPageThrottle();
-  const result = await crawlAll({
-    ...(await loadCrawlPlan()),
-    playlistAxis: {
-      fetchPlaylists: itunes.fetchPlaylists,
-      fetchPlaylistPage: (id, url) => pageThrottle(() => fetchPlaylistPage(id, url)),
-      uploadPlaylistFile,
-    },
-    fetchRss: itunes.fetchRss,
-    lookupTracks: itunes.lookupTracks,
-    spotify: spotifyFromEnv(),
-    uploadSongsTail,
-    uploadPrevious: async (chartFile) => {
-      try {
-        await uploadPreviousCharts(chartFile);
-      } catch (err) {
-        console.warn(
-          `[crawl] prev snapshot write failed: ${err instanceof Error ? err.message : String(err)}`,
-        );
-      }
-    },
-    // Local debug entry never hits production revalidate; cron.ts injects the real one.
-    // oxlint-disable-next-line typescript/require-await -- a no-op standing in for the async revalidate dependency
-    triggerRevalidate: async () => {
-      console.log('[crawl] revalidate skipped (local debug)');
-    },
-  });
+  const result = await withCrawlLease(async (checkWrite) =>
+    crawlAll({
+      checkWrite,
+      ...(await loadCrawlPlan()),
+      playlistAxis: {
+        fetchPlaylists: itunes.fetchPlaylists,
+        fetchPlaylistPage: (id, url) => pageThrottle(() => fetchPlaylistPage(id, url)),
+        uploadPlaylistFile,
+      },
+      fetchRss: itunes.fetchRss,
+      lookupTracks: itunes.lookupTracks,
+      spotify: spotifyFromEnv(),
+      uploadSongsTail,
+      uploadPrevious: async (chartFile) => {
+        try {
+          await uploadPreviousCharts(chartFile);
+        } catch (err) {
+          console.warn(
+            `[crawl] prev snapshot write failed: ${err instanceof Error ? err.message : String(err)}`,
+          );
+        }
+      },
+      // Local debug entry never hits production revalidate; cron.ts injects the real one.
+      // oxlint-disable-next-line typescript/require-await -- a no-op standing in for the async revalidate dependency
+      triggerRevalidate: async () => {
+        console.log('[crawl] revalidate skipped (local debug)');
+      },
+    }),
+  );
   throwPostPublishFaults(result.postPublishFaults);
 }
 

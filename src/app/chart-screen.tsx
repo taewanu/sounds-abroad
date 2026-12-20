@@ -109,7 +109,6 @@ export function ChartScreen({ charts }: ChartScreenProps) {
   // so its own URL hooks never see a client-side country change; this page
   // child does, and forwards it across the globe-chart store.
   useEffect(() => {
-    if (countryCode === null) return;
     globeChartStore.getState().setSelectedCountry(countryCode);
   }, [countryCode]);
 

@@ -25,6 +25,7 @@ test('reports the data-cache entry size of the body it published', async () => {
     'charts/v1/charts.json',
     JSON.stringify(chartFile),
     'outgoing-version',
+    { 'market-expansion': 'started' },
   );
 
   const published = putJsonMock.mock.calls[0][1];

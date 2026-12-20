@@ -480,9 +480,11 @@ describe('ChartScreen', () => {
 
   test('a direct link to a pending market never rolls a different chart', () => {
     const [pending] = EXPANSION_COUNTRIES;
+    globeChartStore.getState().setSelectedCountry(CODE_US);
     mockPathname.value = countryPath(pending.code);
     renderChartScreen(CHARTS, CODE_US);
     expect(screen.getByRole('status').textContent).toContain(pending.name);
+    expect(globeChartStore.getState().selectedCountry).toBeNull();
     expect(replaceState).not.toHaveBeenCalled();
   });
 

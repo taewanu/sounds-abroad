@@ -49,3 +49,20 @@ test('an outdated catalogue cannot drop a published market', () => {
   previous.countries.zz = emptyCountry('Unrecognized');
   expect(() => planMarkets(previous, now)).toThrow('outside this checkout');
 });
+
+test('a missing chart starts a rollout while a completed empty rollout rotates past failed candidates', () => {
+  const first = planMarkets(null, now);
+  expect(first.countries).toEqual(BASE_COUNTRIES);
+  expect(first.additions).toHaveLength(5);
+  const previous = snapshot(BASE_COUNTRIES, now.toISOString());
+  expect(planMarkets(previous, now, true).additions).toEqual([]);
+  expect(planMarkets(previous, new Date('2026-06-03T11:17:00Z'), true).additions).toHaveLength(1);
+});
+
+test('a retry across UTC midnight keeps the same local-day candidate', () => {
+  const previous = snapshot([...BASE_COUNTRIES, EXPANSION_COUNTRIES[0]]);
+  const before = planMarkets(previous, new Date('2026-06-02T23:59:00Z'));
+  const after = planMarkets(previous, new Date('2026-06-03T00:01:00Z'));
+  expect(before.additions).toHaveLength(1);
+  expect(after.additions).toEqual(before.additions);
+});

@@ -1161,12 +1161,18 @@ test('only playable new markets contribute to published rows, spread and tails',
       cc === unplayable.code ? new Map() : countryPreviews(ids, cc),
     ),
   });
-  const result = await crawlAll({ ...deps, additions: [ready, unplayable, missing] });
+  const fetchCommentary = vi.fn(async () => null);
+  const result = await crawlAll({
+    ...deps,
+    fetchCommentary,
+    additions: [ready, unplayable, missing],
+  });
+  expect(fetchCommentary).toHaveBeenCalledOnce();
   expect(Object.keys(result.chartFile.countries)).toEqual([base.code, ready.code]);
   expect(deps.uploadSongsTail).toHaveBeenCalledTimes(2);
   expect(result.chartFile.countries[ready.code].valid).toBe(true);
 });
-test('an oversized expansion stops before the live chart or its snapshot changes', async () => {
+test('an oversized expansion leaves the existing chart and tails free to refresh', async () => {
   const [base] = BASE_COUNTRIES;
   const deps = makeCrawlAllDeps({
     countries: [base],
@@ -1176,10 +1182,17 @@ test('an oversized expansion stops before the live chart or its snapshot changes
     uploadPrevious: vi.fn(async () => {}),
   });
   const expansion = { ...EXPANSION_COUNTRIES[0], name: 'x'.repeat(DATA_CACHE_TARGET_SIZE) };
-  await expect(crawlAll({ ...deps, additions: [expansion] })).rejects.toBeInstanceOf(
-    CacheHeadroomError,
+  const result = await crawlAll({
+    ...deps,
+    additions: [expansion],
+    fetchRss: vi.fn(async () => deepRssFor(base.code, 26)),
+  });
+  expect(Object.keys(result.chartFile.countries)).toEqual([base.code]);
+  expect(result.chartFile.countries[base.code].tracks[0].spread).toBe(1);
+  expect(deps.uploadSongsTail).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ code: base.code }),
   );
-  expect(deps.uploadPrevious).not.toHaveBeenCalled();
-  expect(deps.uploadCharts).not.toHaveBeenCalled();
-  expect(deps.triggerRevalidate).not.toHaveBeenCalled();
+  expect(deps.uploadPrevious).toHaveBeenCalledOnce();
+  expect(deps.uploadCharts).toHaveBeenCalledOnce();
+  expect(deps.triggerRevalidate).toHaveBeenCalledOnce();
 });

@@ -57,13 +57,13 @@ export async function getJson(key: string): Promise<unknown> {
 
 export async function getJsonSnapshot(
   key: string,
-): Promise<{ value: unknown; etag: string | null }> {
+): Promise<{ value: unknown; etag: string | null; metadata?: Record<string, string> }> {
   try {
     const res = await objectStore().send(new GetObjectCommand({ Bucket: BUCKET, Key: key }));
     const body = await res.Body?.transformToString();
     if (body === undefined) throw new Error(`Empty body at ${key}.`);
     if (!res.ETag) throw new Error(`Missing version at ${key}.`);
-    return { value: JSON.parse(body), etag: res.ETag };
+    return { value: JSON.parse(body), etag: res.ETag, metadata: res.Metadata };
   } catch (error) {
     if (error instanceof NoSuchKey) return { value: null, etag: null };
     throw error;
@@ -71,12 +71,18 @@ export async function getJsonSnapshot(
 }
 
 // A null ETag permits creation only, while an omitted ETag allows unconditional writes.
-export async function putJson(key: string, body: string, etag?: string | null): Promise<string> {
+export async function putJson(
+  key: string,
+  body: string,
+  etag?: string | null,
+  metadata?: Record<string, string>,
+): Promise<string> {
   await objectStore().send(
     new PutObjectCommand({
       Bucket: BUCKET,
       Key: key,
       Body: body,
+      Metadata: metadata,
       IfMatch: etag ?? undefined,
       IfNoneMatch: etag === null ? '*' : undefined,
       ContentType: 'application/json',

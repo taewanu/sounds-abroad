@@ -17,7 +17,12 @@ const calendar = new Intl.DateTimeFormat('en-CA', {
   day: '2-digit',
 });
 
-export function planMarkets(previous: ChartFile, now: Date) {
+export function planMarkets(previous: ChartFile | null, now: Date, started = false) {
+  if (!previous)
+    return {
+      countries: BASE_COUNTRIES,
+      additions: EXPANSION_COUNTRIES.slice(0, INITIAL_BATCH_SIZE),
+    };
   const published = Object.keys(previous.countries);
   const countries = activeCountries(published);
   const known = new Set(countries.map(({ code }) => code));
@@ -27,7 +32,7 @@ export function planMarkets(previous: ChartFile, now: Date) {
     );
   }
   const pending = EXPANSION_COUNTRIES.filter(({ code }) => !known.has(code));
-  const initial = countries.length === BASE_COUNTRIES.length;
+  const initial = !started && countries.length === BASE_COUNTRIES.length;
   const last = new Date(previous.lastUpdated);
   const additions: CountryEntry[] = [];
   if (
@@ -45,7 +50,7 @@ export function planMarkets(previous: ChartFile, now: Date) {
       additions.push(...pending.slice(0, limit));
     } else {
       // Rotate past a storefront that repeatedly fails its first playable crawl.
-      const day = Math.floor(now.getTime() / 86_400_000);
+      const day = Number(calendar.format(now).replace(/\D/g, ''));
       additions.push(pending[day % pending.length]);
     }
   }
@@ -53,9 +58,9 @@ export function planMarkets(previous: ChartFile, now: Date) {
 }
 
 export async function loadCrawlPlan() {
-  const { value, etag } = await getJsonSnapshot(BLOB_PATHNAME);
-  const previous = ChartFileSchema.parse(value);
-  const plan = planMarkets(previous, new Date());
+  const { value, etag, metadata } = await getJsonSnapshot(BLOB_PATHNAME);
+  const previous = etag === null ? null : ChartFileSchema.parse(value);
+  const plan = planMarkets(previous, new Date(), metadata?.['market-expansion'] === 'started');
   console.log(
     '[crawl] trying new markets:',
     plan.additions.map(({ code }) => code).join(', ') || 'none',
