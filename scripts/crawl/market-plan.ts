@@ -10,7 +10,13 @@ import {
 } from '../../src/lib/chart-schema';
 import { COUNTRIES } from '../../src/lib/countries';
 import { EXPANSION_COUNTRIES } from '../../src/lib/expansion-countries';
-import { releasePath, SongReleases } from '../../src/lib/song-releases';
+import {
+  matchesPublication,
+  releasePath,
+  songSnapshot,
+  SongReleases,
+  type SongVersions,
+} from '../../src/lib/song-releases';
 import { DUPLICATE_WINDOW_HOURS } from '../../workers/crawl-trigger/dispatch';
 import { getJson, getJsonSnapshot, putJson } from '../lib/object-store';
 import { BLOB_PATHNAME, songsTailPath, uploadCharts, uploadSongsTail } from './upload-blob';
@@ -47,29 +53,19 @@ export async function loadCrawlPlan(now = new Date()) {
   const path = live && releasePath(live);
   const published = path ? SongReleases.parse(await getJson('charts/v1/' + path)) : {};
   const generation = randomUUID();
-  const versions: Record<string, string | null> = {};
+  const versions: SongVersions = {};
 
   async function readPreviousTail(code: string) {
-    const publishedAt = catalog?.publishedAt[code];
-    if (publishedAt === undefined) return null;
-    const version = published[code];
-    if (version === null || (path && live?.countries[code]?.valid && !version)) return null;
+    const time = catalog?.publishedAt[code];
+    if (time === undefined || (path && live?.countries[code]?.valid && !published[code]))
+      return null;
+    const { version, publishedAt } = songSnapshot(published[code], time);
     const stored = await getJson(songsTailPath(code, version)).catch(() => null);
     const result = SongsTailFileSchema.safeParse(stored);
-    if (!result.success || result.data.code !== code) return null;
+    if (!result.success || !matchesPublication(result.data, code, publishedAt)) return null;
     const tail = result.data;
-    if (Date.parse(tail.lastUpdated) > publishedAt) return null;
     if (tail.tracks.length && catalog?.chart.countries[code].tracks.length !== EAGER_TRACK_COUNT)
       return null;
-    if (
-      tail.tracks.some(
-        (track, i) =>
-          track.rank !== EAGER_TRACK_COUNT + 1 + i ||
-          new URL(track.appleUrl).pathname.split('/')[1] !== code,
-      )
-    ) {
-      return null;
-    }
     return tail;
   }
 
@@ -85,7 +81,7 @@ export async function loadCrawlPlan(now = new Date()) {
     fetchPrevious: () => Promise.resolve(catalog?.chart ?? null),
     async uploadSongsTail(file: SongsTailFile, unchanged = false) {
       const prior = published[file.code];
-      if (unchanged && prior) {
+      if (unchanged && typeof prior === 'string') {
         versions[file.code] = prior;
         return;
       }
@@ -93,7 +89,12 @@ export async function loadCrawlPlan(now = new Date()) {
       versions[file.code] = generation;
     },
     async uploadCharts(chart: ChartFile, unavailable: readonly string[] = []) {
-      for (const code of unavailable) versions[code] = published[code] ?? null;
+      for (const code of unavailable) {
+        const time = catalog?.publishedAt[code];
+        if (time === undefined) throw new Error('No published chart to recover for ' + code);
+        const snapshot = songSnapshot(published[code], time);
+        versions[code] = { recover: snapshot.version ?? null, publishedAt: snapshot.publishedAt };
+      }
       const nextPath = releasePath(chart);
       if (!nextPath) throw new Error('Cannot publish an incomplete catalogue.');
       for (const [code, country] of Object.entries(chart.countries)) {

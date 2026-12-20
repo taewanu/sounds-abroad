@@ -8,13 +8,13 @@ import { bakeGem, bakeSpread } from './chart-spread';
 import { fetchCharts } from './charts-client';
 import { COUNTRIES } from './countries';
 import { packChart, unpackChart } from './packed-chart';
-import { releasePath } from './song-releases';
+import { matchesPublication, releasePath, songSnapshot } from './song-releases';
 import { sameTrack } from './track-identity';
 
 interface SongSource {
   publishedAt: number;
   version?: string;
-  spread?: number[];
+  spread?: number[] | null;
 }
 
 interface CatalogueEntry {
@@ -25,24 +25,32 @@ interface CatalogueEntry {
 // A rejected cache fill keeps the next read eligible to recover missing ranks.
 class IncompleteCatalogue extends Error {
   constructor(readonly entry: CatalogueEntry) {
-    super('Initial song ranks unavailable');
+    super('Song ranks unavailable');
   }
 }
 
 const TAIL_BATCH_SIZE = 12;
 
-async function combineRankings(url: string, chart: ChartFile, sources: Record<string, SongSource>) {
-  const entries = Object.entries(sources);
+async function combineRankings(
+  url: string,
+  chart: ChartFile,
+  sources: Record<string, SongSource>,
+  recovering: string[],
+) {
+  const entries = Object.entries(sources).sort(
+    ([a], [b]) => Number(recovering.includes(b)) - Number(recovering.includes(a)),
+  );
   const missing = new Set<string>();
   const countries = structuredClone(chart.countries);
   for (let i = 0; i < entries.length; i += TAIL_BATCH_SIZE) {
+    if (missing.size) break;
     await Promise.all(
       entries.slice(i, i + TAIL_BATCH_SIZE).map(async ([code, source]) => {
         const country = countries[code];
         if (country.tracks.length < EAGER_TRACK_COUNT) return;
         const file = await fetchSongsTail(url, code, source.version).catch(() => null);
-        if (!file || Date.parse(file.lastUpdated) > source.publishedAt) {
-          console.warn(`[charts] unavailable ranks for ${code} during initial publication`);
+        if (!file || !matchesPublication(file, code, source.publishedAt)) {
+          console.warn(`[charts] unavailable ranks for ${code}`);
           missing.add(code);
           return;
         }
@@ -50,7 +58,7 @@ async function combineRankings(url: string, chart: ChartFile, sources: Record<st
       }),
     );
   }
-  bakeSpread(countries);
+  bakeSpread(countries, missing.size === 0);
   bakeGem(countries, [...missing]);
   for (const [code, source] of entries) {
     const country = countries[code];
@@ -58,9 +66,8 @@ async function combineRankings(url: string, chart: ChartFile, sources: Record<st
     if (prior?.commentary && country.localGem && sameTrack(prior, country.localGem)) {
       country.localGem.commentary = prior.commentary;
     }
-    if (!missing.has(code)) {
-      source.spread = country.tracks.splice(EAGER_TRACK_COUNT).map((track) => track.spread ?? 1);
-    }
+    const tail = country.tracks.splice(EAGER_TRACK_COUNT);
+    source.spread = missing.size ? null : tail.map((track) => track.spread ?? 1);
   }
   const entry = { packed: packChart(JSON.stringify({ ...chart, countries })), sources };
   if (missing.size) throw new IncompleteCatalogue(entry);
@@ -76,15 +83,16 @@ const fillCatalogue = unstable_cache(
       fetchCharts(new URL(INITIAL_CHARTS, url).href),
     );
     const sources: Record<string, SongSource> = {};
+    const recovering: string[] = [];
     for (const [code, time] of Object.entries(publishedAt)) {
       const version = versions[code];
-      if (version === null) continue;
+      if (typeof version === 'object') recovering.push(code);
       if (path && live.countries[code]?.valid && !version) {
         throw new Error('Missing song version for ' + code);
       }
-      sources[code] = { publishedAt: time, version };
+      sources[code] = songSnapshot(version, time);
     }
-    if (staged) return combineRankings(url, chart, sources);
+    if (staged || recovering.length) return combineRankings(url, chart, sources, recovering);
     return { packed: packChart(JSON.stringify(chart)), sources };
   },
   ['published-song-versions', COUNTRIES.map(({ code }) => code).join('-')],

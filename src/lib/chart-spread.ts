@@ -2,7 +2,14 @@ import { EAGER_TRACK_COUNT, type ChartFile } from './chart-schema';
 import { selectGem } from './select-gem';
 import { trackKey } from './track-identity';
 
-export function bakeSpread(countries: ChartFile['countries']): void {
+export function bakeSpread(countries: ChartFile['countries'], complete = true): void {
+  if (!complete) {
+    for (const country of Object.values(countries)) {
+      for (const track of country.tracks) delete track.spread;
+      if (country.localGem) delete country.localGem.spread;
+    }
+    return;
+  }
   const countryCountByKey = new Map<string, number>();
   for (const country of Object.values(countries)) {
     const keysInCountry = new Set(country.tracks.map(trackKey));

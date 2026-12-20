@@ -426,8 +426,8 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
   }
 
   console.log(`[crawl] songs: ${attempted} attempted, ${retained.size} reused`);
-  bakeSpread(countriesMap);
   const unavailable = carriedCodes.filter((code) => !retained.has(code));
+  bakeSpread(countriesMap, !deps.readPreviousTail || !unavailable.length);
   bakeGem(countriesMap, unavailable);
 
   const playlistAxisRun = deps.playlistAxis

@@ -168,7 +168,13 @@ test('a failed initial tail read leaves top songs available and recovers on the 
   const recovered = {
     code: market.code,
     lastUpdated: initial.lastUpdated,
-    tracks: [{ ...tracks[0], rank: 26 }],
+    tracks: [
+      {
+        ...tracks[0],
+        rank: 26,
+        appleUrl: tracks[0].appleUrl.replace('/' + CODE_US + '/', '/' + market.code + '/'),
+      },
+    ],
   };
   vi.stubGlobal(
     'fetch',
@@ -180,4 +186,53 @@ test('a failed initial tail read leaves top songs available and recovers on the 
   );
   expect((await songSource(url, market.code))?.spread).toHaveLength(1);
   expect(cacheWrite).toHaveBeenCalledOnce();
+});
+
+test('a recovered file restores cross-country counts only after the original cutoff is verified', async () => {
+  const [market] = EXPANSION_COUNTRIES;
+  const country = CHARTS.countries[CODE_US];
+  const first = country.tracks[0];
+  const row = (rank: number, id: number) => ({
+    ...first,
+    rank,
+    spread: 1,
+    appleUrl: `https://music.apple.com/${market.code}/album/a/1?i=${id}`,
+  });
+  const chart = {
+    lastUpdated: CHARTS.lastUpdated,
+    countries: {
+      [market.code]: {
+        ...country,
+        tracks: Array.from({ length: 25 }, (_, i) => row(i + 1, i + 1)),
+      },
+      [CODE_US]: {
+        ...country,
+        tracks: [
+          { ...first, appleUrl: `https://music.apple.com/${CODE_US}/album/a/1?i=99`, spread: 1 },
+        ],
+      },
+    },
+  };
+  const publishedAt = Date.parse(chart.lastUpdated) - 1000;
+  const versions = {
+    [market.code]: { recover: null, publishedAt },
+    [CODE_US]: '00000000-0000-4000-8000-000000000001',
+  };
+  const url = 'https://data.example.com/charts/v1/charts.json';
+  const tail = { code: market.code, lastUpdated: chart.lastUpdated, tracks: [row(26, 99)] };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (address: string) => {
+      if (address === url) return Response.json(chart);
+      if (address.includes('songs/releases/')) return Response.json(versions);
+      if (address.endsWith('songs/' + market.code + '.json')) return Response.json(tail);
+      return new Response(null, { status: 404 });
+    }),
+  );
+  expect((await cachedCharts(url)).countries[CODE_US].tracks[0].spread).toBeUndefined();
+  expect((await songSource(url, market.code))?.spread).toBeNull();
+  expect(cacheWrite).not.toHaveBeenCalled();
+  tail.lastUpdated = new Date(publishedAt).toISOString();
+  expect((await cachedCharts(url)).countries[CODE_US].tracks[0].spread).toBe(2);
+  expect(await songSource(url, market.code)).toMatchObject({ publishedAt, spread: [2] });
 });

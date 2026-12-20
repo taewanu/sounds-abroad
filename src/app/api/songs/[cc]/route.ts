@@ -5,6 +5,7 @@ import { MUSIC_CHARTS_TAG } from '@/lib/cache-tags';
 import { songSource } from '@/lib/cached-charts';
 import { ChartPartFetchError, ChartPartValidationError, fetchSongsTail } from '@/lib/chart-parts';
 import { ChartsFetchError, ChartsValidationError } from '@/lib/charts-client';
+import { matchesPublication } from '@/lib/song-releases';
 
 export const runtime = 'nodejs';
 
@@ -35,9 +36,15 @@ export async function readSongsTail(
     const source = await songSource(chartsUrl, cc);
     if (!source) return json({ error: 'no deeper chart' }, 404, CHART_LIFETIME);
     const file = await fetchSongsTail(chartsUrl, cc, source.version);
-    if (Date.parse(file.lastUpdated) > source.publishedAt) {
+    if (!matchesPublication(file, cc, source.publishedAt)) {
       return json({ error: 'no deeper chart' }, 404, NEVER_STORE);
     }
+    if (source.spread === null)
+      return json(
+        { ...file, tracks: file.tracks.map((track) => ({ ...track, spread: undefined })) },
+        200,
+        NEVER_STORE,
+      );
     if (source.spread) {
       const counts = source.spread;
       if (counts.length !== file.tracks.length) {

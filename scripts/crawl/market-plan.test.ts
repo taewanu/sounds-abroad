@@ -238,42 +238,86 @@ test('interrupted publication cannot mix a new tail or new spread with an older 
   expect(current.countries[code].tracks.at(-1)?.appleUrl).not.toBe(retained?.tracks[0].appleUrl);
 });
 
-test('an unavailable staged tail keeps the saved top songs and allows other markets to publish', async () => {
-  const [fresh, missing] = EXPANSION_COUNTRIES;
-  const old = snapshot(BASE_COUNTRIES);
-  const staged = snapshot([missing]);
-  const files = new Map<string, unknown>([['charts/v1/catalog/initial.json', staged]]);
-  vi.mocked(getJsonSnapshot).mockImplementation(async () => ({
-    value: files.get('charts/v1/charts.json') ?? old,
-    etag: 'live',
-  }));
-  vi.mocked(getJson).mockImplementation(async (key) => files.get(key) ?? null);
-  vi.mocked(putJson).mockImplementation(async (key, body) => {
-    files.set(key, JSON.parse(body));
-    return 'saved';
-  });
-  const started = new Date('2026-06-03T04:17:00Z');
-  const row = CHARTS.countries[CODE_US].tracks[0];
-  const result = await crawlAll({
-    ...(await loadCrawlPlan(started)),
-    countries: [missing, fresh],
-    now: () => started,
-    fetchRss: async (code) => {
-      if (code === missing.code) throw new AppleRssError(code, 'offline');
-      return [{ ...row, id: '1', name: 'new song' }];
-    },
-    lookupTracks: async () =>
-      new Map([['1', { id: '1', previewUrl: 'https://audio-ssl.itunes.apple.com/preview/1.m4a' }]]),
-    triggerRevalidate: async () => {},
-  });
-  expect(result.carriedCodes).toEqual([missing.code]);
-  expect(result.chartFile.countries[fresh.code].tracks[0].name).toBe('new song');
-  expect(result.chartFile.countries[missing.code].tracks[0].name).toBe(row.name);
-  const published = SongReleases.parse(
-    files.get('charts/v1/songs/releases/' + started.getTime() + '.json'),
-  );
-  expect(published[missing.code]).toBeNull();
-  expect(published[fresh.code]).toBeTypeOf('string');
-  const next = await loadCrawlPlan(new Date('2026-06-03T16:17:00Z'));
-  expect(await next.readRetainedTail(missing.code)).toBeNull();
-});
+test.each([false, true])(
+  'an unreadable tail recovers from its original publication before claiming exclusivity (versioned %s)',
+  async (versioned) => {
+    const [fresh, missing] = EXPANSION_COUNTRIES;
+    const staged = snapshot([missing]);
+    const row = CHARTS.countries[CODE_US].tracks[0];
+    const songUrl = (market: string, id: number) =>
+      `https://music.apple.com/${market}/album/a/1?i=${id}`;
+    staged.countries[missing.code].tracks = Array.from({ length: 25 }, (_, i) => ({
+      ...row,
+      rank: i + 1,
+      appleUrl: songUrl(missing.code, i + 1),
+    }));
+    const deep = { ...row, rank: 26, appleUrl: songUrl(missing.code, 99), spread: 1 };
+    const old = versioned ? staged : snapshot(BASE_COUNTRIES);
+    const key = 'charts/v1/songs/' + (versioned ? version + '/' : '') + missing.code + '.json';
+    const files = new Map<string, unknown>([['charts/v1/catalog/initial.json', staged]]);
+    vi.mocked(getJsonSnapshot).mockImplementation(async () => ({
+      value: files.get('charts/v1/charts.json') ?? old,
+      etag: 'live',
+    }));
+    if (versioned)
+      files.set('charts/v1/songs/releases/' + Date.parse(old.lastUpdated) + '.json', {
+        [missing.code]: version,
+      });
+    vi.mocked(getJson).mockImplementation(async (path) => {
+      if (path === key && !files.has(key)) throw new Error('offline');
+      return files.get(path) ?? null;
+    });
+    vi.mocked(putJson).mockImplementation(async (key, body) => {
+      files.set(key, JSON.parse(body));
+      return 'saved';
+    });
+    const started = new Date('2026-06-03T04:17:00Z');
+    const result = await crawlAll({
+      ...(await loadCrawlPlan(started)),
+      countries: [missing, fresh],
+      now: () => started,
+      fetchRss: async (code) => {
+        if (code === missing.code) throw new AppleRssError(code, 'offline');
+        return [{ ...row, id: '1', name: 'new song', appleUrl: songUrl(fresh.code, 99) }];
+      },
+      lookupTracks: async () =>
+        new Map([
+          ['1', { id: '1', previewUrl: 'https://audio-ssl.itunes.apple.com/preview/1.m4a' }],
+        ]),
+      triggerRevalidate: async () => {},
+    });
+    expect(result.carriedCodes).toEqual([missing.code]);
+    expect(result.chartFile.countries[fresh.code].tracks[0].name).toBe('new song');
+    expect(result.chartFile.countries[missing.code].tracks[0].name).toBe(row.name);
+    const published = SongReleases.parse(
+      files.get('charts/v1/songs/releases/' + started.getTime() + '.json'),
+    );
+    expect(result.chartFile.countries[fresh.code].tracks[0].spread).toBeUndefined();
+    expect(published[missing.code]).toEqual({
+      recover: versioned ? version : null,
+      publishedAt: Date.parse(staged.lastUpdated),
+    });
+    expect(published[fresh.code]).toBeTypeOf('string');
+    const next = await loadCrawlPlan(new Date('2026-06-03T16:17:00Z'));
+    expect(await next.readRetainedTail(missing.code)).toBeNull();
+    const file = { code: missing.code, lastUpdated: staged.lastUpdated, tracks: [deep] };
+    files.set(key, { ...file, lastUpdated: started.toISOString() });
+    expect(await next.readRetainedTail(missing.code)).toBeNull();
+    files.set(key, file);
+    expect(await next.readRetainedTail(missing.code)).toEqual(file);
+    const retry = new Date('2026-06-03T11:17:00Z');
+    const restored = await crawlAll({
+      ...(await loadCrawlPlan(retry)),
+      countries: [missing, fresh],
+      now: () => retry,
+      fetchRss: async (code) => {
+        throw new AppleRssError(code, 'offline');
+      },
+      lookupTracks: async () => new Map(),
+      triggerRevalidate: async () => {},
+    });
+    expect(restored.chartFile.countries[fresh.code].tracks[0].spread).toBe(2);
+    const after = await loadCrawlPlan(new Date('2026-06-03T16:17:00Z'));
+    expect((await after.readRetainedTail(missing.code))?.tracks).toEqual([{ ...deep, spread: 2 }]);
+  },
+);
