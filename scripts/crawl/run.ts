@@ -44,6 +44,7 @@ export interface SpotifyResolution {
 }
 
 export interface CrawlCountryDeps {
+  signal?: AbortSignal;
   cc: string;
   name: string;
   // Each iTunes retry must take a fresh slot on the shared throttle.
@@ -163,10 +164,12 @@ async function previewUrlsFor(
   ids: readonly string[],
   cc: string,
   lookupTracks: BatchLookup,
+  signal?: AbortSignal,
 ): Promise<{ previews: Map<string, string>; lookups: LookupTally }> {
   const previews = new Map<string, string>();
 
   for (const batch of batchIds(ids)) {
+    signal?.throwIfAborted();
     try {
       const resolved = await lookupTracks(batch, cc);
       for (const [id, result] of resolved) {
@@ -200,11 +203,13 @@ export async function crawlCountry(deps: CrawlCountryDeps): Promise<CrawlCountry
     };
   }
 
+  deps.signal?.throwIfAborted();
   const [{ previews, lookups }, spotifyUrls] = await Promise.all([
     previewUrlsFor(
       rssTracks.map((rss) => rss.id),
       cc,
       lookupTracks,
+      deps.signal,
     ),
     Promise.all(rssTracks.map((rss) => spotifyUrlFor(rss.name, rss.artist, cc, spotify))),
   ]);
@@ -438,11 +443,13 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
       }
     }
 
+    deps.signal?.throwIfAborted();
     const {
       cc,
       country,
       lookups: countryLookups,
     } = await crawlCountry({
+      signal: deps.signal,
       cc: entry.code,
       name: entry.name,
       fetchRss,
@@ -529,13 +536,12 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
     countries: countriesMap,
   };
 
-  // Overwriting the previous charts first would lose a generation of movement data.
+  // Once the history write starts, finish publishing so the two snapshots stay distinct.
+  deps.signal?.throwIfAborted();
   if (deps.uploadPrevious && previous) {
-    deps.signal?.throwIfAborted();
     await deps.uploadPrevious(previous);
   }
 
-  deps.signal?.throwIfAborted();
   const { url, entrySize } = await uploadCharts(chartFile);
   console.log(`[crawl] uploaded → ${url}`);
   console.log(`[crawl] lookups: ${lookups.resolved}/${lookups.requested} ids resolved`);
@@ -611,6 +617,7 @@ async function crawlPlaylistAxis(run: PlaylistAxisRun): Promise<PlaylistAxisRepo
         cc,
         selected,
         {
+          signal: run.signal,
           fetchPlaylistPage: axis.fetchPlaylistPage,
           lookupTracks: run.lookupTracks,
         },

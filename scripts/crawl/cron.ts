@@ -26,37 +26,38 @@ const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout
 
 const spotifyClientId = process.env.SPOTIFY_CLIENT_ID;
 const spotifyClientSecret = process.env.SPOTIFY_CLIENT_SECRET;
-const spotify: SpotifyResolution | undefined =
-  spotifyClientId && spotifyClientSecret
-    ? {
-        resolve: createSpotifyResolver({
-          clientId: spotifyClientId,
-          clientSecret: spotifyClientSecret,
-        }),
-        throttle: createSpotifyThrottle(),
-      }
-    : undefined;
-if (!spotify) {
-  console.warn('[crawl] SPOTIFY_CLIENT_ID/SECRET not set: Spotify links fall back to search URLs.');
-}
-
 const commentaryUrl = process.env.COMMENTARY_BLOB_URL;
 if (!commentaryUrl) {
   console.warn('[crawl] COMMENTARY_BLOB_URL not set: commentary will not be baked this run.');
 }
 
 async function crawlAndPublish(): Promise<void> {
-  const itunes = createItunesFetchers({
-    fetchRss: fetchAppleRss,
-    fetchPlaylists,
-    lookupTracks,
-    throttle: createThrottle(),
-    sleep,
-  });
-  // Feed requests share the iTunes limit, while playlist pages use a separate host.
-  const pageThrottle = createPlaylistPageThrottle();
-  const result = await withCrawlLease(async (signal) =>
-    crawlAll({
+  const result = await withCrawlLease(async (signal) => {
+    const spotify: SpotifyResolution | undefined =
+      spotifyClientId && spotifyClientSecret
+        ? {
+            resolve: createSpotifyResolver({
+              clientId: spotifyClientId,
+              clientSecret: spotifyClientSecret,
+            }),
+            throttle: createSpotifyThrottle(signal),
+          }
+        : undefined;
+    if (!spotify) {
+      console.warn(
+        '[crawl] SPOTIFY_CLIENT_ID/SECRET not set: Spotify links fall back to search URLs.',
+      );
+    }
+    const itunes = createItunesFetchers({
+      fetchRss: fetchAppleRss,
+      fetchPlaylists,
+      lookupTracks,
+      throttle: createThrottle(undefined, signal),
+      sleep,
+    });
+    // Feed requests share the iTunes limit, while playlist pages use a separate host.
+    const pageThrottle = createPlaylistPageThrottle(signal);
+    return crawlAll({
       signal,
       ...(await loadCrawlPlan()),
       playlistAxis: {
@@ -95,8 +96,8 @@ async function crawlAndPublish(): Promise<void> {
             },
           )
         : undefined,
-    }),
-  );
+    });
+  });
 
   const summary = summarizeValidity(result.chartFile);
   Sentry.captureMessage('charts:published', {

@@ -14,13 +14,13 @@ import { uploadPlaylistFile, uploadPreviousCharts, uploadSongsTail } from './upl
 
 // Spotify resolution for local debug: enabled only when both credentials are in
 // .env.local; otherwise links fall back to the search URL, same as production.
-function spotifyFromEnv(): SpotifyResolution | undefined {
+function spotifyFromEnv(signal?: AbortSignal): SpotifyResolution | undefined {
   const clientId = process.env.SPOTIFY_CLIENT_ID;
   const clientSecret = process.env.SPOTIFY_CLIENT_SECRET;
   if (!clientId || !clientSecret) return undefined;
   return {
     resolve: createSpotifyResolver({ clientId, clientSecret }),
-    throttle: createSpotifyThrottle(),
+    throttle: createSpotifyThrottle(signal),
   };
 }
 
@@ -68,15 +68,15 @@ async function runSingleCountry(cc: string): Promise<void> {
 
 async function runAllCountries(): Promise<void> {
   assertObjectStoreEnv('Run with: pnpm crawl (loads .env.local via tsx --env-file).');
-  const itunes = createItunesFetchers({
-    fetchRss: fetchAppleRss,
-    fetchPlaylists,
-    lookupTracks,
-    throttle: createThrottle(),
-  });
-  const pageThrottle = createPlaylistPageThrottle();
-  const result = await withCrawlLease(async (signal) =>
-    crawlAll({
+  const result = await withCrawlLease(async (signal) => {
+    const itunes = createItunesFetchers({
+      fetchRss: fetchAppleRss,
+      fetchPlaylists,
+      lookupTracks,
+      throttle: createThrottle(undefined, signal),
+    });
+    const pageThrottle = createPlaylistPageThrottle(signal);
+    return crawlAll({
       signal,
       ...(await loadCrawlPlan()),
       playlistAxis: {
@@ -86,7 +86,7 @@ async function runAllCountries(): Promise<void> {
       },
       fetchRss: itunes.fetchRss,
       lookupTracks: itunes.lookupTracks,
-      spotify: spotifyFromEnv(),
+      spotify: spotifyFromEnv(signal),
       uploadSongsTail,
       uploadPrevious: async (chartFile) => {
         try {
@@ -102,8 +102,8 @@ async function runAllCountries(): Promise<void> {
       triggerRevalidate: async () => {
         console.log('[crawl] revalidate skipped (local debug)');
       },
-    }),
-  );
+    });
+  });
   throwPostPublishFaults(result.postPublishFaults);
 }
 

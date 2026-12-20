@@ -142,3 +142,15 @@ test('serializes concurrent calls — each reserves its slot synchronously', asy
   expect(await secondCall).toBe('second');
   expect(await thirdCall).toBe('third');
 });
+
+test('cancellation prevents a queued request from starting in its reserved slot', async () => {
+  const controller = new AbortController();
+  const throttle = createThrottle(500, controller.signal);
+  await throttle(async () => 'first');
+  const request = vi.fn(async () => 'queued');
+  const queued = throttle(request).catch((error: unknown) => error);
+  controller.abort();
+  await vi.runAllTimersAsync();
+  expect(await queued).toMatchObject({ name: 'AbortError' });
+  expect(request).not.toHaveBeenCalled();
+});

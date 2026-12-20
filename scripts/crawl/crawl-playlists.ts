@@ -18,6 +18,7 @@ import { PlaylistPageError, type PlaylistTrack } from './playlist-page';
 const CONTRACT_BREAK_SHARE = 0.5;
 
 export interface PlaylistAxisDeps {
+  signal?: AbortSignal;
   fetchPlaylistPage: (playlistId: string, appleUrl: string) => Promise<PlaylistTrack[]>;
   lookupTracks: BatchLookup;
 }
@@ -59,11 +60,13 @@ async function resolvePreviewUrls(
   cc: string,
   lookupTracks: BatchLookup,
   tally: LookupTally,
+  signal?: AbortSignal,
 ): Promise<Map<string, string>> {
   const previewUrls = new Map<string, string>();
   tally.requested += ids.length;
 
   for (const batch of batchIds(ids)) {
+    signal?.throwIfAborted();
     try {
       for (const [id, result] of await lookupTracks(batch, cc)) {
         previewUrls.set(id, result.previewUrl);
@@ -101,6 +104,7 @@ export async function crawlCountryPlaylists(
 
   const scraped: { playlist: ApplePlaylist; tracks: PlaylistTrack[] }[] = [];
   for (const playlist of selected) {
+    deps.signal?.throwIfAborted();
     try {
       const tracks = await deps.fetchPlaylistPage(playlist.id, playlist.appleUrl);
       scraped.push({ playlist, tracks });
@@ -112,7 +116,13 @@ export async function crawlCountryPlaylists(
   }
 
   const ids = new Set(scraped.flatMap((s) => s.tracks.map((t) => t.id)));
-  const previewUrls = await resolvePreviewUrls([...ids], cc, deps.lookupTracks, lookups);
+  const previewUrls = await resolvePreviewUrls(
+    [...ids],
+    cc,
+    deps.lookupTracks,
+    lookups,
+    deps.signal,
+  );
 
   for (const { playlist, tracks: pageTracks } of scraped) {
     const tracks: ChartPlaylistTrack[] = pageTracks.map((track) => ({

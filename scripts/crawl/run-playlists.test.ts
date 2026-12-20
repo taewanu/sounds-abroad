@@ -506,3 +506,24 @@ test('counts a silently truncated batch as a shortfall', async () => {
 
   expect(result.lookups.resolved).toBeLessThan(result.lookups.requested);
 });
+
+test.each([1, 2])(
+  'cancelling on the first of %i pages stops later pages and preview batches',
+  async (count) => {
+    const controller = new AbortController();
+    const fetchPlaylistPage = vi.fn(async () => {
+      controller.abort();
+      return scrapedTracks();
+    });
+    const { deps } = makeDeps({
+      feedsByCc: { kr: [applePlaylist('pl.a'), applePlaylist('pl.b')].slice(0, count), ng: [] },
+      fetchPlaylistPage,
+    });
+    await expect(crawlAll({ ...deps, signal: controller.signal })).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    expect(fetchPlaylistPage).toHaveBeenCalledOnce();
+    expect(deps.lookupTracks).toHaveBeenCalledTimes(deps.countries.length);
+    expect(deps.uploadCharts).not.toHaveBeenCalled();
+  },
+);

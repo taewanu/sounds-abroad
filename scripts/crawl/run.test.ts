@@ -1239,3 +1239,15 @@ test('a cancellation during a tail upload stops subsequent writes', async () => 
   expect(deps.uploadSongsTail).toHaveBeenCalledOnce();
   expect(deps.uploadCharts).not.toHaveBeenCalled();
 });
+
+test('cancellation during the history write finishes the live chart and revalidation', async () => {
+  const controller = new AbortController();
+  const deps = makeCrawlAllDeps({
+    countries: [KR],
+    fetchPrevious: async () => previousChartFile({ kr: priorCountry(KR.name, 1) }),
+    uploadPrevious: async () => controller.abort(),
+  });
+  await crawlAll({ ...deps, signal: controller.signal });
+  expect(deps.uploadCharts).toHaveBeenCalledOnce();
+  expect(deps.triggerRevalidate).toHaveBeenCalledOnce();
+});
