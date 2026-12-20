@@ -10,7 +10,9 @@ import { dataCacheEntrySize } from './data-cache-entry';
 export const BLOB_PATHNAME = 'charts/v1/charts.json';
 const PREV_BLOB_PATHNAME = 'charts/v1/charts-prev.json';
 const PLAYLIST_BLOB_PREFIX = 'charts/v1/playlists';
-const SONGS_TAIL_PREFIX = 'charts/v1/songs';
+export function songsTailPath(code: string): string {
+  return `charts/v1/songs/${code}.json`;
+}
 
 /**
  * Publishes compact because the app's tagged read must fit the Next.js data
@@ -45,5 +47,5 @@ export async function uploadPlaylistFile(countryCode: string, file: PlaylistFile
 
 /** Publishes one country's chart beyond the eager rows as its own object. */
 export async function uploadSongsTail(file: SongsTailFile): Promise<string> {
-  return putJson(`${SONGS_TAIL_PREFIX}/${file.code}.json`, JSON.stringify(file));
+  return putJson(songsTailPath(file.code), JSON.stringify(file));
 }

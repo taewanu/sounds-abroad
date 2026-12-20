@@ -1198,3 +1198,43 @@ test('cancellation during the history write finishes the live chart and revalida
   expect(deps.uploadCharts).toHaveBeenCalledOnce();
   expect(deps.triggerRevalidate).toHaveBeenCalledOnce();
 });
+
+test.each([1, 2])(
+  'retained deep rows count toward spread and only changed counts trigger a write (prior spread %i)',
+  async (spread) => {
+    const [daily] = EXPANSION_COUNTRIES;
+    const previous = previousChartFile({
+      [daily.code]: priorCountry(daily.name, EAGER_TRACK_COUNT),
+    });
+    const row = { ...priorSharingKrRow().tracks[0], rank: EAGER_TRACK_COUNT + 1, spread };
+    const tail = { code: daily.code, lastUpdated: previous.lastUpdated, tracks: [row] };
+    const deps = makeCrawlAllDeps({ countries: [KR, daily], fetchPrevious: async () => previous });
+    const result = await crawlAll({ ...deps, readRetainedTail: async () => tail });
+    expect(deps.fetchRss).toHaveBeenCalledExactlyOnceWith(KR.code);
+    expect(result.carriedCodes).toEqual([]);
+    expect(result.chartFile.countries[KR.code].tracks[0].spread).toBe(2);
+    expect(result.chartFile.countries[daily.code].tracks).toHaveLength(EAGER_TRACK_COUNT);
+    expect(previous.countries[daily.code].tracks).toHaveLength(EAGER_TRACK_COUNT);
+    expect(row.spread).toBe(spread);
+    const writes = vi
+      .mocked(deps.uploadSongsTail)
+      .mock.calls.map(([file]) => file)
+      .filter((file) => file.code === daily.code);
+    expect(writes).toEqual(spread === 1 ? [{ ...tail, tracks: [{ ...row, spread: 2 }] }] : []);
+  },
+);
+
+test('a missing previous chart or tail forces a fresh song request', async () => {
+  const [missing, incomplete] = EXPANSION_COUNTRIES;
+  const previous = previousChartFile({
+    [incomplete.code]: priorCountry(incomplete.name, EAGER_TRACK_COUNT),
+  });
+  const deps = makeCrawlAllDeps({
+    countries: [missing, incomplete],
+    fetchPrevious: async () => previous,
+  });
+  const readRetainedTail = vi.fn(async () => null);
+  await crawlAll({ ...deps, readRetainedTail });
+  expect(readRetainedTail).toHaveBeenCalledExactlyOnceWith(incomplete.code);
+  expect(deps.fetchRss).toHaveBeenCalledTimes(2);
+});

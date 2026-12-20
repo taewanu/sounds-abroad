@@ -63,8 +63,8 @@ export interface CrawlAllDeps {
   uploadCharts: (chartFile: ChartFile) => Promise<{ url: string; entrySize: number }>;
   uploadSongsTail: (file: SongsTailFile) => Promise<unknown>;
   triggerRevalidate: () => Promise<void>;
-  // Resolve unavailable charts as null so a failed read cannot stop the crawl.
   fetchPrevious?: () => Promise<ChartFile | null>;
+  readRetainedTail?: (code: string) => Promise<SongsTailFile | null>;
   uploadPrevious?: (chartFile: ChartFile) => Promise<unknown>;
   // Resolve an unavailable store as null so carried cards still undergo expiry checks.
   fetchCommentary?: () => Promise<CommentaryStore | null>;
@@ -256,6 +256,7 @@ export function bakeCommentary(
 async function publishSongsTails(
   countriesMap: ChartFile['countries'],
   carriedCodes: readonly string[],
+  retained: ReadonlyMap<string, SongsTailFile>,
   upload: CrawlAllDeps['uploadSongsTail'],
   now: () => Date,
   signal?: AbortSignal,
@@ -268,10 +269,12 @@ async function publishSongsTails(
       ...country,
       tracks: country.tracks.slice(0, EAGER_TRACK_COUNT),
     };
+    const saved = retained.get(code);
+    if (saved && tail.every((track, i) => track.spread === saved.tracks[i].spread)) continue;
     signal?.throwIfAborted();
     await upload({
       code,
-      lastUpdated: now().toISOString(),
+      lastUpdated: saved?.lastUpdated ?? now().toISOString(),
       tracks: tail,
     });
   }
@@ -376,16 +379,29 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
   const playlistCountries = countries.filter(({ code }) => playlistMarketCodes.has(code));
   const now = deps.now ?? (() => new Date());
 
-  console.log(`[crawl] starting all-countries crawl (${countries.length} countries)...`);
+  console.log(`[crawl] building catalogue (${countries.length} countries)...`);
 
   const previous = deps.fetchPrevious ? await deps.fetchPrevious() : null;
 
   const countriesMap: ChartFile['countries'] = {};
   const carriedCodes: string[] = [];
+  const retained = new Map<string, SongsTailFile>();
   const lookups: LookupTally = { requested: 0, resolved: 0 };
   const feeds = new Map<string, ApplePlaylist[]>();
   for (const entry of countries) {
     deps.signal?.throwIfAborted();
+    const prior = previous?.countries[entry.code];
+    if (prior?.valid && prior.tracks.length && deps.readRetainedTail) {
+      const tail = await deps.readRetainedTail(entry.code);
+      if (tail && (!tail.tracks.length || prior.tracks.length === EAGER_TRACK_COUNT)) {
+        retained.set(entry.code, tail);
+        countriesMap[entry.code] = structuredClone({
+          ...prior,
+          tracks: [...prior.tracks, ...tail.tracks],
+        });
+        continue;
+      }
+    }
     const isPlaylistMarket = playlistMarketCodes.has(entry.code);
     if (deps.playlistAxis && isPlaylistMarket) {
       try {
@@ -412,7 +428,6 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
     lookups.requested += countryLookups.requested;
     lookups.resolved += countryLookups.resolved;
 
-    const prior = previous?.countries[cc];
     if (!country.valid && prior?.valid && prior.tracks.length > 0) {
       // Recomputing spread and commentary must leave the outgoing snapshot intact.
       countriesMap[cc] = structuredClone(prior);
@@ -427,7 +442,9 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
     console.log(`[crawl ${cc}] ${country.tracks.length} tracks (valid=${country.valid})`);
   }
 
-  // Compute spread before splitting so deep tracks count across countries.
+  console.log(
+    `[crawl] songs: ${countries.length - retained.size} attempted, ${retained.size} retained`,
+  );
   bakeSpread(countriesMap);
   bakeGem(countriesMap, carriedCodes);
 
@@ -446,7 +463,14 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
     : { carried: [], invalid: [], contractBreak: null };
   const { carried: carriedPlaylistCodes, invalid: invalidPlaylistCodes } = playlistAxisRun;
 
-  await publishSongsTails(countriesMap, carriedCodes, deps.uploadSongsTail, now, deps.signal);
+  await publishSongsTails(
+    countriesMap,
+    carriedCodes,
+    retained,
+    deps.uploadSongsTail,
+    now,
+    deps.signal,
+  );
 
   const commentary = deps.fetchCommentary ? await deps.fetchCommentary() : null;
   const publishedAt = now();

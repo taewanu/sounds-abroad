@@ -56,17 +56,20 @@ test('staged rows fill only missing countries and a complete refresh stops readi
   expect(request).toHaveBeenCalledTimes(3);
 });
 
-test('missing staging data keeps the published chart readable', async () => {
-  vi.stubGlobal(
-    'fetch',
-    vi
-      .fn()
-      .mockResolvedValueOnce(Response.json(CHARTS))
-      .mockResolvedValueOnce(new Response(null, { status: 404 })),
-  );
-  const live = await cachedCharts('https://data.example.com/charts/v1/charts.json');
-  expect(live.countries[CODE_US]).toEqual(CHARTS.countries[CODE_US]);
-});
+test.each([404, 503])(
+  'a staging response of %i keeps the published chart readable',
+  async (status) => {
+    vi.stubGlobal(
+      'fetch',
+      vi
+        .fn()
+        .mockResolvedValueOnce(Response.json(CHARTS))
+        .mockResolvedValueOnce(new Response(null, { status })),
+    );
+    const live = await cachedCharts('https://data.example.com/charts/v1/charts.json');
+    expect(live.countries[CODE_US]).toEqual(CHARTS.countries[CODE_US]);
+  },
+);
 test('a missing live chart cannot be replaced with staged rows', async () => {
   const request = vi.fn().mockResolvedValue(new Response(null, { status: 404 }));
   vi.stubGlobal('fetch', request);
