@@ -15,23 +15,15 @@ const lensAxis = new Vector3();
 
 const COUNTRY_BY_CODE = new Map(COUNTRIES.map((c) => [c.code, c]));
 
-// Cache anchors because searching large outlines on every hover frame can take milliseconds.
-const ANCHORS = new WeakMap<CountryRings, Vector3>();
-
-function labelAnchor(rings: CountryRings, country: CountryEntry): Vector3 {
-  let anchor = ANCHORS.get(rings);
-  if (!anchor) {
-    const { lat, lon } = countryLabelPoint(rings, country);
-    anchor = latLonToVec3(lat, lon);
-    ANCHORS.set(rings, anchor);
-  }
-  return anchor;
-}
+const COMPACT_CLEARANCE_DEG = 0.5;
 
 interface NamedCountry {
   country: CountryEntry;
   anchor: Vector3;
+  compact: boolean;
 }
+
+const entries = new WeakMap<CountryRings, NamedCountry>();
 
 export function namedEntry(
   code: string | null,
@@ -39,7 +31,18 @@ export function namedEntry(
 ): NamedCountry | null {
   const country = code !== null ? COUNTRY_BY_CODE.get(code) : undefined;
   const rings = country ? byIsoRings.get(country.isoNum) : undefined;
-  return country && rings ? { country, anchor: labelAnchor(rings, country) } : null;
+  if (!country || !rings) return null;
+  let entry = entries.get(rings);
+  if (!entry) {
+    const { lat, lon, clearanceDeg } = countryLabelPoint(rings, country);
+    entry = {
+      country,
+      anchor: latLonToVec3(lat, lon),
+      compact: clearanceDeg < COMPACT_CLEARANCE_DEG,
+    };
+    entries.set(rings, entry);
+  }
+  return entry;
 }
 
 // On a unit sphere the horizon lies at a dot product of one with the camera position.
@@ -89,31 +92,40 @@ export function pickVisibleCountry(
   return pickHoverCountry(camera, size.width, size.height, x, y, index, magnify);
 }
 
+type ScreenPoint = [number, number];
+type LabelSize = { offsetWidth: number; offsetHeight: number };
+
 export function labelPosition(
-  anchor: Vector3,
+  { anchor, compact }: Pick<NamedCountry, 'anchor' | 'compact'>,
   camera: Camera,
   size: { width: number; height: number },
   magnify: number,
   bounds: ScreenBounds,
   cursor: Point | 'centre' | null,
-  label: { offsetWidth: number; offsetHeight: number },
-): [number, number] | null {
+  label: LabelSize,
+): { name: ScreenPoint; marker?: ScreenPoint } | null {
   if (facesCamera(anchor, camera.position)) {
     const point = projectLabelPoint(anchor, camera, size, magnify);
-    if (inScreenBounds(point, bounds)) return point;
+    if (inScreenBounds(point, bounds)) {
+      return compact ? { marker: point, name: offsetName(point, bounds, label) } : { name: point };
+    }
   }
   // Outlying land can be visible even when the country's main label is not.
   if (cursor === 'centre') {
     const centre: [number, number] = [size.width / 2, size.height / 2];
-    return inScreenBounds(centre, bounds) ? centre : null;
+    return inScreenBounds(centre, bounds) ? { name: centre } : null;
   }
   if (!cursor || !inScreenBounds([cursor.x, cursor.y], bounds)) return null;
+  return { name: offsetName([cursor.x, cursor.y], bounds, label) };
+}
+
+function offsetName([x, y]: ScreenPoint, bounds: ScreenBounds, label: LabelSize): ScreenPoint {
   const halfWidth = label.offsetWidth / 2;
   const halfHeight = label.offsetHeight / 2;
   const gap = halfHeight + 12;
-  const y = cursor.y - gap < bounds.top + halfHeight ? cursor.y + gap : cursor.y - gap;
+  const nameY = y - gap < bounds.top + halfHeight ? y + gap : y - gap;
   return [
-    Math.max(bounds.left + halfWidth, Math.min(bounds.right - halfWidth, cursor.x)),
-    Math.min(bounds.bottom - halfHeight, y),
+    Math.max(bounds.left + halfWidth, Math.min(bounds.right - halfWidth, x)),
+    Math.min(bounds.bottom - halfHeight, nameY),
   ];
 }

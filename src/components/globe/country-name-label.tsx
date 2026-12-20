@@ -50,6 +50,7 @@ export function CountryNameLabel({
 }: CountryNameLabelProps) {
   const selected = namedEntry(selectedCode, byIsoRings);
   const tag = useRef<HTMLSpanElement>(null);
+  const markerRef = useRef<HTMLSpanElement>(null);
   const canvas = useThree((state) => state.gl.domElement);
   const sheetRef = useRef<Element | null>(null);
   const reported = useRef<string | null>(null);
@@ -75,7 +76,8 @@ export function CountryNameLabel({
     }
 
     const label = tag.current;
-    if (!label) return [0, 0];
+    const marker = markerRef.current;
+    if (!label || !marker) return [0, 0];
     const hovered = !holdsName(hover) && code ? namedEntry(code, byIsoRings) : null;
     const entry = hovered ?? selected;
     if (entry && label.textContent !== entry.country.name) label.textContent = entry.country.name;
@@ -85,14 +87,28 @@ export function CountryNameLabel({
         : allowCentreLabel
           ? 'centre'
           : null;
-    const point =
-      entry && labelPosition(entry.anchor, camera, size, magnify, bounds, fallback, label);
-    label.style.visibility = point ? 'visible' : 'hidden';
-    return point ?? [0, 0];
+    const placement = entry && labelPosition(entry, camera, size, magnify, bounds, fallback, label);
+    label.style.visibility = placement ? 'visible' : 'hidden';
+    marker.toggleAttribute('hidden', !placement?.marker);
+    if (placement?.marker) {
+      const [x, y] = placement.marker;
+      const [left, top] = placement.name;
+      marker.style.transform = `translate(${x - left}px, ${y - top}px)`;
+    }
+    return placement?.name ?? [0, 0];
   }
 
   return (
     <Html calculatePosition={placeLabel} wrapperClass="pointer-events-none">
+      <span
+        aria-hidden="true"
+        ref={markerRef}
+        hidden
+        className="absolute size-4 -translate-x-1/2 -translate-y-1/2 rounded-full border border-sunrise-bright bg-sunrise/15 shadow-glow-accent ring-1 ring-void/70"
+      >
+        <span className="absolute inset-0 rounded-full border border-sunrise motion-safe:animate-ping motion-safe:[animation-iteration-count:1]" />
+        <span className="absolute inset-1 rounded-full bg-sunrise ring-1 ring-void" />
+      </span>
       <span
         ref={tag}
         data-testid="country-name-label"

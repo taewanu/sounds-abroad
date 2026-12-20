@@ -57,11 +57,11 @@ test('visible outlying land stays selectable when its main label is beyond the h
   expect(pick(0, 0)).toBeNull();
   expect(pick(SIZE / 2, SIZE / 2)).toBe('jp');
   expect(
-    labelPosition(country.anchor, camera, size, 1, bounds, cursor, {
+    labelPosition(country, camera, size, 1, bounds, cursor, {
       offsetWidth: 90,
       offsetHeight: 16,
     }),
-  ).toEqual([cursor.x, cursor.y - 20]);
+  ).toEqual({ name: [cursor.x, cursor.y - 20] });
   expect(
     pickVisibleCountry(
       camera,
@@ -78,13 +78,13 @@ test('visible outlying land stays selectable when its main label is beyond the h
 test('a drag names outlying land at the centre when the main label is beyond the horizon', () => {
   const camera = cameraFacing(latLonToVec3(-21.12, 55.5));
   const code = pickHoverCountry(camera, SIZE, SIZE, SIZE / 2, SIZE / 2, index);
-  const { anchor } = namedEntry(code, byIsoRings)!;
-  expect(facesCamera(anchor, camera.position)).toBe(false);
+  const entry = namedEntry(code, byIsoRings)!;
+  expect(facesCamera(entry.anchor, camera.position)).toBe(false);
   const size = { width: SIZE, height: SIZE };
   const bounds = { left: 0, top: 0, right: SIZE, bottom: SIZE };
   expect(
-    labelPosition(anchor, camera, size, 1, bounds, 'centre', { offsetWidth: 90, offsetHeight: 16 }),
-  ).toEqual([SIZE / 2, SIZE / 2]);
+    labelPosition(entry, camera, size, 1, bounds, 'centre', { offsetWidth: 90, offsetHeight: 16 }),
+  ).toEqual({ name: [SIZE / 2, SIZE / 2] });
 });
 
 test.each(COUNTRIES.map((c) => [c.code, c] as const))(
