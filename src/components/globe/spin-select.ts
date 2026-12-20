@@ -4,6 +4,7 @@ import { Raycaster, Sphere, Vector2, Vector3 } from 'three';
 import { COUNTRIES, type CountryEntry } from '@/lib/countries';
 import { countryAt, type IndexedCountry } from '@/lib/country-at-point';
 import { weightedDraw } from '@/lib/fairness-draw';
+import { latLonToVec3 } from '@/lib/lat-lon-to-vec3';
 
 import { unlensPoint } from './country-lens';
 
@@ -119,10 +120,28 @@ export function pickStep(
   dir: 1 | -1,
   countries: readonly CountryEntry[] = COUNTRIES,
 ): { code: string; az: number } {
-  const from = rankNearest(el, az, 1, countries)[0].code;
+  const points = countries.map(({ code, lat, lon }) => ({ code, point: latLonToVec3(lat, lon) }));
+  const direction = new Vector3();
+  const radius = Math.cos(el);
+  const y = Math.sin(el);
+  function nearestAt(angle: number) {
+    direction.set(radius * Math.sin(angle), y, radius * Math.cos(angle));
+    let nearest = points[0];
+    let best = -Infinity;
+    for (const entry of points) {
+      const dot = direction.dot(entry.point);
+      if (dot > best) {
+        nearest = entry;
+        best = dot;
+      }
+    }
+    return nearest.code;
+  }
+
+  const from = nearestAt(az);
   for (let offset = STEP_SWEEP; offset < 2 * Math.PI; offset += STEP_SWEEP) {
     const at = az + dir * offset;
-    const code = rankNearest(el, at, 1, countries)[0].code;
+    const code = nearestAt(at);
     if (code !== from) return { code, az: at };
   }
   return { code: from, az };
