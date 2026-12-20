@@ -16,6 +16,7 @@ import { PlaylistPageError, type PlaylistTrack } from './playlist-page';
  * undocumented page contract breaking, which ADR-0015 requires be loud.
  */
 const CONTRACT_BREAK_SHARE = 0.5;
+const PAGE_CONCURRENCY = 4;
 
 export interface PlaylistAxisDeps {
   signal?: AbortSignal;
@@ -103,12 +104,21 @@ export async function crawlCountryPlaylists(
   const lookups: LookupTally = { requested: 0, resolved: 0 };
 
   const scraped: { playlist: ApplePlaylist; tracks: PlaylistTrack[] }[] = [];
-  for (const playlist of selected) {
-    deps.signal?.throwIfAborted();
-    try {
-      const tracks = await deps.fetchPlaylistPage(playlist.id, playlist.appleUrl);
-      scraped.push({ playlist, tracks });
-    } catch (err) {
+  for (let i = 0; i < selected.length; i += PAGE_CONCURRENCY) {
+    const batch = selected.slice(i, i + PAGE_CONCURRENCY);
+    const pages = await Promise.allSettled(
+      batch.map(async (playlist) => {
+        deps.signal?.throwIfAborted();
+        return deps.fetchPlaylistPage(playlist.id, playlist.appleUrl);
+      }),
+    );
+    for (const [index, page] of pages.entries()) {
+      const playlist = batch[index];
+      if (page.status === 'fulfilled') {
+        scraped.push({ playlist, tracks: page.value });
+        continue;
+      }
+      const err: unknown = page.reason;
       if (!(err instanceof PlaylistPageError)) throw err;
       failedIds.push(playlist.id);
       console.warn(`[crawl ${cc}] playlist page ${err.kind} for ${playlist.id}: ${err.message}`);

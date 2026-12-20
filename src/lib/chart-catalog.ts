@@ -24,7 +24,15 @@ export async function completeCatalog(
         const chart = initial.countries[code];
         if (!chart?.valid || !chart.tracks.length) continue;
         staged = true;
-        countries[code] = chart;
+        const liveCountry = live.countries[code];
+        countries[code] =
+          liveCountry?.playlistsValid === undefined
+            ? chart
+            : {
+                ...chart,
+                playlists: liveCountry.playlists,
+                playlistsValid: liveCountry.playlistsValid,
+              };
         publishedAt[code] = Date.parse(initial.lastUpdated);
       }
     }

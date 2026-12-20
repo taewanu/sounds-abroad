@@ -1,4 +1,4 @@
-import { ApplePlaylistsError, type ApplePlaylist } from './apple-playlists';
+import { ApplePlaylistsError, type ApplePlaylist, type fetchPlaylists } from './apple-playlists';
 import { AppleRssError, type AppleRssTrack } from './apple-rss';
 import { withLookupRetry, type BatchLookup } from './lookup-retry';
 import { withRetry } from './retry';
@@ -9,6 +9,14 @@ export interface ItunesFetchers {
   fetchPlaylists: (cc: string) => Promise<ApplePlaylist[]>;
   lookupTracks: BatchLookup;
 }
+
+// Only shorten feeds with a verified depth limit. A transient 500 elsewhere must not shrink a chart.
+const FALLBACK_DEPTHS = new Map([
+  ['gd', 50],
+  ['gw', 50],
+  ['lc', 25],
+  ['ms', 2],
+]);
 
 const defaultSleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
@@ -22,7 +30,7 @@ const defaultSleep = (ms: number): Promise<void> =>
  */
 export function createItunesFetchers(deps: {
   fetchRss: (cc: string) => Promise<AppleRssTrack[]>;
-  fetchPlaylists: (cc: string) => Promise<ApplePlaylist[]>;
+  fetchPlaylists: typeof fetchPlaylists;
   lookupTracks: BatchLookup;
   throttle: Throttle;
   sleep?: (ms: number) => Promise<void>;
@@ -37,15 +45,24 @@ export function createItunesFetchers(deps: {
         sleep,
         shouldRetry: (err) => err instanceof AppleRssError,
       }),
-    // Same host and same retry shape as the songs feed: it answers 504 under
-    // load, and a lost feed costs the country its whole playlist axis.
-    fetchPlaylists: (cc) =>
-      withRetry(() => throttle(() => deps.fetchPlaylists(cc)), {
+    fetchPlaylists: (cc) => {
+      let depth: number | undefined;
+      const fetchFeed = async () => {
+        try {
+          return await deps.fetchPlaylists(cc, { depth });
+        } catch (err) {
+          if (err instanceof ApplePlaylistsError && err.status === 500)
+            depth = FALLBACK_DEPTHS.get(cc);
+          throw err;
+        }
+      };
+      return withRetry(() => throttle(fetchFeed), {
         retries: 2,
         backoffMs: 500,
         sleep,
         shouldRetry: (err) => err instanceof ApplePlaylistsError,
-      }),
+      });
+    },
     lookupTracks: withLookupRetry((ids, cc) => throttle(() => deps.lookupTracks(ids, cc)), {
       sleep,
     }),

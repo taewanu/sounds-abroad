@@ -17,6 +17,7 @@ export class ApplePlaylistsError extends Error {
   constructor(
     public readonly cc: string,
     message: string,
+    public readonly status?: number,
   ) {
     super(message);
     this.name = 'ApplePlaylistsError';
@@ -25,6 +26,7 @@ export class ApplePlaylistsError extends Error {
 
 export interface FetchPlaylistsOptions {
   fetch?: typeof fetch;
+  depth?: number;
 }
 
 /** The feed's ceiling. Every music kind caps here; 200 returns HTTP 500. */
@@ -48,8 +50,8 @@ const PlaylistsResponseSchema = z.object({
   }),
 });
 
-function playlistsUrl(cc: string): string {
-  return `https://rss.marketingtools.apple.com/api/v2/${cc}/music/most-played/${FEED_DEPTH}/playlists.json`;
+function playlistsUrl(cc: string, depth = FEED_DEPTH): string {
+  return `https://rss.marketingtools.apple.com/api/v2/${cc}/music/most-played/${depth}/playlists.json`;
 }
 
 /**
@@ -77,7 +79,7 @@ export async function fetchPlaylists(
   options: FetchPlaylistsOptions = {},
 ): Promise<ApplePlaylist[]> {
   const doFetch = options.fetch ?? globalThis.fetch;
-  const url = playlistsUrl(cc);
+  const url = playlistsUrl(cc, options.depth);
 
   let res: Response;
   try {
@@ -90,7 +92,11 @@ export async function fetchPlaylists(
   }
 
   if (!res.ok) {
-    throw new ApplePlaylistsError(cc, `Apple playlists returned ${res.status} ${res.statusText}`);
+    throw new ApplePlaylistsError(
+      cc,
+      `Apple playlists returned ${res.status} ${res.statusText}`,
+      res.status,
+    );
   }
 
   let json: unknown;

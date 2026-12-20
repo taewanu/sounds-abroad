@@ -4,6 +4,7 @@ import { completeCatalog, INITIAL_CHARTS } from '../../src/lib/chart-catalog';
 import {
   ChartFileSchema,
   EAGER_TRACK_COUNT,
+  PlaylistFileSchema,
   SongsTailFileSchema,
   type ChartFile,
   type SongsTailFile,
@@ -19,7 +20,13 @@ import {
 } from '../../src/lib/song-releases';
 import { DUPLICATE_WINDOW_HOURS } from '../../workers/crawl-trigger/dispatch';
 import { getJson, getJsonSnapshot, putJson } from '../lib/object-store';
-import { BLOB_PATHNAME, songsTailPath, uploadCharts, uploadSongsTail } from './upload-blob';
+import {
+  BLOB_PATHNAME,
+  playlistFilePath,
+  songsTailPath,
+  uploadCharts,
+  uploadSongsTail,
+} from './upload-blob';
 
 const CRAWL_HOURS_UTC = [4, 11, 16, 22];
 
@@ -70,6 +77,14 @@ export async function loadCrawlPlan(now = new Date()) {
 
   return {
     countries: COUNTRIES,
+    retainedPlaylistCodes: retained,
+    async canReusePlaylist(code: string, id: string) {
+      const stored = await getJson(playlistFilePath(code, id)).catch(() => null);
+      const file = PlaylistFileSchema.safeParse(stored);
+      if (!file.success || file.data.id !== id) return false;
+      const age = now.getTime() - Date.parse(file.data.lastUpdated);
+      return age >= 0 && age < 24 * 60 * 60 * 1000;
+    },
     readPreviousTail,
     async readRetainedTail(code: string) {
       if (!live || !retained.has(code)) return null;
