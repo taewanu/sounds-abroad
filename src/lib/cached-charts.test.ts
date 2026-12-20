@@ -1,13 +1,16 @@
+import { connection } from 'next/server';
 import { afterEach, expect, test, vi } from 'vitest';
 
-import { revalidate } from '../app/api/charts/route';
+import { serveCharts, revalidate } from '../app/api/charts/route';
 import { CHARTS, CODE_US } from './__fixtures__';
 import { MUSIC_CHARTS_TAG } from './cache-tags';
 import { cachedCharts, songSource } from './cached-charts';
+import { ChartFileSchema } from './chart-schema';
 import { COUNTRIES } from './countries';
 import { EXPANSION_COUNTRIES } from './expansion-countries';
 import { countryGem } from './select-gem';
 
+vi.mock('next/server', () => ({ connection: vi.fn() }));
 const cacheOptions = vi.hoisted(() => ({}));
 const cacheWrite = vi.hoisted(() => vi.fn());
 vi.mock('next/cache', () => ({
@@ -24,6 +27,8 @@ vi.mock('next/cache', () => ({
 afterEach(() => {
   vi.unstubAllGlobals();
   cacheWrite.mockClear();
+  vi.mocked(connection).mockClear();
+  vi.unstubAllEnvs();
 });
 
 test('the packed cache follows the route fallback and refresh tag', () => {
@@ -229,10 +234,18 @@ test('a recovered file restores cross-country counts only after the original cut
       return new Response(null, { status: 404 });
     }),
   );
-  expect((await cachedCharts(url)).countries[CODE_US].tracks[0].spread).toBeUndefined();
+  vi.stubEnv('CHARTS_BLOB_URL', url);
+  const incomplete = await serveCharts();
+  expect(
+    ChartFileSchema.parse(await incomplete.json()).countries[CODE_US].tracks[0].spread,
+  ).toBeUndefined();
+  expect(connection).toHaveBeenCalledOnce();
   expect((await songSource(url, market.code))?.spread).toBeNull();
   expect(cacheWrite).not.toHaveBeenCalled();
   tail.lastUpdated = new Date(publishedAt).toISOString();
-  expect((await cachedCharts(url)).countries[CODE_US].tracks[0].spread).toBe(2);
+  vi.mocked(connection).mockClear();
+  const recovered = await serveCharts();
+  expect(ChartFileSchema.parse(await recovered.json()).countries[CODE_US].tracks[0].spread).toBe(2);
+  expect(connection).not.toHaveBeenCalled();
   expect(await songSource(url, market.code)).toMatchObject({ publishedAt, spread: [2] });
 });

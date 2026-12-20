@@ -237,10 +237,12 @@ export function ChartSheet({
   // The chart stops short of what it names, the rest having failed to load.
   const tailUnread = onSongsChart && chart.tailFailed;
 
-  // An answer, but only from a whole chart: still arriving, an empty list is one
-  // still loading; never arrived, the mode would answer for a hundred rows from
-  // the twenty five it has.
-  const modeIsEmpty = onlyHereMode && rows.length === 0 && !chart.tailPending && !tailUnread;
+  const modeSettled = onlyHereMode && chart.tail !== null && !chart.tailPending && !tailUnread;
+  const countsMissing =
+    modeSettled &&
+    (chart.tracks.some((track) => track.spread === undefined) ||
+      chart.tail?.some((track) => track.spread === undefined));
+  const modeIsEmpty = modeSettled && !countsMissing && rows.length === 0;
 
   // Until the rest lands, Only here is filtering a quarter of the chart, which
   // would otherwise read as a short answer rather than an unfinished one.
@@ -996,6 +998,11 @@ export function ChartSheet({
             onPlay={() => setTapSignal((n) => n + 1)}
           />
         ))}
+        {countsMissing ? (
+          <li className="px-2 py-6 text-center text-small text-fg-3" role="status">
+            Only here is temporarily unavailable.
+          </li>
+        ) : null}
         {tailUnread ? <TailUnread /> : null}
         {tailReachable ? (
           <li

@@ -1,4 +1,5 @@
 import { unstable_cache } from 'next/cache';
+import { connection } from 'next/server';
 
 import { MUSIC_CHARTS_TAG } from './cache-tags';
 import { completeCatalog, INITIAL_CHARTS } from './chart-catalog';
@@ -103,8 +104,10 @@ async function packedCharts(url: string) {
   try {
     return await fillCatalogue(url);
   } catch (error) {
-    if (error instanceof IncompleteCatalogue) return error.entry;
-    throw error;
+    if (!(error instanceof IncompleteCatalogue)) throw error;
+    // A partial chart must also stay out of the prerendered route.
+    await connection();
+    return error.entry;
   }
 }
 
