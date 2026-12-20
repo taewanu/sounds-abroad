@@ -11,9 +11,8 @@ const DEG = Math.PI / 180;
 // Every value below is provisional until tuned on a device.
 // The linear gain at the lens axis while a drag promises a country.
 export const LENS_DRAG_MAGNIFY = 2.4;
-// The gain on the selected country at rest, kept clearly weaker than the drag gain so
-// "you are here" never reads as a promise.
 export const LENS_REST_MAGNIFY = 1.2;
+export const LENS_SMALL_COUNTRY_MAGNIFY = 2;
 // The angle from the axis where the lens ends. A smaller lens keeps more of the gain
 // on the centred country than on its neighbours.
 export const LENS_RADIUS = 40 * DEG;
@@ -23,9 +22,14 @@ export const LENS_RAMP_OUT_MS = 400;
 
 // The gain the lens heads for. Reduced motion asks for no distortion, so the lens
 // stays off while the label and the fill keep naming the country.
-export function lensTarget(emphasis: Emphasis['kind'], reducedMotion: boolean): number {
+export function lensTarget(
+  emphasis: Emphasis['kind'],
+  reducedMotion: boolean,
+  smallCountry = false,
+): number {
   if (reducedMotion || emphasis === 'off') return 1;
-  return emphasis === 'promise' ? LENS_DRAG_MAGNIFY : LENS_REST_MAGNIFY;
+  if (emphasis === 'promise') return LENS_DRAG_MAGNIFY;
+  return emphasis === 'rest' && smallCountry ? LENS_SMALL_COUNTRY_MAGNIFY : LENS_REST_MAGNIFY;
 }
 
 // The magnified angular distance for a point `theta` radians off the axis. The

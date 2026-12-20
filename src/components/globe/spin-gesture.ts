@@ -51,7 +51,7 @@ export interface GestureState {
   previewCode: string | null;
   dragTarget: DragTarget | null;
   dragRest: { az: number; el: number } | null;
-  caughtFling: boolean;
+  pressEmphasis: Emphasis;
   pointedCode: string | null;
   hover: HoverPointer;
   // Keep the step latitude fixed so repeated taps stay on the same row.
@@ -144,7 +144,7 @@ export function initGestureState(code: string): GestureState {
     previewCode: null,
     dragTarget: null,
     dragRest: null,
-    caughtFling: false,
+    pressEmphasis: REST,
     pointedCode: null,
     hover: NO_HOVER_POINTER,
     stepAz: startAz,
@@ -177,17 +177,23 @@ function centredAt(
 export type Emphasis =
   | { kind: 'rest'; atCentre?: true }
   | { kind: 'promise'; code: string }
+  | { kind: 'offTarget' }
   | { kind: 'off' };
 
 export const REST: Emphasis = { kind: 'rest' };
 const AT_CENTRE: Emphasis = { kind: 'rest', atCentre: true };
+const OFF_TARGET: Emphasis = { kind: 'offTarget' };
 const OFF: Emphasis = { kind: 'off' };
 
 export function emphasisOf(s: GestureState): Emphasis {
   if (s.previewCode !== null) return { kind: 'promise', code: s.previewCode };
   if (s.dragTarget !== null) return { kind: 'promise', code: s.dragTarget.code };
-  if (s.mode === 'fling' || (s.mode === 'drag' && s.caughtFling)) return OFF;
-  return s.dragRest && s.az === s.dragRest.az && s.el === s.dragRest.el ? AT_CENTRE : REST;
+  if (s.mode === 'fling') return OFF;
+  if (s.mode === 'drag') return s.pressEmphasis;
+  if (s.vAz !== 0 || s.vEl !== 0) return OFF_TARGET;
+  if (s.dragRest) return s.az === s.dragRest.az && s.el === s.dragRest.el ? AT_CENTRE : OFF_TARGET;
+  const country = COUNTRY_BY_CODE.get(s.settledCode);
+  return country && s.az === country.lon * DEG && s.el === country.lat * DEG ? REST : OFF_TARGET;
 }
 
 export function sameEmphasis(a: Emphasis, b: Emphasis): boolean {
@@ -334,14 +340,15 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
         const current = COUNTRY_BY_CODE.get(s.settledCode);
         if (current) setCameraTarget(s, current);
       }
-      s.caughtFling = s.mode === 'fling';
-      if (s.caughtFling) anchorAtCamera(s);
+      s.pressEmphasis = emphasisOf(s);
+      const caughtFling = s.mode === 'fling';
+      if (caughtFling) anchorAtCamera(s);
       // A press can cross the hold boundary before the next hover move.
       const at = { x: event.x, y: event.y };
       const hover = isPrimaryClick(event)
         ? moveHover(s.hover, { pointerId: event.id, pointerType: event.pointerType }, at)
         : NO_HOVER_POINTER;
-      s.pointedCode = hover.owner && !s.caughtFling && !holdsName(hover) ? event.named : null;
+      s.pointedCode = hover.owner && !caughtFling && !holdsName(hover) ? event.named : null;
       s.hover = { ...hover, cursor: s.pointedCode === s.settledCode ? at : null };
       s.mode = 'drag';
       s.vAz = 0;

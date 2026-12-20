@@ -18,6 +18,7 @@ import { usePrefersReducedMotion } from '../use-prefers-reduced-motion';
 import { cameraForViewport } from './camera-fit';
 import { ChartedCountryFill, SelectedCountryFill } from './country-fill';
 import { CountryNameLabel } from './country-name-label';
+import { namedEntry } from './country-name-pick';
 import { CountryOutlinesLayer } from './country-outlines';
 import { type HoverPointer, type PickNamedCountry, NO_HOVER_POINTER } from './hover-pointer';
 import { triggerLandingHaptic } from './landing-haptic';
@@ -107,7 +108,7 @@ function SceneContent() {
   const pickRef = useRef<PickNamedCountry | null>(null);
   const hoverRef = useRef<HoverPointer>(NO_HOVER_POINTER);
   const emphasisedCode =
-    emphasis.kind === 'promise' ? emphasis.code : emphasis.kind === 'rest' ? selectedCode : null;
+    emphasis.kind === 'promise' ? emphasis.code : emphasis.kind === 'off' ? null : selectedCode;
   const emphasisedIsoNum =
     emphasisedCode !== null ? (ISO_BY_CODE.get(emphasisedCode) ?? null) : null;
 
@@ -175,7 +176,13 @@ function SceneContent() {
         pickRef={pickRef}
         hoverRef={hoverRef}
       />
-      <LensDriver emphasis={emphasis.kind} reducedMotion={reducedMotion} />
+      <LensDriver
+        emphasis={emphasis.kind}
+        reducedMotion={reducedMotion}
+        smallCountry={
+          !!outlines && namedEntry(selectedCode, outlines.byIsoRings)?.needsMarker === true
+        }
+      />
       {outlines && (
         <CountryLayers
           outlines={outlines}
