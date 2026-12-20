@@ -1,11 +1,11 @@
-import { ChartFileSchema, type ChartFile } from './chart-schema';
+import type { ChartFile } from './chart-schema';
 import { EXPANSION_COUNTRIES } from './expansion-countries';
 
 export const INITIAL_CHARTS = 'catalog/initial.json';
 
 export async function completeCatalog(
   live: ChartFile,
-  readInitial: () => Promise<unknown>,
+  readInitial: () => Promise<ChartFile | null>,
 ): Promise<ChartFile> {
   const missing = EXPANSION_COUNTRIES.filter(({ code }) => {
     const chart = live.countries[code];
@@ -13,11 +13,10 @@ export async function completeCatalog(
   });
   if (!missing.length) return live;
 
-  let initial: ChartFile;
+  let initial: ChartFile | null;
   try {
-    const snapshot = await readInitial();
-    if (snapshot === null) return live;
-    initial = ChartFileSchema.parse(snapshot);
+    initial = await readInitial();
+    if (!initial) return live;
   } catch {
     console.warn('Initial charts unavailable. Using published charts only.');
     return live;

@@ -83,7 +83,10 @@ test('each daily chart refreshes once across the four Worker runs', () => {
   expect(batches.flat()).toHaveLength(EXPANSION_COUNTRIES.length);
   expect(new Set(batches.flat())).toEqual(new Set(EXPANSION_COUNTRIES));
   for (const kept of slots) expect(BASE_COUNTRIES.some((c) => kept.has(c.code))).toBe(false);
-  expect(retainedCodesAt(new Date('2026-01-02T04:16:00Z'))).toEqual(slots.at(-1));
+  expect(retainedCodesAt(new Date('2026-01-02T00:16:00Z'))).toEqual(slots.at(-1));
+  expect(retainedCodesAt(new Date('2026-01-02T00:17:00Z'))).toEqual(slots[0]);
+  expect(retainedCodesAt(new Date('2026-01-02T04:16:00Z'))).toEqual(slots[0]);
+  expect(retainedCodesAt(new Date('2026-01-02T10:30:00Z'))).toEqual(slots[1]);
   expect(retainedCodesAt(new Date('2026-01-02T04:17:00Z'))).toEqual(slots[0]);
 });
 
@@ -125,4 +128,37 @@ test('staging can recover a failed first refresh without blocking publication wh
   expect(await (await loadCrawlPlan()).fetchPrevious()).toEqual(live);
   expect(await (await loadCrawlPlan()).fetchPrevious()).toEqual(live);
   expect(await (await loadCrawlPlan()).fetchPrevious()).toEqual(snapshot());
+});
+
+test('a chart recovered from an invalid live entry always requests a fresh feed', async () => {
+  const market = EXPANSION_COUNTRIES[1];
+  const live = snapshot();
+  live.countries[market.code] = emptyCountry(market.name);
+  vi.mocked(getJsonSnapshot).mockResolvedValue({ value: live, etag: 'live' });
+  vi.mocked(getJson)
+    .mockResolvedValueOnce(snapshot([market]))
+    .mockResolvedValueOnce({
+      code: market.code,
+      lastUpdated: live.lastUpdated,
+      tracks: [],
+    });
+  const plan = await loadCrawlPlan(new Date('2026-01-01T04:17:00Z'));
+  expect((await plan.fetchPrevious())?.countries[market.code].valid).toBe(true);
+  expect(await plan.readRetainedTail(market.code)).toBeNull();
+});
+
+test('only tails published with the initial catalogue can supply missing live markets', async () => {
+  const market = EXPANSION_COUNTRIES[1];
+  const live = snapshot(BASE_COUNTRIES);
+  const staged = snapshot([market]);
+  staged.lastUpdated = '2026-06-02T13:00:00Z';
+  const file = { code: market.code, lastUpdated: staged.lastUpdated, tracks: [] };
+  vi.mocked(getJsonSnapshot).mockResolvedValue({ value: live, etag: 'live' });
+  vi.mocked(getJson)
+    .mockResolvedValueOnce(staged)
+    .mockResolvedValueOnce(file)
+    .mockResolvedValueOnce({ ...file, lastUpdated: '2026-06-02T13:00:01Z' });
+  const plan = await loadCrawlPlan(new Date('2026-01-01T04:17:00Z'));
+  expect(await plan.readRetainedTail(market.code)).toEqual(file);
+  expect(await plan.readRetainedTail(market.code)).toBeNull();
 });

@@ -252,7 +252,6 @@ export function bakeCommentary(
   return store ? bakedRows : null;
 }
 
-// Write empty tails to clear stale rows, but keep the old tail for a carried chart.
 async function publishSongsTails(
   countriesMap: ChartFile['countries'],
   carriedCodes: readonly string[],
@@ -269,6 +268,7 @@ async function publishSongsTails(
       ...country,
       tracks: country.tracks.slice(0, EAGER_TRACK_COUNT),
     };
+    if (!country.valid) continue;
     const saved = retained.get(code);
     if (saved && tail.every((track, i) => track.spread === saved.tracks[i].spread)) continue;
     signal?.throwIfAborted();

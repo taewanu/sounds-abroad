@@ -1168,7 +1168,10 @@ test('publishes all configured song markets, including unavailable ones', async 
     unplayable.code,
     missing.code,
   ]);
-  expect(deps.uploadSongsTail).toHaveBeenCalledTimes(4);
+  expect(vi.mocked(deps.uploadSongsTail).mock.calls.map(([file]) => file.code)).toEqual([
+    base.code,
+    ready.code,
+  ]);
   expect(result.chartFile.countries[ready.code].valid).toBe(true);
   expect(result.chartFile.countries[unplayable.code].valid).toBe(false);
   expect(result.chartFile.countries[missing.code].valid).toBe(false);
