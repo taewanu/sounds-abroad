@@ -5,7 +5,7 @@ import {
   AppleArtworkUrlSchema,
   AppleStorefrontUrlSchema,
 } from '../../src/lib/url-schema';
-import { assertAllowedTarget, guardedFetch, RefusedTargetError } from '../lib/outbound-fetch';
+import { guardedFetch, RefusedTargetError } from '../lib/outbound-fetch';
 import { createPlaylistPageThrottle } from './throttle';
 
 export interface PlaylistTrack {
@@ -39,6 +39,7 @@ export class PlaylistPageError extends Error {
 
 export interface FetchPlaylistPageOptions {
   fetch?: typeof fetch;
+  signal?: AbortSignal;
 }
 
 const ARTWORK_SIZE = 600;
@@ -166,15 +167,14 @@ export function parsePlaylistPage(html: string, playlistId: string): PlaylistTra
 
 export function createPlaylistPageFetcher(
   signal?: AbortSignal,
-  options: FetchPlaylistPageOptions = {},
+  options: Pick<FetchPlaylistPageOptions, 'fetch'> = {},
 ) {
   const throttle = createPlaylistPageThrottle(signal);
   // An outage must not double the page requests for the entire crawl.
   let retriesLeft = 10;
   return async (id: string, url: string) => {
-    const request = () => throttle(() => fetchPlaylistPage(id, url, options));
     try {
-      return await request();
+      return await throttle(() => fetchPlaylistPage(id, url, { ...options, signal }));
     } catch (error) {
       if (
         !(error instanceof PlaylistPageError) ||
@@ -184,7 +184,18 @@ export function createPlaylistPageFetcher(
       )
         throw error;
       retriesLeft--;
-      return request();
+      return throttle(async () => {
+        const deadline = AbortSignal.timeout(5000);
+        try {
+          return await fetchPlaylistPage(id, url, {
+            ...options,
+            signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
+          });
+        } catch (error) {
+          signal?.throwIfAborted();
+          throw error;
+        }
+      });
     }
   };
 }
@@ -194,16 +205,24 @@ export async function fetchPlaylistPage(
   appleUrl: string,
   options: FetchPlaylistPageOptions = {},
 ): Promise<PlaylistTrack[]> {
-  const doFetch =
-    options.fetch ?? ((url: string) => guardedFetch(url, { expectedHost: APPLE_STOREFRONT_HOST }));
-
-  let res: Response;
+  let html: string;
   try {
-    // Asserted here as well as at ingestion, so an injected fetch never dials
-    // a host the feed was not supposed to name.
-    assertAllowedTarget(appleUrl, { expectedHost: APPLE_STOREFRONT_HOST });
-    res = await doFetch(appleUrl);
+    const res = await guardedFetch(appleUrl, {
+      expectedHost: APPLE_STOREFRONT_HOST,
+      signal: options.signal,
+      fetchImpl: options.fetch,
+    });
+    if (!res.ok) {
+      throw new PlaylistPageError(
+        playlistId,
+        'http',
+        `playlist page returned ${res.status} ${res.statusText}`,
+        res.status,
+      );
+    }
+    html = await res.text();
   } catch (err) {
+    if (err instanceof PlaylistPageError) throw err;
     if (err instanceof RefusedTargetError) {
       throw new PlaylistPageError(playlistId, 'refused', err.message);
     }
@@ -214,14 +233,5 @@ export async function fetchPlaylistPage(
     );
   }
 
-  if (!res.ok) {
-    throw new PlaylistPageError(
-      playlistId,
-      'http',
-      `playlist page returned ${res.status} ${res.statusText}`,
-      res.status,
-    );
-  }
-
-  return parsePlaylistPage(await res.text(), playlistId);
+  return parsePlaylistPage(html, playlistId);
 }

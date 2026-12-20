@@ -193,6 +193,46 @@ test('the page retry budget is shared across a run and excludes permanent failur
   expect(fetch).toHaveBeenCalledTimes(22);
 });
 
+test('a broken retry body remains a recoverable playlist failure', async () => {
+  const broken = new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.error(new TypeError('incomplete response'));
+      },
+    }),
+  );
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(broken);
+  const page = createPlaylistPageFetcher(undefined, { fetch });
+  await expect(page(PLAYLIST_ID, 'https://music.apple.com/kr/playlist/x')).rejects.toMatchObject({
+    kind: 'network',
+    playlistId: PLAYLIST_ID,
+  });
+});
+
+test('the extra request has a deadline and observes crawl cancellation', async () => {
+  const crawl = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, 'timeout');
+  onTestFinished(() => {
+    timeout.mockRestore();
+  });
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 502 }))
+    .mockImplementationOnce((_: unknown, init?: RequestInit) => {
+      crawl.abort();
+      init?.signal?.throwIfAborted();
+      return new Response(null, { status: 500 });
+    });
+  const page = createPlaylistPageFetcher(crawl.signal, { fetch });
+  await expect(page(PLAYLIST_ID, 'https://music.apple.com/kr/playlist/x')).rejects.toMatchObject({
+    name: 'AbortError',
+  });
+  expect(timeout).toHaveBeenCalledWith(5000);
+});
+
 test('fetchPlaylistPage throws http on non-OK status', async () => {
   const failingFetch: typeof fetch = async () => new Response('', { status: 404 });
 

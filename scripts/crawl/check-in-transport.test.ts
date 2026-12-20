@@ -8,6 +8,18 @@ import { crawlWithHeartbeat } from './staleness-monitor';
 afterEach(async () => {
   await Sentry.close();
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+});
+
+test('an invalid monitor address warns without logging its contents', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  vi.stubEnv('NEXT_PUBLIC_SENTRY_DSN', 'invalid private address');
+  await import('./sentry-init');
+  expect(warn).toHaveBeenCalledWith(expect.stringContaining('monitoring is disabled'));
+  expect(JSON.stringify([warn.mock.calls, error.mock.calls])).not.toContain(
+    'invalid private address',
+  );
 });
 
 test.each([
