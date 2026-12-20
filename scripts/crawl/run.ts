@@ -68,6 +68,7 @@ export interface CrawlAllDeps {
   fetchPrevious?: () => Promise<ChartFile | null>;
   readPreviousTail?: (code: string) => Promise<SongsTailFile | null>;
   retainedPlaylistCodes?: ReadonlySet<string>;
+  canReusePlaylist?: (code: string, id: string) => Promise<boolean>;
   readRetainedTail?: (code: string) => Promise<SongsTailFile | null>;
   uploadPrevious?: (chartFile: ChartFile) => Promise<unknown>;
   // Resolve an unavailable store as null so carried cards still undergo expiry checks.
@@ -436,6 +437,7 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
         signal: deps.signal,
         countries,
         retainedPlaylistCodes: deps.retainedPlaylistCodes,
+        canReusePlaylist: deps.canReusePlaylist,
         countriesMap,
         feeds,
         previous,
@@ -514,6 +516,7 @@ interface PlaylistAxisRun {
   axis: PlaylistAxisWiring;
   countries: readonly CountryEntry[];
   retainedPlaylistCodes?: ReadonlySet<string>;
+  canReusePlaylist?: CrawlAllDeps['canReusePlaylist'];
   countriesMap: ChartFile['countries'];
   feeds: ReadonlyMap<string, ApplePlaylist[]>;
   previous: ChartFile | null;
@@ -542,11 +545,20 @@ async function crawlPlaylistAxis(run: PlaylistAxisRun): Promise<PlaylistAxisRepo
     const cc = entry.code;
     const prior = previous?.countries[cc];
     const feed = feeds.get(cc);
+    const selected = feed && selectLocalPlaylists(feed, spread, feeds.size);
     if (run.retainedPlaylistCodes?.has(cc)) {
       if (prior?.playlistsValid === undefined) continue;
       const country = countriesMap[cc];
       const saved = prior.playlistsValid ? (prior.playlists ?? []) : [];
       const ids = new Set(saved.map((p) => p.id));
+      const canReuse = run.canReusePlaylist;
+      if (selected && canReuse) {
+        await Promise.all(
+          selected.map(async ({ id }) => {
+            if (!ids.has(id) && (await canReuse(cc, id))) ids.add(id);
+          }),
+        );
+      }
       const eligible = feed
         ? selectLocalPlaylists(
             feed.filter((p) => ids.has(p.id)),
@@ -562,8 +574,7 @@ async function crawlPlaylistAxis(run: PlaylistAxisRun): Promise<PlaylistAxisRepo
     }
 
     let attempt: PlaylistAttempt | null = null;
-    if (feed) {
-      const selected = selectLocalPlaylists(feed, spread, feeds.size);
+    if (selected) {
       const result = await crawlCountryPlaylists(
         cc,
         selected,

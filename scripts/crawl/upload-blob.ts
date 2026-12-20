@@ -12,6 +12,10 @@ export const BLOB_PATHNAME = 'charts/v1/charts.json';
 const PREV_BLOB_PATHNAME = 'charts/v1/charts-prev.json';
 const PLAYLIST_BLOB_PREFIX = 'charts/v1/playlists';
 
+export function playlistFilePath(code: string, id: string): string {
+  return `${PLAYLIST_BLOB_PREFIX}/${code}/${id}.json`;
+}
+
 export function songsTailPath(code: string, version?: string): string {
   return `charts/v1/${songsFolder(version)}/${code}.json`;
 }
@@ -39,7 +43,7 @@ export async function uploadPreviousCharts(chartFile: ChartFile): Promise<string
  * so each carrying country stores its own (ADR-0027).
  */
 export async function uploadPlaylistFile(countryCode: string, file: PlaylistFile): Promise<string> {
-  return putJson(`${PLAYLIST_BLOB_PREFIX}/${countryCode}/${file.id}.json`, JSON.stringify(file));
+  return putJson(playlistFilePath(countryCode, file.id), JSON.stringify(file));
 }
 
 /** Publishes one country's chart beyond the eager rows as its own object. */

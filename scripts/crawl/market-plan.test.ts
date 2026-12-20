@@ -60,6 +60,28 @@ test('a partial release cannot silently reuse legacy files for a published marke
   expect(putJson).not.toHaveBeenCalled();
 });
 
+test('only matching storefront files from the daily rotation can return between refreshes', async () => {
+  const id = 'pl.' + 'a'.repeat(32);
+  const file = {
+    id,
+    lastUpdated: '2026-06-02T04:17:00Z',
+    tracks: [{ ...CHARTS.countries[CODE_US].tracks[0], spotifyUrl: undefined }],
+  };
+  vi.mocked(getJsonSnapshot).mockResolvedValue({ value: null, etag: null });
+  const plan = await loadCrawlPlan(new Date('2026-06-02T16:17:00Z'));
+  vi.mocked(getJson)
+    .mockResolvedValueOnce(file)
+    .mockResolvedValueOnce({ ...file, lastUpdated: '2026-06-01T16:17:00Z' })
+    .mockResolvedValueOnce({ ...file, id: 'pl.' + 'b'.repeat(32) })
+    .mockResolvedValueOnce({ ...file, tracks: [] })
+    .mockRejectedValueOnce(new Error('unavailable'));
+  await expect(plan.canReusePlaylist(CODE_US, id)).resolves.toBe(true);
+  expect(getJson).toHaveBeenCalledWith(`charts/v1/playlists/${CODE_US}/${id}.json`);
+  for (let i = 0; i < 4; i++) {
+    await expect(plan.canReusePlaylist(CODE_US, id)).resolves.toBe(false);
+  }
+});
+
 test('a complete live chart needs no staging read', async () => {
   const current = snapshot();
   vi.mocked(getJsonSnapshot).mockResolvedValue({ value: current, etag: 'live' });

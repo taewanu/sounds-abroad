@@ -406,6 +406,29 @@ test('off-slot storefronts count towards locality without refreshing their playl
   expect(uploaded.map(({ file }) => file.id)).toEqual(['pl.local']);
   expect(result.chartFile.countries[held.code].playlists).toEqual([playlistMeta('pl.prior')]);
   expect(result.carriedPlaylistCodes).toEqual([]);
+
+  const restored = makeDeps({
+    countries: [due, held],
+    feedsByCc: {
+      [due.code]: [applePlaylist('pl.local')],
+      [held.code]: [shared, applePlaylist('pl.prior'), applePlaylist('pl.new')],
+    },
+    fetchPrevious: async () => result.chartFile,
+  });
+  const canReusePlaylist = vi.fn(
+    async (code: string, id: string) => code === held.code && id === shared.id,
+  );
+  const next = await crawlAll({
+    ...restored.deps,
+    canReusePlaylist,
+    retainedPlaylistCodes: new Set([held.code]),
+  });
+  expect(next.chartFile.countries[held.code].playlists).toEqual([
+    playlistMeta(shared.id),
+    playlistMeta('pl.prior'),
+  ]);
+  expect(canReusePlaylist).toHaveBeenCalledTimes(2);
+  expect(restored.uploaded.map(({ countryCode }) => countryCode)).toEqual([due.code]);
 });
 
 test('failed feeds cannot inflate the number of storefronts used for locality', async () => {
