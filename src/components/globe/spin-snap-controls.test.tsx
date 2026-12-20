@@ -1,4 +1,5 @@
 import { fireEvent, render } from '@testing-library/react';
+import { useLayoutEffect } from 'react';
 import { expect, test, vi } from 'vitest';
 
 import { COUNTRIES } from '@/lib/countries';
@@ -51,6 +52,20 @@ function click(pointer: typeof mouse) {
   fireEvent.pointerDown(canvas, pointer);
   fireEvent.pointerUp(canvas, pointer);
 }
+
+test('an external selection leaves resting emphasis before the next paint', () => {
+  const props = controlProps();
+  const beforePaint = vi.fn();
+  function Scene({ code }: { code: string }) {
+    useLayoutEffect(() => {
+      beforePaint(props.onEmphasisChange.mock.lastCall?.[0]);
+    }, [code]);
+    return <SpinSnapControls {...props} targetCode={code} />;
+  }
+  const { rerender } = render(<Scene code={initial.code} />);
+  rerender(<Scene code={other.code} />);
+  expect(beforePaint).toHaveBeenLastCalledWith({ kind: 'offTarget' });
+});
 
 test('canvas presses follow read mode changes without remounting the globe', () => {
   const props = controlProps();

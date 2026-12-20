@@ -14,7 +14,7 @@ import { isTap } from './tap-detect';
 
 const DEG = Math.PI / 180;
 const DRAG_RAD_PER_PX = 0.005;
-const MOUSE_SPEED_WINDOW_MS = 12;
+const MOUSE_SPEED_WINDOW_MS = 16;
 const EL_LIMIT = 75 * DEG; // stop short of the poles so the view never flips
 const SETTLE_VEL = 2; // rad/s under which a fling hands off to the snap spring
 const SNAP_OMEGA = 17;
@@ -64,6 +64,7 @@ export interface GestureState {
   lastY: number;
   lastT: number;
   mouseSpeed: number;
+  lastMouseInterval: number;
   vx: number;
   vy: number;
 }
@@ -156,6 +157,7 @@ export function initGestureState(code: string): GestureState {
     lastY: 0,
     lastT: 0,
     mouseSpeed: 0,
+    lastMouseInterval: 0,
     vx: 0,
     vy: 0,
   };
@@ -360,6 +362,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       s.lastY = event.y;
       s.lastT = event.t;
       s.mouseSpeed = 0;
+      s.lastMouseInterval = 0;
       s.vx = 0;
       s.vy = 0;
       commands.push({ kind: 'capturePointer', id: event.id });
@@ -377,6 +380,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
         s.lastY = event.y;
         s.lastT = event.t;
         s.mouseSpeed = 0;
+        s.lastMouseInterval = 0;
         break;
       }
       const dx = event.x - s.lastX;
@@ -386,7 +390,8 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       s.vy = dy / dt;
       let gain = DRAG_RAD_PER_PX * cfg.sensitivity;
       if (s.hover.owner?.pointerType === 'mouse') {
-        const weight = Math.min(1, dt / MOUSE_SPEED_WINDOW_MS);
+        const weight = dt / Math.max(MOUSE_SPEED_WINDOW_MS, dt + s.lastMouseInterval);
+        s.lastMouseInterval = Math.min(dt, 2 * MOUSE_SPEED_WINDOW_MS);
         s.mouseSpeed += weight * (Math.hypot(s.vx, s.vy) - s.mouseSpeed);
         gain *= mouseDragScale(s.mouseSpeed);
       }

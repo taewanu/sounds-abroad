@@ -328,16 +328,19 @@ test('mouse gain rises smoothly with speed and keeps full speed for a fast swipe
   expect(fast).toBeCloseTo(0.1, 6);
 });
 
-test('uneven mouse event intervals keep a slow drag precise', () => {
-  function travel(short: number) {
+test.each([1, 2])('uneven mouse intervals preserve precise travel at %i px per event', (step) => {
+  function travel(offset: number) {
     const start = initGestureState(START);
     const events = [down(1, 0, 0)];
     for (let i = 0; i < 10; i++) {
-      events.push(move(1, 2 * i + 1, 0, i * 32 + short), move(1, 2 * i + 2, 0, i * 32 + 32));
+      events.push(
+        move(1, (2 * i + 1) * step, 0, i * 32 + offset),
+        move(1, (2 * i + 2) * step, 0, i * 32 + 32),
+      );
     }
     const config = cfg({ sensitivity: 1.4 });
     const dragged = run(start, events, config).state;
-    const released = reduce(dragged, up(1, 20, 0, 320, 'left'), config);
+    const released = reduce(dragged, up(1, 20 * step, 0, 320, 'left'), config);
     expect(landings(released.commands)).toEqual([dragged.dragTarget?.code]);
     return start.az - dragged.az;
   }
