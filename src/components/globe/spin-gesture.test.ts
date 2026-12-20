@@ -348,6 +348,40 @@ test.each([1, 2])('uneven mouse intervals preserve precise travel at %i px per e
   expect(travel(31)).toBeCloseTo(travel(16), 6);
 });
 
+test.each([1, 2, 3])(
+  'a slow finish keeps its landing after %i closely spaced mouse moves',
+  (count) => {
+    const config = cfg({ sensitivity: 1.4 });
+    const events = [down(1, 0, 0), move(1, 12, 0, 20), move(1, 13, 0, 68)];
+    for (let i = 1; i <= count; i++) events.push(move(1, 13 + i, 0, 68 + i));
+    const dragged = run(initGestureState(START), events, config).state;
+    const released = reduce(dragged, up(1, 13 + count, 0, 68 + count, 'right'), config);
+    expect(landings(released.commands)).toEqual([dragged.dragTarget?.code]);
+  },
+);
+
+test('a pause does not suppress the next fast mouse swipe', () => {
+  const events = [
+    down(1, 0, 0),
+    move(1, 1, 0, 500),
+    move(1, 31, 0, 510),
+    up(1, 31, 0, 510, 'right'),
+  ];
+  expect(run(initGestureState(START), events).state.mode).toBe('fling');
+});
+
+test('a small correction after a pause does not fling the globe', () => {
+  const events = [
+    down(1, 0, 0),
+    move(1, 12, 0, 500),
+    move(1, 13, 0, 501),
+    up(1, 13, 0, 501, 'right'),
+  ];
+  expect(run(initGestureState(START), events, cfg({ sensitivity: 1.4 })).state.mode).not.toBe(
+    'fling',
+  );
+});
+
 test.each(['touch', 'pen'])('slow %s drags keep the original travel', (pointerType) => {
   const start = initGestureState(START);
   const { state } = run(start, [down(1, 0, 0, 0, { pointerType }), move(1, 12, 16, 200)]);

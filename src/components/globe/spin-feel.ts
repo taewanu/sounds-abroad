@@ -1,8 +1,37 @@
-export const PRECISION_SPEED_PX_PER_MS = 0.15;
+const PRECISION_SPEED_PX_PER_MS = 0.15;
 const FULL_SPEED_PX_PER_MS = 0.65;
 const PRECISION_SCALE = 0.1;
+const MOUSE_SPEED_WINDOW_MS = 16;
 
-export function mouseDragScale(speedPxPerMs: number): number {
+export interface MouseMove {
+  dx: number;
+  dy: number;
+  dt: number;
+}
+
+export function mouseDrag(current: MouseMove, previous: readonly MouseMove[]) {
+  let { dx, dy, dt } = current;
+  if (dx === 0 && dy === 0) return { moves: [], vx: 0, vy: 0, scale: PRECISION_SCALE };
+
+  const moves = [current];
+  for (const move of previous) {
+    if (dt >= MOUSE_SPEED_WINDOW_MS) break;
+    moves.push(move);
+    dx += move.dx;
+    dy += move.dy;
+    dt += move.dt;
+  }
+  const speed = Math.hypot(dx, dy) / Math.max(dt, MOUSE_SPEED_WINDOW_MS);
+  const aiming = speed <= PRECISION_SPEED_PX_PER_MS;
+  return {
+    moves,
+    vx: aiming ? 0 : dx / dt,
+    vy: aiming ? 0 : dy / dt,
+    scale: mouseDragScale(speed),
+  };
+}
+
+function mouseDragScale(speedPxPerMs: number): number {
   if (speedPxPerMs <= PRECISION_SPEED_PX_PER_MS) return PRECISION_SCALE;
   if (speedPxPerMs >= FULL_SPEED_PX_PER_MS) return 1;
   const t =

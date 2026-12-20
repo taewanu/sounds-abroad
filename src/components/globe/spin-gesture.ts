@@ -8,13 +8,12 @@ import {
   moveHover,
   NO_HOVER_POINTER,
 } from './hover-pointer';
-import { flickToSpin, mouseDragScale, PRECISION_SPEED_PX_PER_MS } from './spin-feel';
+import { flickToSpin, mouseDrag, type MouseMove } from './spin-feel';
 import { pickSnapCountry, pickStep, rankNearest } from './spin-select';
 import { isTap } from './tap-detect';
 
 const DEG = Math.PI / 180;
 const DRAG_RAD_PER_PX = 0.005;
-const MOUSE_SPEED_WINDOW_MS = 16;
 const EL_LIMIT = 75 * DEG; // stop short of the poles so the view never flips
 const SETTLE_VEL = 2; // rad/s under which a fling hands off to the snap spring
 const SNAP_OMEGA = 17;
@@ -63,8 +62,7 @@ export interface GestureState {
   lastX: number;
   lastY: number;
   lastT: number;
-  mouseSpeed: number;
-  lastMouseInterval: number;
+  mouseMoves: readonly MouseMove[];
   vx: number;
   vy: number;
 }
@@ -156,8 +154,7 @@ export function initGestureState(code: string): GestureState {
     lastX: 0,
     lastY: 0,
     lastT: 0,
-    mouseSpeed: 0,
-    lastMouseInterval: 0,
+    mouseMoves: [],
     vx: 0,
     vy: 0,
   };
@@ -361,8 +358,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       s.lastX = event.x;
       s.lastY = event.y;
       s.lastT = event.t;
-      s.mouseSpeed = 0;
-      s.lastMouseInterval = 0;
+      s.mouseMoves = [];
       s.vx = 0;
       s.vy = 0;
       commands.push({ kind: 'capturePointer', id: event.id });
@@ -379,21 +375,24 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
         s.lastX = event.x;
         s.lastY = event.y;
         s.lastT = event.t;
-        s.mouseSpeed = 0;
-        s.lastMouseInterval = 0;
+        s.mouseMoves = [];
+        s.vx = 0;
+        s.vy = 0;
         break;
       }
       const dx = event.x - s.lastX;
       const dy = event.y - s.lastY;
       const dt = Math.max(1, event.t - s.lastT);
-      s.vx = dx / dt;
-      s.vy = dy / dt;
       let gain = DRAG_RAD_PER_PX * cfg.sensitivity;
       if (s.hover.owner?.pointerType === 'mouse') {
-        const weight = dt / Math.max(MOUSE_SPEED_WINDOW_MS, dt + s.lastMouseInterval);
-        s.lastMouseInterval = Math.min(dt, 2 * MOUSE_SPEED_WINDOW_MS);
-        s.mouseSpeed += weight * (Math.hypot(s.vx, s.vy) - s.mouseSpeed);
-        gain *= mouseDragScale(s.mouseSpeed);
+        const drag = mouseDrag({ dx, dy, dt }, s.mouseMoves);
+        s.mouseMoves = dt > RELEASE_STILL_MS ? [] : drag.moves;
+        s.vx = drag.vx;
+        s.vy = drag.vy;
+        gain *= drag.scale;
+      } else {
+        s.vx = dx / dt;
+        s.vy = dy / dt;
       }
       s.az -= dx * gain;
       if (!cfg.horizontalLock) {
@@ -417,9 +416,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
         if (s.pointedCode === null) runStep(s, commands, cfg, event.side);
         else runPick(s, commands, cfg, s.pointedCode);
       } else {
-        const aiming =
-          s.hover.owner?.pointerType === 'mouse' && s.mouseSpeed <= PRECISION_SPEED_PX_PER_MS;
-        const still = aiming || event.t - s.lastT > RELEASE_STILL_MS;
+        const still = event.t - s.lastT > RELEASE_STILL_MS;
         s.vAz = still ? 0 : -flickToSpin(s.vx) * cfg.sensitivity;
         s.vEl = still || cfg.horizontalLock ? 0 : flickToSpin(s.vy) * cfg.sensitivity;
         // Read mode parks a fling on the next frame, so it must never land on release.
