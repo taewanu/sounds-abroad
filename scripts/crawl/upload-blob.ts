@@ -29,11 +29,6 @@ export async function uploadCharts(
   return { url, entrySize: dataCacheEntrySize(body) };
 }
 
-/**
- * Snapshots the outgoing charts before the publish overwrites them in place:
- * the worklist's rank-movement triggers (ADR-0007) diff the live charts
- * against this copy, read back via CHARTS_PREV_BLOB_URL.
- */
 export async function uploadPreviousCharts(chartFile: ChartFile): Promise<string> {
   return putJson(PREV_BLOB_PATHNAME, JSON.stringify(chartFile));
 }

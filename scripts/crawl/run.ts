@@ -184,8 +184,11 @@ async function previewUrlsFor(
   };
 }
 
+const baseMarketCodes = new Set(BASE_COUNTRIES.map(({ code }) => code));
+
 export async function crawlCountry(deps: CrawlCountryDeps): Promise<CrawlCountryResult> {
-  const { cc, name, fetchRss, lookupTracks, spotify } = deps;
+  const { cc, name, fetchRss, lookupTracks } = deps;
+  const spotify = baseMarketCodes.has(cc) ? deps.spotify : undefined;
 
   let rssTracks: AppleRssTrack[];
   try {
@@ -352,8 +355,7 @@ export function resolvePlaylistAxis(
 export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
   const { fetchRss, lookupTracks, spotify, uploadCharts, triggerRevalidate } = deps;
   const countries = deps.countries;
-  const playlistMarketCodes = new Set(BASE_COUNTRIES.map(({ code }) => code));
-  const playlistCountries = countries.filter(({ code }) => playlistMarketCodes.has(code));
+  const playlistCountries = countries.filter(({ code }) => baseMarketCodes.has(code));
   const now = deps.now ?? (() => new Date());
 
   console.log(`[crawl] building catalogue (${countries.length} countries)...`);
@@ -381,8 +383,7 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
       }
     }
     attempted++;
-    const isPlaylistMarket = playlistMarketCodes.has(entry.code);
-    if (deps.playlistAxis && isPlaylistMarket) {
+    if (deps.playlistAxis && baseMarketCodes.has(entry.code)) {
       try {
         feeds.set(entry.code, await deps.playlistAxis.fetchPlaylists(entry.code));
       } catch (err) {
@@ -402,7 +403,7 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
       name: entry.name,
       fetchRss,
       lookupTracks,
-      spotify: isPlaylistMarket ? spotify : undefined,
+      spotify,
     });
     lookups.requested += countryLookups.requested;
     lookups.resolved += countryLookups.resolved;
@@ -468,13 +469,11 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
     countries: countriesMap,
   };
 
-  // Once the history write starts, finish publishing so the two snapshots stay distinct.
   deps.signal?.throwIfAborted();
+  const { url, entrySize } = await uploadCharts(chartFile, unavailable);
   if (deps.uploadPrevious && previous) {
     await deps.uploadPrevious(previous);
   }
-
-  const { url, entrySize } = await uploadCharts(chartFile, unavailable);
   console.log(`[crawl] uploaded → ${url}`);
   console.log(`[crawl] lookups: ${lookups.resolved}/${lookups.requested} ids resolved`);
   console.log(

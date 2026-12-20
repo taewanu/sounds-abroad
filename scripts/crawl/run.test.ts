@@ -112,6 +112,18 @@ test('crawlCountry falls back to the search URL when Spotify resolution is uncon
   });
 });
 
+test('a single expansion market uses search links without Spotify requests', async () => {
+  const resolve = vi.fn(async () => 'https://open.spotify.com/track/abc123');
+  const { country } = await crawlCountry(
+    makeCrawlCountryDeps({
+      cc: EXPANSION_COUNTRIES[0].code,
+      spotify: { resolve, throttle: async (fn) => fn() },
+    }),
+  );
+  expect(resolve).not.toHaveBeenCalled();
+  expect(country.tracks[0].spotifyUrl).toMatch(/^https:\/\/open\.spotify\.com\/search\//);
+});
+
 test('crawlCountry stores the resolved track URL when Spotify resolution succeeds', async () => {
   const resolved = 'https://open.spotify.com/track/abc123';
   const deps = makeCrawlCountryDeps({
@@ -521,7 +533,22 @@ test('crawlAll publishes a zero-playable country as invalid when no prior data e
   expect(result.carriedCodes).toEqual([]);
 });
 
-test('crawlAll snapshots the outgoing charts before overwriting them', async () => {
+test('a failed publication keeps the previous rank comparison intact', async () => {
+  const uploadPrevious = vi.fn(async () => {});
+  const deps = makeCrawlAllDeps({
+    countries: [KR],
+    fetchPrevious: async () => previousChartFile({ kr: priorCountry(KR.name, 2) }),
+    uploadPrevious,
+    uploadCharts: async () => {
+      throw new Error('release rejected');
+    },
+  });
+  await expect(crawlAll(deps)).rejects.toThrow('release rejected');
+  expect(uploadPrevious).not.toHaveBeenCalled();
+  expect(deps.triggerRevalidate).not.toHaveBeenCalled();
+});
+
+test('a successful publication saves the outgoing chart for rank comparisons', async () => {
   const events: string[] = [];
   const previous = previousChartFile({ kr: priorCountry(KR.name, 2) });
   const uploadPrevious = vi.fn(async () => {
@@ -541,7 +568,7 @@ test('crawlAll snapshots the outgoing charts before overwriting them', async () 
   await crawlAll(deps);
 
   expect(uploadPrevious).toHaveBeenCalledWith(previous);
-  expect(events).toEqual(['snapshot', 'publish']);
+  expect(events).toEqual(['publish', 'snapshot']);
 });
 
 test('crawlAll skips the snapshot when no previous payload exists', async () => {
@@ -1190,7 +1217,7 @@ test('a cancellation during a tail upload stops subsequent writes', async () => 
   expect(deps.uploadCharts).not.toHaveBeenCalled();
 });
 
-test('cancellation during the history write finishes the live chart and revalidation', async () => {
+test('cancellation after publication still revalidates the chart', async () => {
   const controller = new AbortController();
   const deps = makeCrawlAllDeps({
     countries: [KR],
