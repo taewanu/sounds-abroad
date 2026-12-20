@@ -67,6 +67,7 @@ export interface CrawlAllDeps {
   triggerRevalidate: () => Promise<void>;
   fetchPrevious?: () => Promise<ChartFile | null>;
   readPreviousTail?: (code: string) => Promise<SongsTailFile | null>;
+  retainedPlaylistCodes?: ReadonlySet<string>;
   readRetainedTail?: (code: string) => Promise<SongsTailFile | null>;
   uploadPrevious?: (chartFile: ChartFile) => Promise<unknown>;
   // Resolve an unavailable store as null so carried cards still undergo expiry checks.
@@ -355,7 +356,6 @@ export function resolvePlaylistAxis(
 export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
   const { fetchRss, lookupTracks, spotify, uploadCharts, triggerRevalidate } = deps;
   const countries = deps.countries;
-  const playlistCountries = countries.filter(({ code }) => baseMarketCodes.has(code));
   const now = deps.now ?? (() => new Date());
 
   console.log(`[crawl] building catalogue (${countries.length} countries)...`);
@@ -370,6 +370,14 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
   let attempted = 0;
   for (const entry of countries) {
     deps.signal?.throwIfAborted();
+    if (deps.playlistAxis) {
+      try {
+        feeds.set(entry.code, await deps.playlistAxis.fetchPlaylists(entry.code));
+      } catch (err) {
+        if (!(err instanceof ApplePlaylistsError)) throw err;
+        console.warn(`[crawl ${entry.code}] playlist feed failed: ${err.message}`);
+      }
+    }
     const prior = previous?.countries[entry.code];
     if (prior?.valid && prior.tracks.length && deps.readRetainedTail) {
       const tail = await deps.readRetainedTail(entry.code);
@@ -382,17 +390,8 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
         continue;
       }
     }
-    attempted++;
-    if (deps.playlistAxis && baseMarketCodes.has(entry.code)) {
-      try {
-        feeds.set(entry.code, await deps.playlistAxis.fetchPlaylists(entry.code));
-      } catch (err) {
-        if (!(err instanceof ApplePlaylistsError)) throw err;
-        console.warn(`[crawl ${entry.code}] playlist feed failed: ${err.message}`);
-      }
-    }
-
     deps.signal?.throwIfAborted();
+    attempted++;
     const {
       cc,
       country,
@@ -435,7 +434,8 @@ export async function crawlAll(deps: CrawlAllDeps): Promise<CrawlAllResult> {
     ? await crawlPlaylistAxis({
         axis: deps.playlistAxis,
         signal: deps.signal,
-        countries: playlistCountries,
+        countries,
+        retainedPlaylistCodes: deps.retainedPlaylistCodes,
         countriesMap,
         feeds,
         previous,
@@ -513,6 +513,7 @@ interface PlaylistAxisRun {
   signal?: AbortSignal;
   axis: PlaylistAxisWiring;
   countries: readonly CountryEntry[];
+  retainedPlaylistCodes?: ReadonlySet<string>;
   countriesMap: ChartFile['countries'];
   feeds: ReadonlyMap<string, ApplePlaylist[]>;
   previous: ChartFile | null;
@@ -539,6 +540,14 @@ async function crawlPlaylistAxis(run: PlaylistAxisRun): Promise<PlaylistAxisRepo
   for (const entry of countries) {
     run.signal?.throwIfAborted();
     const cc = entry.code;
+    const prior = previous?.countries[cc];
+    if (run.retainedPlaylistCodes?.has(cc)) {
+      if (prior?.playlistsValid && prior.playlists?.length) {
+        countriesMap[cc].playlists = prior.playlists;
+        countriesMap[cc].playlistsValid = true;
+      }
+      continue;
+    }
     const feed = feeds.get(cc);
 
     let attempt: PlaylistAttempt | null = null;
@@ -561,13 +570,14 @@ async function crawlPlaylistAxis(run: PlaylistAxisRun): Promise<PlaylistAxisRepo
       run.lookups.resolved += result.lookups.resolved;
     }
 
-    const outcome = resolvePlaylistAxis(cc, attempt, previous?.countries[cc]);
+    const outcome = resolvePlaylistAxis(cc, attempt, prior);
     if (outcome.carriedIds.length > 0) carried.push(cc);
     if (!outcome.playlistsValid) invalid.push(cc);
 
     const country = { ...countriesMap[cc] };
     country.playlistsValid = outcome.playlistsValid;
     if (outcome.playlists) country.playlists = outcome.playlists;
+    else delete country.playlists;
     countriesMap[cc] = country;
 
     if (attempt) {

@@ -119,6 +119,8 @@ test('only matching, published tails can replace a feed request', async () => {
   const [due, retained] = EXPANSION_COUNTRIES;
   const code = retained.code;
   const file = { code, lastUpdated: live.lastUpdated, tracks: [] };
+  expect(plan.retainedPlaylistCodes.has(due.code)).toBe(false);
+  expect(plan.retainedPlaylistCodes.has(retained.code)).toBe(true);
   expect(await plan.readRetainedTail(due.code)).toBeNull();
   expect(getJson).toHaveBeenCalledTimes(1);
   vi.mocked(getJson).mockRejectedValueOnce(new Error('offline'));
@@ -154,10 +156,11 @@ test('staging can recover a failed first refresh without blocking publication wh
   expect(await (await loadCrawlPlan()).fetchPrevious()).toEqual(snapshot());
 });
 
-test('a chart recovered from an invalid live entry always requests a fresh feed', async () => {
+test('repairing a songs chart preserves its live playlists until their own refresh', async () => {
   const market = EXPANSION_COUNTRIES[1];
   const live = snapshot();
-  live.countries[market.code] = emptyCountry(market.name);
+  const playlists = [{ id: 'pl.' + 'a'.repeat(32), name: 'Saved' }];
+  live.countries[market.code] = { ...emptyCountry(market.name), playlists, playlistsValid: true };
   vi.mocked(getJsonSnapshot).mockResolvedValue({ value: live, etag: 'live' });
   vi.mocked(getJson)
     .mockResolvedValueOnce(snapshot([market]))
@@ -168,7 +171,12 @@ test('a chart recovered from an invalid live entry always requests a fresh feed'
       tracks: [],
     });
   const plan = await loadCrawlPlan(new Date('2026-01-01T04:17:00Z'));
-  expect((await plan.fetchPrevious())?.countries[market.code].valid).toBe(true);
+  expect(plan.retainedPlaylistCodes.has(market.code)).toBe(true);
+  expect((await plan.fetchPrevious())?.countries[market.code]).toMatchObject({
+    valid: true,
+    playlistsValid: true,
+    playlists,
+  });
   expect(await plan.readRetainedTail(market.code)).toBeNull();
 });
 

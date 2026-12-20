@@ -70,6 +70,7 @@ export async function loadCrawlPlan(now = new Date()) {
 
   return {
     countries: COUNTRIES,
+    retainedPlaylistCodes: retained,
     readPreviousTail,
     async readRetainedTail(code: string) {
       if (!live || !retained.has(code)) return null;

@@ -7,12 +7,13 @@ import {
   type Playlist,
   type PlaylistFile,
 } from '../../src/lib/chart-schema';
-import { BASE_COUNTRIES, type CountryEntry } from '../../src/lib/countries';
+import { BASE_COUNTRIES, COUNTRIES, type CountryEntry } from '../../src/lib/countries';
 import { EXPANSION_COUNTRIES } from '../../src/lib/expansion-countries';
 import { ApplePlaylistsError, type ApplePlaylist } from './apple-playlists';
 import type { AppleRssTrack } from './apple-rss';
 import type { LookupResult } from './itunes-lookup';
 import type { BatchLookup } from './lookup-retry';
+import { retainedCodesAt } from './market-plan';
 import { PlaylistPageError, type PlaylistTrack } from './playlist-page';
 import {
   crawlAll,
@@ -284,12 +285,14 @@ test('drops a playlist every storefront carries', async () => {
   expect(result.chartFile.countries.kr.playlists?.map((p) => p.id)).toEqual(['pl.kr']);
 });
 
-test('refreshes every songs chart while limiting playlist work and Spotify resolution to the original markets', async () => {
-  const songsOnly = EXPANSION_COUNTRIES.slice(0, 6);
+test('daily markets publish playlist charts and use Spotify search links', async () => {
+  const daily = EXPANSION_COUNTRIES.slice(0, 3);
   const shared = applePlaylist('pl.global');
   const { deps, uploaded } = makeDeps({
-    countries: [KR, NG, ...songsOnly],
-    feedsByCc: { kr: [shared, applePlaylist('pl.kr')], ng: [shared, applePlaylist('pl.ng')] },
+    countries: [KR, NG, ...daily],
+    feedsByCc: Object.fromEntries(
+      [KR, NG, ...daily].map(({ code }) => [code, [shared, listedIn(code, 'pl.' + code)]]),
+    ),
   });
   deps.fetchRss = vi.fn(async (cc: string) => {
     const [track] = rssFor(cc);
@@ -303,19 +306,18 @@ test('refreshes every songs chart while limiting playlist work and Spotify resol
   const resolve = vi.fn(async () => spotifyUrl);
   const result = await crawlAll({ ...deps, spotify: { resolve, throttle: async (fn) => fn() } });
 
-  expect(deps.playlistAxis!.fetchPlaylists).toHaveBeenCalledTimes(2);
-  expect(uploaded.map(({ countryCode, file }) => `${countryCode}/${file.id}`).sort()).toEqual([
-    'kr/pl.kr',
-    'ng/pl.ng',
-  ]);
+  expect(deps.playlistAxis!.fetchPlaylists).toHaveBeenCalledTimes(deps.countries.length);
+  expect(uploaded.map(({ countryCode, file }) => [countryCode, file.id])).toEqual(
+    deps.countries.map(({ code }) => [code, 'pl.' + code]),
+  );
   expect(result.invalidPlaylistCodes).toEqual([]);
   expect(result.carriedPlaylistCodes).toEqual([]);
   expect(resolve).toHaveBeenCalledTimes(200);
   expect(result.chartFile.countries.kr.tracks[0].spotifyUrl).toBe(spotifyUrl);
-  for (const { code } of songsOnly) {
+  for (const { code } of daily) {
     const country = result.chartFile.countries[code];
     expect(country.valid).toBe(true);
-    expect(country.playlists).toBeUndefined();
+    expect(country.playlists?.map((p) => p.id)).toEqual(['pl.' + code]);
     expect(country.tracks).toHaveLength(EAGER_TRACK_COUNT);
     expect(country.tracks[0].spotifyUrl).toContain('https://open.spotify.com/search/');
     const tail = vi.mocked(deps.uploadSongsTail).mock.calls.find(([file]) => file.code === code);
@@ -323,6 +325,114 @@ test('refreshes every songs chart while limiting playlist work and Spotify resol
       Array.from({ length: 100 - EAGER_TRACK_COUNT }, (_, index) => EAGER_TRACK_COUNT + index + 1),
     );
   }
+});
+
+test('four slots fill the daily markets once and preserve their charts through off-slot song repairs', async () => {
+  let previous: ChartFile | null = null;
+  const refreshed: string[] = [];
+  const served = new Set<string>();
+  const feedsByCc = Object.fromEntries(
+    COUNTRIES.map(({ code }) => [code, [listedIn(code, 'pl.' + code)]]),
+  );
+  for (const hour of [4, 11, 16, 22]) {
+    const retainedPlaylistCodes = retainedCodesAt(new Date(Date.UTC(2026, 0, 1, hour, 17)));
+    const { deps, uploaded } = makeDeps({
+      countries: COUNTRIES,
+      feedsByCc,
+      fetchPrevious: async () => previous,
+    });
+    const result = await crawlAll({
+      ...deps,
+      retainedPlaylistCodes,
+      readRetainedTail: async () => null,
+    });
+    expect(uploaded).toHaveLength(hour === 4 ? 92 : 91);
+    expect(result.invalidPlaylistCodes).toEqual([]);
+    expect(result.carriedPlaylistCodes).toEqual([]);
+    for (const { countryCode } of uploaded) {
+      expect(retainedPlaylistCodes.has(countryCode)).toBe(false);
+      served.add(countryCode);
+      refreshed.push(countryCode);
+    }
+    for (const { code } of COUNTRIES) {
+      const country = result.chartFile.countries[code];
+      expect(country.playlists?.map((p) => p.id)).toEqual(
+        served.has(code) ? ['pl.' + code] : undefined,
+      );
+      expect(country.playlistsValid).toBe(served.has(code) ? true : undefined);
+    }
+    previous = result.chartFile;
+  }
+  expect(served.size).toBe(COUNTRIES.length);
+  for (const { code } of EXPANSION_COUNTRIES)
+    expect(refreshed.filter((c) => c === code)).toHaveLength(1);
+  for (const { code } of BASE_COUNTRIES)
+    expect(refreshed.filter((c) => c === code)).toHaveLength(4);
+});
+
+test('off-slot storefronts count towards locality without refreshing their playlist files', async () => {
+  const [due, held] = EXPANSION_COUNTRIES;
+  const shared = applePlaylist('pl.shared');
+  const previous: ChartFile = {
+    lastUpdated: '2026-07-19T00:00:00Z',
+    countries: {
+      [held.code]: priorCountry({
+        tracks: [
+          {
+            ...rssFor(held.code)[0],
+            previewUrl: null,
+            spotifyUrl: 'https://open.spotify.com/search/a',
+          },
+        ],
+        playlists: [playlistMeta('pl.prior')],
+        playlistsValid: true,
+      }),
+    },
+  };
+  const { deps, uploaded } = makeDeps({
+    countries: [due, held],
+    feedsByCc: { [due.code]: [shared, applePlaylist('pl.local')], [held.code]: [shared] },
+    fetchPrevious: async () => previous,
+  });
+  const result = await crawlAll({
+    ...deps,
+    retainedPlaylistCodes: new Set([held.code]),
+    readRetainedTail: async (code) => ({ code, lastUpdated: previous.lastUpdated, tracks: [] }),
+  });
+  expect(deps.fetchRss).toHaveBeenCalledExactlyOnceWith(due.code);
+  expect(uploaded.map(({ file }) => file.id)).toEqual(['pl.local']);
+  expect(result.chartFile.countries[held.code].playlists).toEqual(
+    previous.countries[held.code].playlists,
+  );
+  expect(result.carriedPlaylistCodes).toEqual([]);
+});
+
+test('a stale songs chart cannot restore playlists that no longer qualify', async () => {
+  const shared = applePlaylist('pl.shared');
+  const previous: ChartFile = {
+    lastUpdated: '2026-07-19T00:00:00Z',
+    countries: {
+      [KR.code]: priorCountry({
+        tracks: [
+          {
+            ...rssFor(KR.code)[0],
+            previewUrl: null,
+            spotifyUrl: 'https://open.spotify.com/search/a',
+          },
+        ],
+        playlists: [playlistMeta(shared.id)],
+        playlistsValid: true,
+      }),
+    },
+  };
+  const { deps } = makeDeps({
+    feedsByCc: { [KR.code]: [shared], [NG.code]: [shared] },
+    fetchPrevious: async () => previous,
+  });
+  const result = await crawlAll({ ...deps, fetchRss: async () => [] });
+  expect(result.chartFile.countries[KR.code].playlists).toBeUndefined();
+  expect(result.chartFile.countries[KR.code].playlistsValid).toBe(false);
+  expect(previous.countries[KR.code].playlists).toHaveLength(1);
 });
 
 test('reports the countries whose playlist axis was carried', async () => {
