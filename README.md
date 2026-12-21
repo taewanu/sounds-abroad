@@ -2,67 +2,54 @@
 
 # Sounds Abroad
 
-Spin a globe, land on a country, hear what's trending there.
+Spin the globe and hear what's charting in 167 countries and territories.
 
-[soundsabroad.app](https://soundsabroad.app)
+[Explore Sounds Abroad](https://soundsabroad.app)
 
-<img src="docs/media/hero.png" alt="Sounds Abroad: South Korea selected, showing its trending tracks" width="300" />
-<img src="docs/media/playing.png" alt="Sounds Abroad: a Korean track playing, with the now-playing bar" width="300" />
+<img src="docs/media/hero.png" alt="South Korea on the globe above its Top Songs chart and Local Gem" width="300" />
+<img src="docs/media/picker.png" alt="Country picker with Asia highlighted on the map and the list filtered by region" width="300" />
 
 </div>
 
----
+## Find a song
 
-## What it does
+- **Pick a place.** Drag slowly and release on the country named at the centre. Flick to discover somewhere else, click a country with a mouse, or open the country picker to search by name or filter by region.
+- **Compare charts.** Top Songs shows up to 100 tracks. Switch from **Most played** to **Only here** to find songs that appear on just one country's songs chart. Local Apple Music playlists have their own tabs where available.
+- **Listen.** Start with the **Local Gem** or play any available preview. Some songs include a sourced note on why they're charting. Open a song in Apple Music or follow its Spotify link, which falls back to search when an exact match is unavailable.
 
-Travel through other countries' music. Spin the globe, pick a country, and you get its current top tracks, pulled from Apple's charts. Each country also has one "gem": a local favorite, sometimes with a short note on why it caught on. Preview a track in place, or open it in Spotify or Apple Music.
+## How charts reach the globe
 
-First-time visitors get a short gesture tour instead of written instructions.
+A [Cloudflare Worker](workers/crawl-trigger/README.md) starts the [crawl workflow](.github/workflows/cron-crawl.yml) four times a day. [The crawl plan](scripts/crawl/market-plan.ts) refreshes 66 storefronts on every run and rotates the other 101 through four daily groups. It checks playlist feeds across all storefronts and refreshes the selected playlist pages on the same rotation.
 
-## How it was built
+The crawler publishes chart files to Cloudflare R2. The Next.js app on Vercel loads the first 25 songs per country together so a spin can show a chart immediately. It fetches deeper ranks and individual playlists on demand. Audio previews come from Apple.
 
-A solo project, built mostly with Claude Code. A few specifics:
-
-- Charts refresh about four times a day: a Cloudflare Worker starts a GitHub Actions crawl, which reads Apple's public charts and publishes the files the site reads. Sentry alerts when the charts go stale.
-- The globe is real 3D (react-three-fiber), not a map image; each country is a selectable geographic feature.
-- Decisions are written down as they happen, in `docs/adr/`, rather than reconstructed after.
-
-## Tech
-
-Next.js 16 (App Router) · React 19 · react-three-fiber / three · topojson-client · zustand · Tailwind CSS v4 · Vercel · Sentry.
-
----
+GitHub Actions logs whether Sentry accepted the publication check-in. The monitor expects a check-in within 15 hours. [Owner notifications are tracked separately](https://github.com/taewanu/sounds-abroad/issues/263).
 
 ## For developers
 
-Install [pnpm](https://pnpm.io/installation); it switches to the version in `packageManager` and runs every script on the Node that `devEngines.runtime` pins, so no separate Node install is needed. Copy [`.env.example`](.env.example) to `.env.local` for the configuration it lists.
+Sounds Abroad is a solo project built with Next.js, React and TypeScript. React Three Fiber renders the Three.js globe, Zustand holds shared state and Tailwind CSS styles the interface.
+
+Install [pnpm](https://pnpm.io/installation) and run commands through it so the project uses the runtime declared in [package.json](package.json). Copy [`.env.example`](.env.example) to `.env.local`. For live charts, configure `CHARTS_BLOB_URL` and the read key `CHARTS_READ_KEY` for the protected store. Running the site does not require publishing a crawl.
 
 ```bash
 pnpm install
-pnpm dev        # dev server on http://localhost:3000
-pnpm build      # production build
-pnpm lint
-pnpm format
-pnpm typecheck
-pnpm test
-pnpm health     # the commit production is serving
-pnpm crawl:capacity <local-charts.json> 166  # estimate the Next.js cache entry from a local snapshot
+pnpm dev
 ```
 
-`crawl:capacity` counts country entries, including empty or failed entries. The current
-body size is measured after parsing and compacting the local JSON, not from an HTTP
-response. Both cache entry sizes are estimates; the projection scales the snapshot's
-average and does not predict the size or availability of new charts.
+Open [localhost:3000](http://localhost:3000). Before opening a PR, run `pnpm verify` for lint, formatting checks, type checking, tests and a production build. The [pre-commit hook](.vite-hooks/pre-commit) formats and lints staged files and runs the type checker. Review the diff and its callers with [REVIEW.md](REVIEW.md).
 
-Regenerate the drawer's Natural Earth map with `pnpm exec tsx scripts/generate-country-picker-map.ts`.
+| Task                                              | Command                                                    |
+| ------------------------------------------------- | ---------------------------------------------------------- |
+| Run tests once                                    | `pnpm test --run`                                          |
+| Check the commit serving production               | `pnpm health`                                              |
+| Regenerate the country picker's Natural Earth map | `pnpm exec tsx scripts/generate-country-picker-map.ts`     |
+| Estimate cache size with sample data              | `pnpm crawl:capacity src/lib/__fixtures__/charts.json 167` |
 
-The pre-commit hook (Vite+ `vp staged`) formats and lints the staged files, then typechecks the whole project. Lint and format rules live in `vite.config.ts`.
+For a capacity check, replace the fixture path with a recent local charts snapshot and the last argument with the target number of country entries. The estimate counts empty entries and includes the gzip-compressed, base64-encoded payload and cache metadata. The fixture demonstrates the command and cannot predict production size.
 
-### Where to look
+## Project guide
 
-- Design system: tokens in [`src/app/globals.css`](src/app/globals.css), self-hosted fonts in [`src/app/fonts/`](src/app/fonts/), brand assets in [`public/`](public/)
-- Architecture Decision Records: [`docs/adr/`](docs/adr)
-- Release history: annotated git tags (`git tag --list`)
-- Issues: GitHub Issues (`gh issue list`)
-- Agent notes: [`AGENTS.md`](AGENTS.md) (served as `CLAUDE.md` via symlink)
-- Agent configuration: [`docs/agents/`](docs/agents) (issue tracker, triage labels, domain notes)
+- [Roadmap and priorities](https://github.com/taewanu/sounds-abroad/issues/88) · [Release decisions](docs/adr/0005-semver-milestone-versions.md) · [Architecture decisions](docs/adr/README.md)
+- [Chart terminology](CONTEXT.md) · [Commentary playbook](docs/commentary-playbook.md)
+- [Design tokens](src/app/globals.css) · [Fonts](src/app/fonts/) · [Public assets](public/)
+- [Project instructions](AGENTS.md) · [Issue workflow](docs/agents/issue-tracker.md) · [Triage labels](docs/agents/triage-labels.md)
