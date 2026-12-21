@@ -92,7 +92,7 @@ To find a live card's models, look up `<publishId>:<track key>` in `publishes.js
 
 ## Judge eval
 
-`pnpm commentary:judge-eval` runs the real judge over 24 fixed cases (`scripts/commentary/__fixtures__/judge-eval.json`) and prints, per case, whether the judge agreed with the expected verdict, then the agreement count and requested model. A case the judge failed to answer counts as an error, apart from agreement. It exits 1 on any disagreement or error and prints the judge's reason beside the case's note.
+`pnpm commentary:judge-eval` reports agreement for 20 baseline cases and 4 current movement cases separately (`scripts/commentary/__fixtures__/judge-eval.json`). Only the movement cases supply a recording and date to test the current cause requirement. The report lists each verdict and the requested model. The command exits 1 on any disagreement or unanswered case and prints the reason.
 
 - **When:** after any change to the judge model, prompt or `JudgeAnswerSchema`.
 - **Cost:** one judge call per case, 24 in all, on the ChatGPT plan. It needs no store credentials, and it never runs in CI or in `pnpm verify`.

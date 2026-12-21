@@ -21,9 +21,22 @@ test('the judge eval exercises both outcomes for dated movement claims', () => {
   expect(cases.some((c) => c.expected === 'not-grounded')).toBe(true);
 });
 
+test('the report separates dated movement judgments from the original baseline', () => {
+  const cases = loadJudgeEvalSet();
+  const [baseline] = cases.filter((c) => !c.movement && c.expected === 'grounded');
+  const [movement] = cases.filter((c) => c.movement && c.expected === 'not-grounded');
+  const results = [baseline, movement].map((c) =>
+    judgeEvalResult(c, { status: 'grounded' }, { grounded: true, reason: 'Stated.' }),
+  );
+
+  expect(summarizeJudgeEval(results, 'baseline')).toMatchObject({ agreed: 1, total: 1 });
+  expect(summarizeJudgeEval(results, 'movement')).toMatchObject({ agreed: 0, total: 1 });
+});
+
 function result(overrides: Partial<JudgeEvalResult>): JudgeEvalResult {
   return {
     id: 'case',
+    scope: 'baseline',
     expected: 'grounded',
     got: 'grounded',
     status: 'grounded',

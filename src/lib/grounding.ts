@@ -74,9 +74,13 @@ export async function gradeGrounding(
   judge: GroundingClient,
   movement?: MovementContext,
 ): Promise<GroundingVerdict> {
-  const claimText = [claims.lead, claims.detail, claims.tag]
-    .filter((t): t is string => Boolean(t && t.trim()))
-    .join('\n\n');
+  const { lead, detail, tag } = claims;
+  if (movement && !lead.trim()) {
+    return { grounded: false, reason: 'The lead must explain the chart movement.' };
+  }
+  const claimText = movement
+    ? JSON.stringify({ lead, detail, tag })
+    : [lead, detail, tag].filter((t): t is string => Boolean(t && t.trim())).join('\n\n');
   const raw = await judge(buildGroundingPrompt(claimText, sourceText, movement));
   return interpretJudgment(raw);
 }

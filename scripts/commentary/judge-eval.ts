@@ -34,6 +34,10 @@ const summary = summarizeJudgeEval(results);
 console.log(
   `\nAgreement: ${summary.agreed}/${summary.total}, judge errors: ${summary.errors.length}`,
 );
+for (const scope of ['baseline', 'movement'] as const) {
+  const { agreed, total, errors } = summarizeJudgeEval(results, scope);
+  console.log(`  ${scope}: ${agreed}/${total}, judge errors: ${errors.length}`);
+}
 console.log(`Model record: ${summary.models.join(', ') || 'no model recorded'}`);
 for (const d of summary.disagreements) {
   console.log(`\n${d.id}: expected ${d.expected}, judge said ${d.status}`);

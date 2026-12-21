@@ -41,6 +41,7 @@ export function loadJudgeEvalSet(): JudgeEvalCase[] {
 
 export interface JudgeEvalResult {
   id: string;
+  scope: 'baseline' | 'movement';
   expected: JudgeEvalCase['expected'];
   /** `error` when the judge gave none of its three answers, so the case measured nothing. */
   got: JudgeEvalCase['expected'] | 'error';
@@ -58,6 +59,7 @@ export function judgeEvalResult(
   const answered = JudgeAnswerSchema.shape.status.safeParse(raw.status).success;
   return {
     id: c.id,
+    scope: c.movement ? 'movement' : 'baseline',
     expected: c.expected,
     got: !answered ? 'error' : verdict.grounded ? 'grounded' : 'not-grounded',
     status: raw.status,
@@ -76,7 +78,11 @@ export interface JudgeEvalSummary {
   models: string[];
 }
 
-export function summarizeJudgeEval(results: readonly JudgeEvalResult[]): JudgeEvalSummary {
+export function summarizeJudgeEval(
+  judgments: readonly JudgeEvalResult[],
+  scope?: JudgeEvalResult['scope'],
+): JudgeEvalSummary {
+  const results = scope ? judgments.filter((r) => r.scope === scope) : judgments;
   const errors = results.filter((r) => r.got === 'error');
   const disagreements = results.filter((r) => r.got !== 'error' && r.got !== r.expected);
   return {
