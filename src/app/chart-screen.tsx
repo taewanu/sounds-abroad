@@ -33,6 +33,7 @@ import {
   MODE_PARAM,
   modeFromUrl,
 } from '@/lib/chart-url';
+import { publishedCommentary } from '@/lib/commentary-store';
 import { countryByCode } from '@/lib/country-code';
 import {
   backRollTarget,
@@ -198,9 +199,8 @@ function ChartScreenInner({
     [charts.countries, rollMode],
   );
 
-  // Which of the country's charts is open. Held here rather than in the sheet
-  // because playback resolves against it too.
-  const chart = useChartTracks(countryCode, country, urlChart, tailsAhead);
+  const cards = useMemo(() => publishedCommentary(charts), [charts]);
+  const chart = useChartTracks(countryCode, country, urlChart, tailsAhead, cards);
 
   // Keeps the URL naming what is on screen, so a chart can be linked to and a
   // reload restores one. replaceState relabels without navigating, so switching

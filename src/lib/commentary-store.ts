@@ -1,12 +1,7 @@
 import { z } from 'zod';
 
-import { CommentarySchema, type Commentary } from './chart-schema';
+import { CommentarySchema, type ChartFile, type Commentary } from './chart-schema';
 
-/**
- * The out-of-band commentary store: a flat map from track key to one
- * human-curated blurb. Session-owned — the crawl reads it to bake into the
- * served charts but never writes it (ADR-0007).
- */
 export const CommentaryStoreSchema = z.record(z.string(), CommentarySchema);
 
 export type CommentaryStore = z.infer<typeof CommentaryStoreSchema>;
@@ -48,6 +43,20 @@ export function isBakeable(card: Commentary, now: Date): boolean {
     card.claim === 'why-charting' &&
     now.getTime() - Date.parse(card.generatedAt) < COMMENTARY_EXPIRY_MS
   );
+}
+
+export function publishedCommentary(charts: ChartFile): CommentaryStore {
+  const cards: CommentaryStore = {};
+  const publishedAt = new Date(charts.lastUpdated);
+  for (const { valid, tracks, localGem } of Object.values(charts.countries)) {
+    if (!valid) continue;
+    for (const track of localGem ? [...tracks, localGem] : tracks) {
+      const { commentary, artist, name } = track;
+      if (!commentary || !isBakeable(commentary, publishedAt)) continue;
+      cards[commentaryKey(DEFAULT_LANG, artist, name)] = commentary;
+    }
+  }
+  return cards;
 }
 
 /** The stored blurb for a track, or null when none is on file. */

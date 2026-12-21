@@ -6,6 +6,7 @@ import { track as trackEvent } from '@/lib/analytics';
 import { SONGS_CHART, isPlaylistRef, type ChartRef } from '@/lib/chart-ref';
 import type { ChartTrack, Country } from '@/lib/chart-schema';
 import { PlaylistFileSchema, SongsTailFileSchema } from '@/lib/chart-schema';
+import { commentaryForTrack, DEFAULT_LANG, type CommentaryStore } from '@/lib/commentary-store';
 
 export interface ChartTracksState {
   /** The songs chart beyond the eager rows, once read. */
@@ -52,7 +53,7 @@ const NO_READ_AHEAD: readonly string[] = [];
  */
 const READ_AHEAD_FLUSH_MS = 80;
 
-async function readSongsTail(countryCode: string): Promise<ChartTrack[]> {
+async function readSongsTail(countryCode: string, cards?: CommentaryStore): Promise<ChartTrack[]> {
   const res = await fetch(`/api/songs/${encodeURIComponent(countryCode)}`, {
     signal: AbortSignal.timeout(READ_TIMEOUT_MS),
   });
@@ -60,7 +61,14 @@ async function readSongsTail(countryCode: string): Promise<ChartTrack[]> {
   // an answer rather than a failure: the chart ends where the payload does.
   if (res.status === 404) return [];
   if (!res.ok) throw new Error(`songs tail ${countryCode}: ${res.status}`);
-  return SongsTailFileSchema.parse(await res.json()).tracks;
+  const { tracks } = SongsTailFileSchema.parse(await res.json());
+  if (cards) {
+    for (const track of tracks) {
+      const card = commentaryForTrack(cards, DEFAULT_LANG, track.artist, track.name);
+      if (card && !track.commentary) track.commentary = card;
+    }
+  }
+  return tracks;
 }
 
 async function readPlaylistTracks(countryCode: string, id: string): Promise<ChartTrack[]> {
@@ -92,6 +100,7 @@ export function useChartTracks(
   initialChart: ChartRef = SONGS_CHART,
   /** Countries whose deeper rows to read in the background, each once per mount. */
   readAhead: readonly string[] = NO_READ_AHEAD,
+  cards?: CommentaryStore,
 ): ChartTracksState {
   const [ref, setRef] = useState<ChartRef>(SONGS_CHART);
   const [pending, setPending] = useState<ChartRef | null>(
@@ -299,7 +308,7 @@ export function useChartTracks(
         ...Object.fromEntries(fresh.map((code) => [code, true])),
       }));
       for (const code of fresh) {
-        const read = readSongsTail(code).then(
+        const read = readSongsTail(code, cards).then(
           (rows) => {
             if (mounted.current) land(code, rows);
             return rows;
@@ -315,7 +324,7 @@ export function useChartTracks(
         tailReads.current.set(code, read);
       }
     },
-    [],
+    [cards],
   );
 
   // Asked for by reading that far, so landing on a country still costs no round

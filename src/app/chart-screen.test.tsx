@@ -2389,6 +2389,68 @@ describe('ChartScreen stepping past the eager rows', () => {
     vi.restoreAllMocks();
   });
 
+  const card = {
+    lead: 'An award brought listeners back.',
+    tag: 'Award win',
+    claim: 'why-charting' as const,
+    sources: ['https://example.com/story'],
+    generatedAt: DEEP_CHARTS.lastUpdated,
+  };
+
+  test('stepping into a deeper row reuses a matching card across markets for playback and the reader', async () => {
+    stubObserver();
+    const charts = structuredClone(DEEP_CHARTS);
+    charts.countries[AWAY_CODE].tracks[0] = {
+      ...deepTrack(1, 3),
+      name: ' DEEP  3 ',
+      artist: 'deep artist 3',
+      commentary: card,
+    };
+    renderChartScreen(charts, DEEP_CODE);
+    play('Deep 2', 'Deep artist 2');
+
+    next();
+    fireEvent.click(await screen.findByRole('button', { name: /why this track is trending/i }));
+    expect(
+      await screen.findByRole('button', {
+        expanded: true,
+        name: (name) => name.includes(card.lead),
+      }),
+    ).toBeDefined();
+    expect(tailsRead()).toEqual([DEEP_CODE]);
+  });
+
+  test('deeper rows ignore cards that no longer qualify at publication', async () => {
+    const { reach } = stubObserver();
+    const charts = structuredClone(DEEP_CHARTS);
+    charts.countries[AWAY_CODE].tracks = [
+      { ...TAIL_ROWS[0], rank: 1, commentary: { ...card, claim: 'what-it-is' } },
+      { ...TAIL_ROWS[1], rank: 2, commentary: { ...card, generatedAt: '2026-07-08T00:00:00Z' } },
+    ];
+    renderChartScreen(charts, DEEP_CODE);
+    await act(async () => reach());
+
+    expect(screen.getByText(TAIL_ROWS[1].name)).toBeDefined();
+    expect(screen.queryByText(card.lead)).toBeNull();
+  });
+
+  test('a deeper row shares its Local Gem card but a matching title alone gets no card', async () => {
+    const { reach } = stubObserver();
+    const charts = structuredClone(DEEP_CHARTS);
+    charts.countries[DEEP_CODE].localGem = { ...TAIL_ROWS[1], commentary: card };
+    charts.countries[AWAY_CODE].tracks[0] = {
+      ...TAIL_ROWS[0],
+      rank: 1,
+      artist: 'Other artist',
+      commentary: card,
+    };
+    const { container } = renderChartScreen(charts, DEEP_CODE);
+    await act(async () => reach());
+
+    expect(container.querySelector('[data-rank="4"]')?.textContent).toContain(card.lead);
+    expect(container.querySelector('[data-rank="3"]')?.textContent).not.toContain(card.lead);
+  });
+
   test('a most-played visit reads no deeper rows', async () => {
     stubObserver();
     renderChartScreen(DEEP_CHARTS, DEEP_CODE);
