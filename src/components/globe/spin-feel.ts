@@ -1,4 +1,4 @@
-import { TAP_MAX_PX } from './tap-detect';
+import { tuning } from './phone-tuning';
 
 const PRECISION_SPEED_PX_PER_MS = 0.15;
 const FULL_SPEED_PX_PER_MS = 0.65;
@@ -24,7 +24,8 @@ export function mouseDrag(current: MouseMove, previous: readonly MouseMove[]) {
     dt += move.dt;
   }
   const distance = Math.hypot(dx, dy);
-  const elapsed = distance <= TAP_MAX_PX ? Math.max(dt, MOUSE_SPEED_WINDOW_MS) : dt;
+  const elapsed =
+    distance <= tuning.getState().values.tap ? Math.max(dt, MOUSE_SPEED_WINDOW_MS) : dt;
   return { moves, vx: dx / elapsed, vy: dy / elapsed, scale: mouseDragScale(distance / elapsed) };
 }
 

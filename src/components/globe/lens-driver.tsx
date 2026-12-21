@@ -1,12 +1,7 @@
 import { useFrame } from '@react-three/fiber';
 
-import {
-  LENS_RAMP_IN_MS,
-  LENS_RAMP_OUT_MS,
-  lensTarget,
-  lensUniforms,
-  rampToward,
-} from './country-lens';
+import { lensTarget, lensUniforms, rampToward } from './country-lens';
+import { tuning } from './phone-tuning';
 import type { Emphasis } from './spin-gesture';
 
 // Under this gap the ramp lands on its target, so a lens switched off ends at a gain of
@@ -26,12 +21,8 @@ export function LensDriver({ emphasis, reducedMotion }: LensDriverProps) {
     const { uLensAxis, uLensMagnify } = lensUniforms;
     const target = lensTarget(emphasis, reducedMotion);
     const current = uLensMagnify.value;
-    const next = rampToward(
-      current,
-      target,
-      target > current ? LENS_RAMP_IN_MS : LENS_RAMP_OUT_MS,
-      dt,
-    );
+    const { rampIn, rampOut } = tuning.getState().values;
+    const next = rampToward(current, target, target > current ? rampIn : rampOut, dt);
     // Reduced motion cuts straight to no distortion rather than easing out of it.
     uLensMagnify.value = reducedMotion || Math.abs(next - target) < LAND_GAP ? target : next;
     uLensAxis.value.copy(camera.position).normalize();

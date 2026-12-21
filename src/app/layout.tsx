@@ -4,6 +4,7 @@ import { Suspense } from 'react';
 
 import { CountrySelector } from '@/components/country-selector';
 import { GlobeMount } from '@/components/globe/globe-mount';
+import { PhoneTuner } from '@/components/globe/phone-tuner';
 import { SITE_URL } from '@/lib/site-url';
 
 import './globals.css';
@@ -86,6 +87,9 @@ export default function RootLayout({
           <CountrySelector />
         </Suspense>
         {children}
+        {(process.env.VERCEL_ENV === 'preview' || process.env.NODE_ENV === 'development') && (
+          <PhoneTuner revision={process.env.VERCEL_GIT_COMMIT_SHA ?? 'local'} />
+        )}
       </body>
     </html>
   );

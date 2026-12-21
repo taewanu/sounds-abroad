@@ -1,4 +1,6 @@
-export const TAP_MAX_PX = 8; // press-to-release drift under which a gesture is a tap
+import { defaults, tuning } from './phone-tuning';
+
+export const TAP_MAX_PX = defaults.tap;
 
 export interface Point {
   x: number;
@@ -9,5 +11,5 @@ export function isTap(start: Point, end: Point): boolean {
   const dx = end.x - start.x;
   const dy = end.y - start.y;
 
-  return Math.hypot(dx, dy) <= TAP_MAX_PX;
+  return Math.hypot(dx, dy) <= tuning.getState().values.tap;
 }

@@ -8,6 +8,7 @@ import {
   moveHover,
   NO_HOVER_POINTER,
 } from './hover-pointer';
+import { defaults, tuning } from './phone-tuning';
 import { flickToSpin, mouseDrag, type MouseMove } from './spin-feel';
 import { pickSnapCountry, pickStep, rankNearest } from './spin-select';
 import { isTap } from './tap-detect';
@@ -20,7 +21,7 @@ const SNAP_OMEGA = 17;
 // Limit peak speed so long jumps do not flash past the destination.
 const MAX_SETTLE_VEL = 7;
 // Above this speed the centre moves too quickly to read the country name.
-export const RELEASE_SPEED = 7;
+export const RELEASE_SPEED = defaults.release;
 // A pause before release makes the last velocity sample stale.
 export const RELEASE_STILL_MS = 50;
 const SETTLE_EPS = 0.002; // rad from the settle target under which a settle ends
@@ -123,6 +124,7 @@ export type GestureCommand =
   | { kind: 'releasePointer'; id: number };
 
 export interface ReduceResult {
+  releaseSpeed?: number;
   state: GestureState;
   commands: GestureCommand[];
 }
@@ -162,7 +164,7 @@ export function initGestureState(code: string): GestureState {
 
 const owns = (s: GestureState, id: number) => s.activePointerId === id;
 
-function centredAt(
+export function centredAt(
   { el, az, settledCode }: GestureState,
   { countryIndex, countries }: GestureConfig,
 ): DragTarget {
@@ -300,6 +302,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
   const s = { ...state };
   const commands: GestureCommand[] = [];
 
+  let releaseSpeed: number | undefined;
   switch (event.type) {
     case 'outlinesReady':
       if (s.dragTarget !== null) s.dragTarget = centredAt(s, cfg);
@@ -413,7 +416,12 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
         s.vAz = still ? 0 : -flickToSpin(s.vx) * cfg.sensitivity;
         s.vEl = still || cfg.horizontalLock ? 0 : flickToSpin(s.vy) * cfg.sensitivity;
         // Read mode parks a fling on the next frame, so it must never land on release.
-        if (cfg.readMode || Math.hypot(s.vAz, s.vEl) > RELEASE_SPEED) {
+        releaseSpeed = Math.hypot(s.vAz, s.vEl);
+        const { probe, values } = tuning.getState();
+        if (
+          cfg.readMode ||
+          releaseSpeed > (probe && !cfg.reducedMotion ? SETTLE_VEL : values.release)
+        ) {
           s.mode = 'fling';
         } else {
           settleTo(s, commands, cfg, promised ?? centredAt(s, cfg));
@@ -526,5 +534,5 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
     }
   }
 
-  return { state: s, commands };
+  return { state: s, commands, releaseSpeed };
 }

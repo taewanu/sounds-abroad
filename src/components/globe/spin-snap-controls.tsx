@@ -9,7 +9,9 @@ import {
   isHoverMove,
   isPrimaryClick,
 } from './hover-pointer';
+import { tuning } from './phone-tuning';
 import {
+  centredAt,
   type Emphasis,
   emphasisOf,
   type GestureCommand,
@@ -83,11 +85,28 @@ export function SpinSnapControls({
   const dispatch = useCallback(
     (event: GestureEvent) => {
       const el = gl.domElement;
-      const { state, commands } = reduce(sim.current, event, configRef.current);
+      const { state, commands, releaseSpeed } = reduce(sim.current, event, configRef.current);
       sim.current = state;
       hoverRef.current = state.hover;
       for (const command of commands) runCommand(command, el);
-      const next = emphasisOf(state);
+      const { probe, active } = tuning.getState();
+      const measure = probe && !configRef.current.reducedMotion;
+      if (
+        active &&
+        event.type === 'pointerUp' &&
+        commands.some((c) => c.kind === 'releasePointer')
+      ) {
+        tuning.setState({
+          lastRelease:
+            releaseSpeed === undefined
+              ? null
+              : { speed: releaseSpeed, probe: measure && state.mode === 'fling' },
+        });
+      }
+      const next: Emphasis =
+        measure && state.mode === 'fling'
+          ? { kind: 'promise', code: centredAt(state, configRef.current).code }
+          : emphasisOf(state);
       if (!sameEmphasis(next, emphasis.current)) {
         emphasis.current = next;
         onEmphasisChangeRef.current(next);

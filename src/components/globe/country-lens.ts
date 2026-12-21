@@ -1,5 +1,6 @@
 import { type Material, Vector3 } from 'three';
 
+import { defaults, tuning } from './phone-tuning';
 import type { Emphasis } from './spin-gesture';
 
 // The magnifying lens over the centre of the globe. It remaps each point's angular
@@ -10,22 +11,23 @@ const DEG = Math.PI / 180;
 
 // Every value below is provisional until tuned on a device.
 // The linear gain at the lens axis while a drag promises a country.
-export const LENS_DRAG_MAGNIFY = 2.4;
+export const LENS_DRAG_MAGNIFY = defaults.drag;
 // The gain on the selected country at rest, kept clearly weaker than the drag gain so
 // "you are here" never reads as a promise.
-export const LENS_REST_MAGNIFY = 1.2;
+export const LENS_REST_MAGNIFY = defaults.rest;
 // The angle from the axis where the lens ends. A smaller lens keeps more of the gain
 // on the centred country than on its neighbours.
-export const LENS_RADIUS = 40 * DEG;
+export const LENS_RADIUS = defaults.radius * DEG;
 // How long the gain takes to rise and to fall.
-export const LENS_RAMP_IN_MS = 160;
-export const LENS_RAMP_OUT_MS = 400;
+export const LENS_RAMP_IN_MS = defaults.rampIn;
+export const LENS_RAMP_OUT_MS = defaults.rampOut;
 
 // The gain the lens heads for. Reduced motion asks for no distortion, so the lens
 // stays off while the label and the fill keep naming the country.
 export function lensTarget(emphasis: Emphasis['kind'], reducedMotion: boolean): number {
   if (reducedMotion || emphasis === 'off') return 1;
-  return emphasis === 'promise' ? LENS_DRAG_MAGNIFY : LENS_REST_MAGNIFY;
+  const { drag, rest } = tuning.getState().values;
+  return emphasis === 'promise' ? drag : rest;
 }
 
 // The magnified angular distance for a point `theta` radians off the axis. The
@@ -34,17 +36,17 @@ export function lensTarget(emphasis: Emphasis['kind'], reducedMotion: boolean): 
 // slope; it stays fold-free below a magnification of 4. `LENS_GLSL` mirrors this
 // by hand, so the two change together.
 export function magnifiedAngle(theta: number, magnification: number): number {
-  if (theta >= LENS_RADIUS) return theta;
-  const u = 1 - theta / LENS_RADIUS;
+  if (theta >= lensUniforms.uLensRadius.value) return theta;
+  const u = 1 - theta / lensUniforms.uLensRadius.value;
   return theta * (1 + (magnification - 1) * u * u);
 }
 
 // The angle a drawn point sat at before the lens moved it, so a cursor over magnified
 // land reads the land it sees. Bisection, since `magnifiedAngle` only ever rises.
 export function unmagnifiedAngle(drawn: number, magnification: number): number {
-  if (drawn >= LENS_RADIUS || magnification === 1) return drawn;
+  if (drawn >= lensUniforms.uLensRadius.value || magnification === 1) return drawn;
   let lo = 0;
-  let hi = LENS_RADIUS;
+  let hi = lensUniforms.uLensRadius.value;
   for (let i = 0; i < 40; i++) {
     const mid = (lo + hi) / 2;
     if (magnifiedAngle(mid, magnification) < drawn) lo = mid;
@@ -78,7 +80,7 @@ function movedAlongAxis(
   const c = Math.min(1, Math.max(-1, point.dot(axis) / r));
   const theta = Math.acos(c);
   const s = Math.sin(theta);
-  if (theta >= LENS_RADIUS || s < 1e-4) return out.copy(point);
+  if (theta >= lensUniforms.uLensRadius.value || s < 1e-4) return out.copy(point);
   const moved = remap(theta);
   // The unit tangent from the axis toward the point, along their great circle.
   const tangent = point.clone().divideScalar(r).addScaledVector(axis, -c).divideScalar(s);
@@ -122,6 +124,12 @@ export const lensUniforms = {
   uLensRadius: { value: LENS_RADIUS },
   uLensCosRadius: { value: Math.cos(LENS_RADIUS) },
 };
+
+tuning.subscribe(({ values }, previous) => {
+  if (values.radius === previous.values.radius) return;
+  lensUniforms.uLensRadius.value = values.radius * DEG;
+  lensUniforms.uLensCosRadius.value = Math.cos(lensUniforms.uLensRadius.value);
+});
 
 const LENS_GLSL = /* glsl */ `
 uniform vec3 uLensAxis;

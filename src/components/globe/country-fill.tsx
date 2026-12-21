@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { CanvasTexture, type MeshBasicMaterial, RepeatWrapping, SRGBColorSpace } from 'three';
+import { useStore } from 'zustand';
 
 import type { CountryRings } from '@/lib/country-outlines';
 
 import { fillCountryRings } from './country-fill-path';
 import { patchLens } from './country-lens';
 import { TIER2_COLOR } from './country-outlines';
+import { tuning } from './phone-tuning';
 
 const CANVAS_W = 2048;
 const CANVAS_H = 1024;
@@ -24,8 +26,6 @@ const SELECTED_OPACITY = 0.55;
 
 // Inside the hovered border at 1.002, so the depth test keeps the fill off that border.
 const CHARTED_R = 1.001;
-// Provisional until tuned on a device.
-const CHARTED_OPACITY = 0.16;
 // Drawn before the other transparent layers, so the outlines and the selected fill sit on top.
 const CHARTED_RENDER_ORDER = -1;
 
@@ -107,12 +107,13 @@ export function SelectedCountryFill({ selectedIsoNum, byIsoRings }: SelectedCoun
 }
 
 export function ChartedCountryFill({ byIsoRings }: { byIsoRings: Map<number, CountryRings> }) {
+  const opacity = useStore(tuning, (s) => s.values.opacity);
   const countries = useMemo(() => [...byIsoRings.values()], [byIsoRings]);
   return (
     <RingFill
       countries={countries}
       color={TIER2_COLOR}
-      opacity={CHARTED_OPACITY}
+      opacity={opacity}
       radius={CHARTED_R}
       renderOrder={CHARTED_RENDER_ORDER}
     />

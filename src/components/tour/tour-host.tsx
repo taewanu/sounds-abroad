@@ -4,6 +4,7 @@ import { useCallback, useEffect, useReducer, useRef, useState } from 'react';
 import { useStore } from 'zustand';
 
 import type { SnapState } from '@/components/chart-sheet/sheet';
+import { tuning } from '@/components/globe/phone-tuning';
 import { isTap } from '@/components/globe/tap-detect';
 import { ESCAPE_LAYER, useEscapeLayer } from '@/components/use-escape-layer';
 import { globeChartStore, useGlobeChart } from '@/lib/globe-chart-store';
@@ -51,7 +52,8 @@ export function TourHost({ snap, currentTrackKey }: TourHostProps) {
 
   // Opens the contextual cues' gate the moment this visit's run ends, or at
   // once when none can run, so no cue waits on a later visit's tour.
-  const visitDone = !decision.show || done || globeStatus === 'unavailable';
+  const calibrating = useStore(tuning, (s) => s.active);
+  const visitDone = calibrating || !decision.show || done || globeStatus === 'unavailable';
   useEffect(() => {
     setTourDone(visitDone);
   }, [visitDone, setTourDone]);
