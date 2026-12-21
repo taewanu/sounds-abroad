@@ -3,10 +3,11 @@
 import { useEffect, useState } from 'react';
 import { useStore } from 'zustand';
 
+import { PillButton } from '../ui/pill-button';
 import { usePrefersReducedMotion } from '../use-prefers-reduced-motion';
 import { controls, defaults, tuning } from './phone-tuning';
 
-const button = 'min-h-10 rounded-sm bg-orbit px-3 text-fg-1 disabled:opacity-50';
+const button = 'min-h-10 bg-orbit px-3 text-fg-1';
 
 export function PhoneTuner({ revision }: { revision: string }) {
   const active = useStore(tuning, (s) => s.active);
@@ -67,14 +68,14 @@ function Panel({ revision }: { revision: string }) {
             {speed === undefined ? 'Drag, flick or tap' : 'Release ' + speed.toFixed(2) + ' rad/s'}
           </p>
         </div>
-        <button
+        <PillButton
           type="button"
           className={button}
           aria-expanded={expanded}
           onClick={() => setExpanded(!expanded)}
         >
           {expanded ? 'Collapse' : 'Settings'}
-        </button>
+        </PillButton>
       </div>
       {reduced && (
         <p className="text-gold">Reduced motion disables zoom. Turn it off to test readability.</p>
@@ -94,11 +95,11 @@ function Panel({ revision }: { revision: string }) {
           {probe && !reduced && (
             <>
               <p className="text-fg-2">
-                Flick above 2 rad/s. Rate the name at release. Turn this off to test your chosen
-                threshold.
+                Flick at different speeds. Rate the name at release. Turn this off to test your
+                chosen threshold.
               </p>
               <div className="flex gap-2">
-                <button
+                <PillButton
                   type="button"
                   className={button}
                   disabled={!canRate}
@@ -109,8 +110,8 @@ function Panel({ revision }: { revision: string }) {
                   }}
                 >
                   Readable {readable?.toFixed(2)}
-                </button>
-                <button
+                </PillButton>
+                <PillButton
                   type="button"
                   className={button}
                   disabled={!canRate}
@@ -121,12 +122,12 @@ function Panel({ revision }: { revision: string }) {
                   }}
                 >
                   Too fast {blurred?.toFixed(2)}
-                </button>
+                </PillButton>
               </div>
               {readable !== null && blurred !== null && readable >= blurred && (
                 <p className="text-gold">Readings overlap. Clear and repeat.</p>
               )}
-              <button
+              <PillButton
                 type="button"
                 className={button}
                 onClick={() => {
@@ -135,7 +136,7 @@ function Panel({ revision }: { revision: string }) {
                 }}
               >
                 Clear readings
-              </button>
+              </PillButton>
             </>
           )}
           <div className="grid grid-cols-2 gap-x-4 gap-y-1">
@@ -184,10 +185,10 @@ function Panel({ revision }: { revision: string }) {
             />
           </label>
           <div className="flex gap-2">
-            <button type="button" className={button} onClick={() => void copyReport()}>
+            <PillButton type="button" className={button} onClick={() => void copyReport()}>
               {copy === 'copied' ? 'Copied' : 'Copy results'}
-            </button>
-            <button
+            </PillButton>
+            <PillButton
               type="button"
               className={button}
               onClick={() => {
@@ -197,7 +198,7 @@ function Panel({ revision }: { revision: string }) {
               }}
             >
               Reset sliders
-            </button>
+            </PillButton>
           </div>
           {copy === 'manual' && (
             <textarea

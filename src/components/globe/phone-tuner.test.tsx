@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, test, vi } from 'vitest';
 
+import { index } from './country-index.fixture';
 import { lensTarget, lensUniforms, magnifiedAngle } from './country-lens';
 import { PhoneTuner } from './phone-tuner';
 import { defaults, tuning } from './phone-tuning';
@@ -48,7 +49,7 @@ test('sliders update the lens, hit testing and tap boundary until reset', () => 
 test('readability trials measure releases below the chosen threshold and store the scored speed', async () => {
   openTuner();
   const cfg: GestureConfig = {
-    countryIndex: [],
+    countryIndex: index,
     sensitivity: 1,
     friction: 2.5,
     bounce: 0.45,

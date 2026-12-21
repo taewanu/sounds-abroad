@@ -164,6 +164,11 @@ export function initGestureState(code: string): GestureState {
 
 const owns = (s: GestureState, id: number) => s.activePointerId === id;
 
+export function measuringRelease(cfg: GestureConfig) {
+  const { active, probe } = tuning.getState();
+  return active && probe && !cfg.reducedMotion && !cfg.readMode && cfg.countryIndex.length > 0;
+}
+
 export function centredAt(
   { el, az, settledCode }: GestureState,
   { countryIndex, countries }: GestureConfig,
@@ -417,10 +422,9 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
         s.vEl = still || cfg.horizontalLock ? 0 : flickToSpin(s.vy) * cfg.sensitivity;
         // Read mode parks a fling on the next frame, so it must never land on release.
         releaseSpeed = Math.hypot(s.vAz, s.vEl);
-        const { probe, values } = tuning.getState();
         if (
           cfg.readMode ||
-          releaseSpeed > (probe && !cfg.reducedMotion ? SETTLE_VEL : values.release)
+          releaseSpeed > (measuringRelease(cfg) ? 0 : tuning.getState().values.release)
         ) {
           s.mode = 'fling';
         } else {
@@ -497,7 +501,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
         const decay = Math.exp(-cfg.friction * dt);
         s.vAz *= decay;
         s.vEl *= decay;
-        if (Math.hypot(s.vAz, s.vEl) < SETTLE_VEL) {
+        if (Math.hypot(s.vAz, s.vEl) < (measuringRelease(cfg) ? 0.5 : SETTLE_VEL)) {
           settleTo(s, commands, cfg, {
             code: pickSnapCountry(s.el, s.az, cfg.visited, cfg.fair, event.rng, cfg.countries),
           });

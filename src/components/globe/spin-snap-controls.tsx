@@ -12,6 +12,7 @@ import {
 import { tuning } from './phone-tuning';
 import {
   centredAt,
+  measuringRelease,
   type Emphasis,
   emphasisOf,
   type GestureCommand,
@@ -89,8 +90,15 @@ export function SpinSnapControls({
       sim.current = state;
       hoverRef.current = state.hover;
       for (const command of commands) runCommand(command, el);
-      const { probe, active } = tuning.getState();
-      const measure = probe && !configRef.current.reducedMotion;
+      const { active, lastRelease } = tuning.getState();
+      const measure = measuringRelease(configRef.current);
+      if (
+        lastRelease &&
+        event.type === 'pointerDown' &&
+        commands.some((c) => c.kind === 'capturePointer')
+      ) {
+        tuning.setState({ lastRelease: null });
+      }
       if (
         active &&
         event.type === 'pointerUp' &&

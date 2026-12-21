@@ -5,6 +5,7 @@ import { COUNTRIES } from '@/lib/countries';
 
 import { index } from './country-index.fixture';
 import { NO_HOVER_POINTER } from './hover-pointer';
+import { tuning } from './phone-tuning';
 import { SpinSnapControls } from './spin-snap-controls';
 
 const canvas = document.createElement('canvas');
@@ -154,4 +155,43 @@ test('the landing pointer can move beyond its hold while another press owns the 
   fireEvent.pointerMove(canvas, mouse);
   click(mouse);
   expect(onSettle).toHaveBeenCalledTimes(1);
+});
+
+test('only uninterrupted trials with visible country names can be scored', () => {
+  const props = controlProps();
+  const { rerender } = render(<SpinSnapControls {...props} />);
+  tuning.setState({ active: true, probe: true });
+  function send(type: string, x: number, time: number) {
+    const event = new PointerEvent(type, {
+      pointerId: 3,
+      pointerType: 'touch',
+      clientX: x,
+      clientY: 100,
+      buttons: type === 'pointerup' ? 0 : 1,
+    });
+    Object.defineProperty(event, 'timeStamp', { value: time });
+    fireEvent(canvas, event);
+  }
+  function flick(ms: number) {
+    send('pointerdown', 100, 0);
+    send('pointermove', 120, ms);
+    send('pointerup', 120, ms + 1);
+  }
+  try {
+    flick(20);
+    expect(tuning.getState().lastRelease?.probe).toBeFalsy();
+    rerender(<SpinSnapControls {...props} countryIndex={index} />);
+    flick(80);
+    expect(tuning.getState().lastRelease).toEqual({ speed: 1.5, probe: true });
+    send('pointerdown', 100, 100);
+    send('pointercancel', 100, 102);
+    expect(tuning.getState().lastRelease).toBeNull();
+    send('pointerdown', 100, 120);
+    send('pointermove', 120, 140);
+    rerender(<SpinSnapControls {...props} countryIndex={index} readMode />);
+    send('pointerup', 120, 141);
+    expect(tuning.getState().lastRelease?.probe).toBeFalsy();
+  } finally {
+    tuning.setState(tuning.getInitialState());
+  }
 });
