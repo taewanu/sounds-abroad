@@ -4,10 +4,10 @@ A Cloudflare Worker that starts the chart crawl at each slot in `wrangler.jsonc`
 
 ## Setup
 
-The owner does these steps; each needs an account login or a secret.
+The owner manages the deployment and credentials.
 
-1. **Create the token.** On GitHub, create a fine-grained personal access token with resource owner `taewanu`, repository access limited to `sounds-abroad`, and the repository permission **Actions: Read and write**. Record its expiry date and renew it before dispatches stop.
-2. **Merge first, then deploy.** Deploy only after the pull request that removed `schedule:` from `cron-crawl.yml` is on `main`. A Worker live beside GitHub's schedule would crawl a slot twice whenever GitHub starts its run late. Until the deploy, no slot crawls; run `gh workflow run cron-crawl.yml --ref main` to crawl by hand.
+1. **Create the token.** On GitHub, create a fine-grained personal access token with resource owner `taewanu`, repository access limited to `sounds-abroad`, and the repository permission **Actions: Read and write**. Record its expiry date. Before expiry, renew the token on GitHub and repeat step 4 with the new value. The Worker reads its own stored copy of `GITHUB_TOKEN`.
+2. **Check the trigger.** Confirm that `cron-crawl.yml` on `main` uses only `workflow_dispatch`. A second schedule on GitHub could start a duplicate crawl. If the Worker is offline, check for an active run in Actions before starting a manual crawl with `gh workflow run cron-crawl.yml --ref main`.
 3. **Deploy.** From an up-to-date `main`, run `pnpm crawl-trigger login` once, then `pnpm crawl-trigger deploy`.
 4. **Set the secret.** Run `pnpm crawl-trigger secret put GITHUB_TOKEN` and paste the token. A slot that fires before this step fails without crawling.
 5. **Confirm the first run.** After the next slot (04:17, 11:17, 16:17 or 22:17 UTC), the Actions tab shows a `workflow_dispatch` run of Cron Crawl. If none appears, the Worker's logs and Cron Events in the Cloudflare dashboard show the error.

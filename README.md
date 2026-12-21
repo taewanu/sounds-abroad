@@ -29,14 +29,36 @@ GitHub Actions logs whether Sentry accepted the publication check-in. The monito
 
 Sounds Abroad is a solo project built with Next.js, React and TypeScript. React Three Fiber renders the Three.js globe, Zustand holds shared state and Tailwind CSS styles the interface.
 
-Install [pnpm](https://pnpm.io/installation) and run commands through it so the project uses the runtime declared in [package.json](package.json). Copy [`.env.example`](.env.example) to `.env.local`. For live charts, configure `CHARTS_BLOB_URL` and the read key `CHARTS_READ_KEY` for the protected store. Running the site does not require publishing a crawl.
+Install [pnpm](https://pnpm.io/installation) and run `pnpm install` from the repository root. Use pnpm for all scripts so they run on the runtime declared in [package.json](package.json).
+
+### Choose a chart source
+
+The app, `pnpm build` and `pnpm verify` need a reachable `CHARTS_BLOB_URL`. The production build prerenders [the charts route](src/app/api/charts/route.ts). It does not start a crawl or load test fixtures automatically.
+
+**Local sample.** Run this command from the repository root in a separate terminal. It serves the [sample chart file](src/lib/__fixtures__/charts.json) on this machine only. The sample covers three countries and omits deeper ranks, playlists and the initial catalog. Expect `Initial charts unavailable. Using published charts only.` when the app falls back to the sample.
 
 ```bash
-pnpm install
+pnpm exec node -e '
+const data = require("node:fs").readFileSync("src/lib/__fixtures__/charts.json")
+require("node:http").createServer((req, res) => {
+  if (req.url === "/charts.json") res.end(data)
+  else res.writeHead(404).end()
+}).listen(3677, "127.0.0.1")
+'
+```
+
+Keep the server running and use the following commands in another terminal. Leave `CHARTS_READ_KEY` unset for the local sample.
+
+```bash
+export CHARTS_BLOB_URL=http://127.0.0.1:3677/charts.json
 pnpm dev
 ```
 
-Open [localhost:3000](http://localhost:3000). Before opening a PR, run `pnpm verify` for lint, formatting checks, type checking, tests and a production build. The [pre-commit hook](.vite-hooks/pre-commit) formats and lints staged files and runs the type checker. Review the diff and its callers with [REVIEW.md](REVIEW.md).
+**Protected store.** Copy [`.env.example`](.env.example) to `.env.local` and set `CHARTS_BLOB_URL` to the published chart file URL and `CHARTS_READ_KEY` to its read key. Start a fresh terminal without the local URL override and run `pnpm dev`.
+
+### Check your changes
+
+Open [localhost:3000](http://localhost:3000). Stop the dev server before running the production build in the same checkout. Before opening a PR, run `pnpm verify` for lint, formatting checks, type checking, tests and a production build. The [pre-commit hook](.vite-hooks/pre-commit) formats and lints staged files and runs the type checker. Review the diff and its callers with [REVIEW.md](REVIEW.md).
 
 | Task                                              | Command                                                    |
 | ------------------------------------------------- | ---------------------------------------------------------- |
