@@ -7,7 +7,9 @@ Spin the globe and hear what's charting in 167 countries and territories.
 [Explore Sounds Abroad](https://soundsabroad.app)
 
 <img src="docs/media/hero.png" alt="South Korea on the globe above its Top Songs chart and Local Gem" width="300" />
-<img src="docs/media/picker.png" alt="Country picker with Asia highlighted on the map and the list filtered by region" width="300" />
+<img src="docs/media/drag.png" alt="Japan magnified on the globe during a drag, with South Korea’s chart still open" width="300" />
+
+_Japan comes into focus as you drag. Release to switch charts._
 
 </div>
 
