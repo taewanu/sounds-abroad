@@ -6,10 +6,10 @@ Spin the globe and hear what's charting in 167 countries and territories.
 
 [Explore Sounds Abroad](https://soundsabroad.app)
 
-<img src="docs/media/hero.png" alt="Germany at rest between France and Poland above its Top Songs chart" width="300" />
-<img src="docs/media/drag.png" alt="Germany magnified during a slow drag, with the same neighbouring countries in view" width="300" />
+<img src="docs/media/hero.png" alt="Thailand at rest on the globe above its Top Songs chart and Local Gem" width="300" />
+<img src="docs/media/drag.png" alt="Thailand magnified during a slow drag, with Laos and Cambodia still in view" width="300" />
 
-_Germany at rest and during a slow drag. Release to open the highlighted country’s chart._
+_Drag the globe until Thailand comes into focus. Release to open [Thailand’s chart](https://soundsabroad.app/c/th), then play the Local Gem._
 
 </div>
 
