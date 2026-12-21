@@ -8,7 +8,7 @@ import {
   moveHover,
   NO_HOVER_POINTER,
 } from './hover-pointer';
-import { flickToSpin } from './spin-feel';
+import { flickToSpin, mouseDrag, type MouseMove } from './spin-feel';
 import { pickSnapCountry, pickStep, rankNearest } from './spin-select';
 import { isTap } from './tap-detect';
 
@@ -62,6 +62,7 @@ export interface GestureState {
   lastX: number;
   lastY: number;
   lastT: number;
+  mouseMoves: readonly MouseMove[];
   vx: number;
   vy: number;
 }
@@ -153,6 +154,7 @@ export function initGestureState(code: string): GestureState {
     lastX: 0,
     lastY: 0,
     lastT: 0,
+    mouseMoves: [],
     vx: 0,
     vy: 0,
   };
@@ -349,6 +351,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       s.lastX = event.x;
       s.lastY = event.y;
       s.lastT = event.t;
+      s.mouseMoves = [];
       s.vx = 0;
       s.vy = 0;
       commands.push({ kind: 'capturePointer', id: event.id });
@@ -365,18 +368,29 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
         s.lastX = event.x;
         s.lastY = event.y;
         s.lastT = event.t;
+        s.mouseMoves = [];
+        s.vx = 0;
+        s.vy = 0;
         break;
       }
       const dx = event.x - s.lastX;
       const dy = event.y - s.lastY;
       const dt = Math.max(1, event.t - s.lastT);
-      const gain = DRAG_RAD_PER_PX * cfg.sensitivity;
+      let gain = DRAG_RAD_PER_PX * cfg.sensitivity;
+      if (s.hover.owner?.pointerType === 'mouse') {
+        const drag = mouseDrag({ dx, dy, dt }, s.mouseMoves);
+        s.mouseMoves = dt > RELEASE_STILL_MS ? [] : drag.moves;
+        s.vx = drag.vx;
+        s.vy = drag.vy;
+        gain *= drag.scale;
+      } else {
+        s.vx = dx / dt;
+        s.vy = dy / dt;
+      }
       s.az -= dx * gain;
       if (!cfg.horizontalLock) {
         s.el = clamp(s.el + dy * gain, -EL_LIMIT, EL_LIMIT);
       }
-      s.vx = dx / dt;
-      s.vy = dy / dt;
       s.lastX = event.x;
       s.lastY = event.y;
       s.lastT = event.t;

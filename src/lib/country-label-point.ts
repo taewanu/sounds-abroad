@@ -15,7 +15,10 @@ const PRECISION_DEG = 0.05;
  * Rings are unwrapped around `near` and scaled by cos(latitude) so the search runs
  * on a local, roughly equal-distance plane instead of raw degrees.
  */
-export function countryLabelPoint(rings: CountryRings, near: LatLon): LatLon {
+export function countryLabelPoint(
+  rings: CountryRings,
+  near: LatLon,
+): LatLon & { clearanceDeg: number } {
   const xScale = Math.cos((near.lat * Math.PI) / 180);
   const plane = rings.map((ring) =>
     ring.map(([lon, lat]): [number, number] => [
@@ -27,9 +30,10 @@ export function countryLabelPoint(rings: CountryRings, near: LatLon): LatLon {
   // polylabel counts a point inside any ring it is given as land, so a smaller island
   // could win the search; only the largest ring and the rings it encloses go in.
   const landmass = [outer, ...rest.filter((ring) => isInsideRing(outer, ring[0]))];
-  const [planeX, lat] = polylabel(landmass, precisionFor(outer));
+  const pole = polylabel(landmass, precisionFor(outer));
+  const [planeX, lat] = pole;
   const lon = planeX / xScale;
-  return { lat, lon: lon - Math.round(lon / 360) * 360 };
+  return { lat, lon: lon - Math.round(lon / 360) * 360, clearanceDeg: pole.distance };
 }
 
 // Polylabel returns a bounding-box corner when the precision exceeds the shorter side.
