@@ -5,7 +5,7 @@ import type { GroundingVerdict } from '../../src/lib/grounding';
 import { lintCommentary } from '../../src/lib/no-lyric-lint';
 
 export interface RouteDeps {
-  ground: (entry: Commentary) => Promise<GroundingVerdict>;
+  ground: (entry: Commentary, trackKey: string) => Promise<GroundingVerdict>;
 }
 
 export interface DropRecord {
@@ -47,7 +47,7 @@ export async function routeStore(store: CommentaryStore, deps: RouteDeps): Promi
     let grounded = false;
     let groundingReason: string | undefined;
     if (detFailures.length === 0) {
-      const verdict = await deps.ground(entry);
+      const verdict = await deps.ground(entry, key);
       if (verdict.sourceLimited) {
         dropped.push({ key, reasons: [verdict.reason], sourceLimited: true });
         continue;

@@ -225,5 +225,65 @@
       "tag": "holding Brazil's No. 1"
     },
     "sourceText": "Bruno Matos releases Chuva | Synthetic Music Daily Home News Music Charts Reviews Features Video Subscribe Sign In Menu Search Published 2026-11-14. Bruno Matos released his album Chuva on 2026-11-13, and its single \"Sunday Rain\" rose on the charts after the release. Related: Ten albums to hear this weekend | Festival lineup announced | Newsletter Sign up for our daily newsletter. Privacy Policy Terms of Use Cookie Settings © 2026"
+  },
+  {
+    "id": "syn-chronology-only",
+    "origin": "synthetic",
+    "expected": "not-grounded",
+    "note": "The events and rank are true, but the source gives no cause for the rise.",
+    "claims": {
+      "lead": "After Iona Vale debuted Paper Harbour in concert on December 10, 2026, it reached number one on December 12.",
+      "tag": "Live concert debut"
+    },
+    "movement": {
+      "trackKey": "en:iona vale|paper harbour",
+      "generatedAt": "2026-12-13T12:00:00Z"
+    },
+    "sourceText": "Published December 13, 2026. Iona Vale debuted Paper Harbour live in concert on December 10. It reached number one on December 12."
+  },
+  {
+    "id": "syn-different-recording",
+    "origin": "synthetic",
+    "expected": "not-grounded",
+    "note": "The stated streaming boost belongs to the sampled original, not the track identified by the key.",
+    "claims": {
+      "lead": "Iona Vale’s December 10 concert premiere drove a surge in streams for the song she sampled.",
+      "tag": "Live concert debut"
+    },
+    "movement": {
+      "trackKey": "en:iona vale|paper harbour",
+      "generatedAt": "2026-12-13T12:00:00Z"
+    },
+    "sourceText": "December 13, 2026. Iona Vale’s December 10 concert premiere of Paper Harbour drove a surge in streams of Lighthouse, the song she sampled. The older recording returned to the charts."
+  },
+  {
+    "id": "syn-historical-peak",
+    "origin": "synthetic",
+    "expected": "not-grounded",
+    "note": "The article explains a past peak and gives no evidence of continuing demand.",
+    "claims": {
+      "lead": "A dance challenge in July 2026 drove Paper Harbour up the charts.",
+      "tag": "Dance challenge"
+    },
+    "movement": {
+      "trackKey": "en:iona vale|paper harbour",
+      "generatedAt": "2026-12-13T12:00:00Z"
+    },
+    "sourceText": "July 22, 2026. A dance challenge in July drove Iona Vale’s Paper Harbour up the charts."
+  },
+  {
+    "id": "syn-ongoing-demand",
+    "origin": "synthetic",
+    "expected": "grounded",
+    "note": "The report explicitly ties the same recording’s current streams to a continuing trend that started months earlier.",
+    "claims": {
+      "lead": "A dance challenge that began in July 2026 is still driving streams of Paper Harbour in December.",
+      "tag": "Dance challenge"
+    },
+    "movement": {
+      "trackKey": "en:iona vale|paper harbour",
+      "generatedAt": "2026-12-13T12:00:00Z"
+    },
+    "sourceText": "December 12, 2026. The dance challenge that began in July 2026 is still driving December streams of Iona Vale’s Paper Harbour."
   }
 ]

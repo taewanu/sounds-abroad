@@ -15,6 +15,12 @@ test('the judge eval set parses, with unique ids and both verdicts represented',
   expect(cases.some((c) => c.expected === 'not-grounded')).toBe(true);
 });
 
+test('the judge eval exercises both outcomes for dated movement claims', () => {
+  const cases = loadJudgeEvalSet().filter((c) => c.movement);
+  expect(cases.some((c) => c.expected === 'grounded')).toBe(true);
+  expect(cases.some((c) => c.expected === 'not-grounded')).toBe(true);
+});
+
 function result(overrides: Partial<JudgeEvalResult>): JudgeEvalResult {
   return {
     id: 'case',

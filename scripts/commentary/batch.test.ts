@@ -85,6 +85,23 @@ async function run(limit = 1) {
   return batch;
 }
 
+test('research and grounding use the same recording and date for evidence of current movement', async () => {
+  const { batch, selected } = await prepare();
+  const research = drafter.mock.calls[0][0];
+  const grounding = judge.mock.calls[0][0];
+  for (const prompt of [research, grounding]) {
+    expect(prompt).toContain(batch.generatedAt.slice(0, 10));
+    expect(prompt).toContain('current chart movement');
+    expect(prompt).toContain('chronology alone');
+    expect(prompt).toContain('another recording');
+    expect(prompt).toContain('past popularity');
+  }
+  expect(research).toContain(`<track-name>${selected[0].name}</track-name>`);
+  expect(research).toContain(`<track-artist>${selected[0].artist}</track-artist>`);
+  expect(grounding).toContain(`<track-key>${selected[0].key}</track-key>`);
+  expect(grounding).toContain('<source-text>The single came out with the film.');
+});
+
 test('publication counts every confirmed write including the backup', async () => {
   vi.mocked(getJson).mockImplementation(async (key) =>
     key === COMMENTARY_PATHNAME ? { legacy: {} } : null,

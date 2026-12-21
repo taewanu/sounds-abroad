@@ -14,10 +14,15 @@ console.log(`Judging ${cases.length} case(s) with --model ${MODEL}...`);
 const results: JudgeEvalResult[] = [];
 for (const c of cases) {
   let raw: RawGroundingJudgment = { status: 'missing' };
-  const verdict = await gradeGrounding(c.claims, c.sourceText, async (prompt) => {
-    raw = await judgeWithCodex(prompt);
-    return raw;
-  });
+  const verdict = await gradeGrounding(
+    c.claims,
+    c.sourceText,
+    async (prompt) => {
+      raw = await judgeWithCodex(prompt);
+      return raw;
+    },
+    c.movement,
+  );
   const result = judgeEvalResult(c, raw, verdict);
   results.push(result);
   const mark =

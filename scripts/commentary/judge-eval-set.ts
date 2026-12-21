@@ -24,6 +24,12 @@ const JudgeEvalCaseSchema = z.strictObject({
   /** Why the expected verdict holds, so a disagreement can be read against it. */
   note: z.string().min(1),
   claims: z.strictObject(CommentarySchema.pick({ lead: true, detail: true, tag: true }).shape),
+  movement: z
+    .strictObject({
+      trackKey: z.string().min(1),
+      generatedAt: CommentarySchema.shape.generatedAt,
+    })
+    .optional(),
   sourceText: z.string().min(1),
 });
 

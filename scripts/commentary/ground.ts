@@ -96,6 +96,7 @@ export interface GroundEntryDeps {
 export async function groundEntry(
   entry: Commentary,
   deps: GroundEntryDeps,
+  trackKey: string,
 ): Promise<GroundingVerdict> {
   // One refused citation disqualifies the whole card even if other sources support it.
   for (const url of entry.sources) {
@@ -124,9 +125,11 @@ export async function groundEntry(
   }
 
   const combined = combineSourceTexts(texts.map((text) => (text === SOURCE_LIMIT ? null : text)));
+  const movement =
+    entry.claim === 'why-charting' ? { trackKey, generatedAt: entry.generatedAt } : undefined;
   try {
     const verdict = combined.ok
-      ? await gradeGrounding(entry, combined.sourceText, deps.judge)
+      ? await gradeGrounding(entry, combined.sourceText, deps.judge, movement)
       : combined.verdict;
     if (!verdict.grounded && !verdict.judgeFailed && texts.includes(SOURCE_LIMIT)) {
       return {
