@@ -13,12 +13,12 @@ import { crawlSlotTime } from './crawl-slot';
 import { createItunesFetchers } from './itunes-fetchers';
 import { lookupTracks } from './itunes-lookup';
 import { loadCrawlPlan } from './market-plan';
-import { fetchPlaylistPage } from './playlist-page';
+import { createPlaylistPageFetcher } from './playlist-page';
 import { triggerRevalidate } from './revalidate-trigger';
 import { crawlAll, summarizeValidity, throwPostPublishFaults, type SpotifyResolution } from './run';
 import { createSpotifyResolver } from './spotify-resolve';
 import { crawlWithHeartbeat } from './staleness-monitor';
-import { createPlaylistPageThrottle, createSpotifyThrottle, createThrottle } from './throttle';
+import { createSpotifyThrottle, createThrottle } from './throttle';
 import { uploadPlaylistFile, uploadPreviousCharts } from './upload-blob';
 
 assertObjectStoreEnv('Set them as workflow secrets.');
@@ -57,14 +57,12 @@ async function crawlAndPublish(): Promise<void> {
       throttle: createThrottle(undefined, signal),
       sleep,
     });
-    // Feed requests share the iTunes limit, while playlist pages use a separate host.
-    const pageThrottle = createPlaylistPageThrottle(signal);
     return crawlAll({
       signal,
       ...(await loadCrawlPlan(slotTime)),
       playlistAxis: {
         fetchPlaylists: itunes.fetchPlaylists,
-        fetchPlaylistPage: (id, url) => pageThrottle(() => fetchPlaylistPage(id, url)),
+        fetchPlaylistPage: createPlaylistPageFetcher(signal),
         uploadPlaylistFile,
       },
       fetchRss: itunes.fetchRss,
@@ -139,9 +137,9 @@ async function crawlAndPublish(): Promise<void> {
   throwPostPublishFaults(result.postPublishFaults);
 }
 
-// Flush before process exit so Sentry receives the final check-in.
 try {
   await crawlWithHeartbeat(crawlAndPublish, Sentry);
 } finally {
-  await Sentry.flush(5000);
+  if (!(await Sentry.flush(5000)))
+    console.warn('::warning::Sentry did not finish sending crawl telemetry');
 }

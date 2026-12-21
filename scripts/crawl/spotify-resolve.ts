@@ -1,8 +1,16 @@
 import { z } from 'zod';
 
+import { spotifySearchUrl } from '../../src/lib/spotify-search-url';
 import { SpotifyUrlSchema } from '../../src/lib/url-schema';
 
-export type SpotifyResolveErrorKind = 'miss' | 'http' | 'json' | 'shape' | 'network' | 'auth';
+export type SpotifyResolveErrorKind =
+  | 'miss'
+  | 'http'
+  | 'json'
+  | 'shape'
+  | 'network'
+  | 'auth'
+  | 'rate-limit';
 
 export class SpotifyResolveError extends Error {
   constructor(
@@ -31,6 +39,7 @@ const SearchSchema = z.object({
 
 const TOKEN_URL = 'https://accounts.spotify.com/api/token';
 const SEARCH_URL = 'https://api.spotify.com/v1/search';
+const DEFAULT_RETRY_AFTER_SECONDS = 60;
 
 export interface SpotifyToken {
   accessToken: string;
@@ -65,6 +74,7 @@ export async function fetchSpotifyToken(
       body: 'grant_type=client_credentials',
     });
   } catch (err) {
+    if (err instanceof SpotifyResolveError) throw err;
     throw new SpotifyResolveError(
       'network',
       `Spotify token network error: ${err instanceof Error ? err.message : 'unknown'}`,
@@ -125,6 +135,7 @@ async function searchOnce(
   try {
     res = await doFetch(url, { headers: { Authorization: `Bearer ${token}` } });
   } catch (err) {
+    if (err instanceof SpotifyResolveError) throw err;
     throw new SpotifyResolveError(
       'network',
       `Spotify search network error: ${err instanceof Error ? err.message : 'unknown'}`,
@@ -209,11 +220,31 @@ export function createSpotifyResolver(options: CreateSpotifyResolverOptions): Sp
   const skewMs = options.refreshSkewMs ?? 60_000;
   let token: string | null = null;
   let expiresAt = 0;
+  let retryAt = -Infinity;
+
+  const doFetch = options.fetch ?? globalThis.fetch;
+  const fetchWithCooldown: typeof fetch = async (input, init) => {
+    if (now() >= retryAt) {
+      const res = await doFetch(input, init);
+      if (res.status !== 429) return res;
+
+      const retryAfter = res.headers.get('Retry-After');
+      const seconds = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) : NaN;
+      const delay =
+        Number.isSafeInteger(seconds) && seconds > 0 ? seconds : DEFAULT_RETRY_AFTER_SECONDS;
+      const receivedAt = now();
+      if (receivedAt >= retryAt) {
+        console.warn(`[crawl] Spotify returned 429; using search URLs during a ${delay}s cooldown`);
+      }
+      retryAt = Math.max(retryAt, receivedAt + delay * 1000);
+    }
+    throw new SpotifyResolveError('rate-limit', 'Spotify cooldown active');
+  };
 
   async function ensureToken(): Promise<string> {
     if (token && now() < expiresAt - skewMs) return token;
     const fresh = await fetchSpotifyToken(options.clientId, options.clientSecret, {
-      fetch: options.fetch,
+      fetch: fetchWithCooldown,
     });
     token = fresh.accessToken;
     expiresAt = now() + fresh.expiresIn * 1000;
@@ -221,8 +252,13 @@ export function createSpotifyResolver(options: CreateSpotifyResolverOptions): Sp
   }
 
   async function resolveOnce(name: string, artist: string): Promise<string> {
-    const active = await ensureToken();
-    return resolveSpotifyUrl(name, artist, active, { fetch: options.fetch });
+    try {
+      const active = await ensureToken();
+      return await resolveSpotifyUrl(name, artist, active, { fetch: fetchWithCooldown });
+    } catch (err) {
+      if (!(err instanceof SpotifyResolveError) || err.kind !== 'rate-limit') throw err;
+      return spotifySearchUrl(name, artist);
+    }
   }
 
   return async (name, artist) => {

@@ -2,10 +2,15 @@ import { readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 
 import { requestUrl } from '../../src/lib/__fixtures__/request-url';
-import { fetchPlaylistPage, parsePlaylistPage, PlaylistPageError } from './playlist-page';
+import {
+  createPlaylistPageFetcher,
+  fetchPlaylistPage,
+  parsePlaylistPage,
+  PlaylistPageError,
+} from './playlist-page';
 
 const PLAYLIST_ID = 'pl.48229b41bbfc47d7af39dae8e8b5276e';
 
@@ -147,6 +152,85 @@ test('throws shape when every item in the track section is unusable', () => {
   expect(() => parsePlaylistPage(pageHtml(serverData), PLAYLIST_ID)).toThrowError(
     expect.objectContaining({ kind: 'shape' }),
   );
+});
+
+test('a transient page error retries through the same request throttle', async () => {
+  const body = pageHtml(await loadServerData());
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 500 }))
+    .mockResolvedValueOnce(new Response(body));
+  const page = createPlaylistPageFetcher(undefined, { fetch });
+  const result = page(PLAYLIST_ID, 'https://music.apple.com/kr/playlist/x');
+  await vi.advanceTimersByTimeAsync(249);
+  expect(fetch).toHaveBeenCalledTimes(1);
+  await vi.runAllTimersAsync();
+  expect((await result).length).toBeGreaterThan(0);
+  expect(fetch).toHaveBeenCalledTimes(2);
+});
+
+test('the page retry budget is shared across a run and excludes permanent failures', async () => {
+  vi.useFakeTimers();
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 404 }))
+    .mockResolvedValue(new Response(null, { status: 503 }));
+  const page = createPlaylistPageFetcher(undefined, { fetch });
+  const attempts = Promise.allSettled(
+    Array.from({ length: 12 }, () => page(PLAYLIST_ID, 'https://music.apple.com/kr/playlist/x')),
+  );
+  await vi.runAllTimersAsync();
+  const results = await attempts;
+  expect(results.every((r) => r.status === 'rejected')).toBe(true);
+  expect(results[0]).toMatchObject({ reason: { status: 404 } });
+  expect(fetch).toHaveBeenCalledTimes(22);
+});
+
+test('a broken retry body remains a recoverable playlist failure', async () => {
+  const broken = new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.error(new TypeError('incomplete response'));
+      },
+    }),
+  );
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(broken);
+  const page = createPlaylistPageFetcher(undefined, { fetch });
+  await expect(page(PLAYLIST_ID, 'https://music.apple.com/kr/playlist/x')).rejects.toMatchObject({
+    kind: 'network',
+    playlistId: PLAYLIST_ID,
+  });
+});
+
+test('the extra request has a deadline and observes crawl cancellation', async () => {
+  const crawl = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, 'timeout');
+  onTestFinished(() => {
+    timeout.mockRestore();
+  });
+  const fetch = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 502 }))
+    .mockImplementationOnce((_: unknown, init?: RequestInit) => {
+      crawl.abort();
+      init?.signal?.throwIfAborted();
+      return new Response(null, { status: 500 });
+    });
+  const page = createPlaylistPageFetcher(crawl.signal, { fetch });
+  await expect(page(PLAYLIST_ID, 'https://music.apple.com/kr/playlist/x')).rejects.toMatchObject({
+    name: 'AbortError',
+  });
+  expect(timeout).toHaveBeenCalledWith(5000);
 });
 
 test('fetchPlaylistPage throws http on non-OK status', async () => {

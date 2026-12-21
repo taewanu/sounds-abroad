@@ -1,5 +1,6 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
+import { spotifySearchUrl } from '../../src/lib/spotify-search-url';
 import {
   SpotifyResolveError,
   buildSearchQueries,
@@ -265,4 +266,113 @@ test('createSpotifyResolver refreshes the token after it nears expiry', async ()
   await resolve('c', 'd');
 
   expect(tokenCalls).toBe(2);
+});
+
+test('createSpotifyResolver skips queued searches through the Retry-After deadline', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const hit = 'https://open.spotify.com/track/abc123';
+  let clock = 0;
+  let searches = 0;
+  const fetch: typeof globalThis.fetch = vi.fn(async (url) => {
+    if (String(url).includes('/api/token')) return Response.json(TOKEN_BODY);
+    searches += 1;
+    if (searches === 1)
+      return new Response(null, { status: 429, headers: { 'Retry-After': '120' } });
+    return Response.json(searchBody(hit));
+  });
+  const resolve = createSpotifyResolver({
+    clientId: 'id',
+    clientSecret: 'secret',
+    fetch,
+    now: () => clock,
+  });
+
+  try {
+    expect(await resolve('a', 'b')).toBe(spotifySearchUrl('a', 'b'));
+    clock = 119_999;
+    expect(await Promise.all([resolve('c', 'd'), resolve('e', 'f')])).toEqual([
+      spotifySearchUrl('c', 'd'),
+      spotifySearchUrl('e', 'f'),
+    ]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(warn).toHaveBeenCalledTimes(1);
+
+    clock = 120_000;
+    expect(await resolve('g', 'h')).toBe(hit);
+    expect(fetch).toHaveBeenCalledTimes(3);
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test.each([null, '', '0', '-1', 'NaN', '1.5', '0x10'])(
+  'createSpotifyResolver backs off for 60 seconds on an absent or invalid Retry-After (%s)',
+  async (retryAfter) => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    let clock = 0;
+    const headers = retryAfter === null ? undefined : { 'Retry-After': retryAfter };
+    const fetch: typeof globalThis.fetch = vi.fn(
+      async () => new Response(null, { status: 429, headers }),
+    );
+    const resolve = createSpotifyResolver({
+      clientId: 'id',
+      clientSecret: 'secret',
+      fetch,
+      now: () => clock,
+    });
+
+    try {
+      expect(await resolve('a', 'b')).toBe(spotifySearchUrl('a', 'b'));
+      clock = 59_999;
+      expect(await resolve('c', 'd')).toBe(spotifySearchUrl('c', 'd'));
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(warn).toHaveBeenCalledTimes(1);
+
+      clock = 60_000;
+      expect(await resolve('e', 'f')).toBe(spotifySearchUrl('e', 'f'));
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(warn).toHaveBeenCalledTimes(2);
+    } finally {
+      warn.mockRestore();
+    }
+  },
+);
+
+test('createSpotifyResolver prevents in-flight misses from sending fallback queries during cooldown', async () => {
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  let releaseMiss!: (response: Response) => void;
+  const miss = new Promise<Response>((resolve) => {
+    releaseMiss = resolve;
+  });
+  const fetch: typeof globalThis.fetch = vi.fn(async (url) => {
+    const request = new URL(String(url));
+    if (request.pathname === '/api/token') return Response.json(TOKEN_BODY);
+    switch (request.searchParams.get('q')) {
+      case 'track:held artist:artist':
+        return miss;
+      case 'track:limited artist:artist':
+        return new Response(null, { status: 429, headers: { 'Retry-After': '30' } });
+      default:
+        return Response.json(searchBody('https://open.spotify.com/track/abc123'));
+    }
+  });
+  const resolve = createSpotifyResolver({
+    clientId: 'id',
+    clientSecret: 'secret',
+    fetch,
+    now: () => 0,
+  });
+
+  try {
+    // Warm the shared token so both concurrent calls reach the search endpoint.
+    await resolve('warmup', 'artist');
+    const held = resolve('held', 'artist');
+    expect(await resolve('limited', 'artist')).toBe(spotifySearchUrl('limited', 'artist'));
+    releaseMiss(Response.json({ tracks: { items: [] } }));
+    expect(await held).toBe(spotifySearchUrl('held', 'artist'));
+    expect(fetch).toHaveBeenCalledTimes(4);
+    expect(warn).toHaveBeenCalledTimes(1);
+  } finally {
+    warn.mockRestore();
+  }
 });
