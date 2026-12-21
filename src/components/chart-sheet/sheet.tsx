@@ -21,8 +21,9 @@ import {
 import { track as trackEvent } from '@/lib/analytics';
 import { songsChartRows, type ChartMode } from '@/lib/chart-mode';
 import { SONGS_CHART, type ChartRef } from '@/lib/chart-ref';
-import type { Country } from '@/lib/chart-schema';
+import type { ChartTrack, Country } from '@/lib/chart-schema';
 import { countryGem } from '@/lib/select-gem';
+import { sameTrack } from '@/lib/track-identity';
 
 import { ChartRail } from './chart-rail';
 import { CHART_PANEL_ID, chartTabId } from './chart-tabs';
@@ -64,7 +65,7 @@ export interface ChartSheetProps {
   stepSignal?: number;
   // An outside ask (the mini-player's commentary badge) to open a row's focused
   // reader card; the nonce marks each ask so dep-only re-runs never re-focus.
-  focusIntent?: { rank: number; nonce: number } | null;
+  focusIntent?: { track: ChartTrack; nonce: number } | null;
 }
 
 // translateY as a fraction of the sheet's own height at each snap: full shows
@@ -379,9 +380,22 @@ export function ChartSheet({
   // toggles: a fresh ask for the row already focused closes it, so the
   // mini-player button both opens and dismisses its own card.
   const [consumedFocusNonce, setConsumedFocusNonce] = useState(0);
-  if (focusIntent !== null && focusIntent.nonce !== consumedFocusNonce && !otherChartPlaying) {
+  if (
+    focusIntent !== null &&
+    focusIntent.nonce !== consumedFocusNonce &&
+    !otherChartPlaying &&
+    displayRows.some(
+      ({ track, transition }) =>
+        transition === 'stable' &&
+        track.rank === focusIntent.track.rank &&
+        track.commentary &&
+        rows.includes(track) &&
+        sameTrack(track, focusIntent.track),
+    )
+  ) {
+    const { rank } = focusIntent.track;
     setConsumedFocusNonce(focusIntent.nonce);
-    setFocusedRank((cur) => (cur === focusIntent.rank ? null : focusIntent.rank));
+    setFocusedRank((cur) => (cur === rank ? null : rank));
   }
 
   useEscapeLayer(focusedRank !== null, ESCAPE_LAYER.card, () => setFocusedRank(null));
@@ -739,6 +753,7 @@ export function ChartSheet({
 
   const prevSnapRef = useRef(snap);
   const prevSignalRef = useRef(scrollSignal);
+  const prevFocusRef = useRef(consumedFocusNonce);
   const prevStepRef = useRef(stepSignal);
   const prevTapRef = useRef(tapSignal);
   const prevListKeyRef = useRef(listKey);
@@ -746,7 +761,8 @@ export function ChartSheet({
 
   useEffect(() => {
     const wasMin = prevSnapRef.current === 'closed' || prevSnapRef.current === 'hidden';
-    const signalChanged = prevSignalRef.current !== scrollSignal;
+    const signalChanged =
+      prevSignalRef.current !== scrollSignal || prevFocusRef.current !== consumedFocusNonce;
     const stepChanged = prevStepRef.current !== stepSignal;
     const tapped = prevTapRef.current !== tapSignal;
     prevTapRef.current = tapSignal;
@@ -769,6 +785,7 @@ export function ChartSheet({
     // unrelated one.
     if (!otherChartPlaying) {
       prevSignalRef.current = scrollSignal;
+      prevFocusRef.current = consumedFocusNonce;
       prevStepRef.current = stepSignal;
     }
     if (snap === 'closed' || snap === 'hidden') return;
@@ -830,6 +847,7 @@ export function ChartSheet({
     snap,
     currentTrackRank,
     scrollSignal,
+    consumedFocusNonce,
     stepSignal,
     tapSignal,
     listKey,

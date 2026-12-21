@@ -2397,7 +2397,7 @@ describe('ChartScreen stepping past the eager rows', () => {
     generatedAt: DEEP_CHARTS.lastUpdated,
   };
 
-  test('stepping into a deeper row reuses a matching card across markets for playback and the reader', async () => {
+  function playSharedTrack() {
     stubObserver();
     const charts = structuredClone(DEEP_CHARTS);
     charts.countries[AWAY_CODE].tracks[0] = {
@@ -2406,18 +2406,75 @@ describe('ChartScreen stepping past the eager rows', () => {
       artist: 'deep artist 3',
       commentary: card,
     };
-    renderChartScreen(charts, DEEP_CODE);
+    const view = renderChartScreen(charts, DEEP_CODE);
     play('Deep 2', 'Deep artist 2');
-
     next();
-    fireEvent.click(await screen.findByRole('button', { name: /why this track is trending/i }));
+    return view;
+  }
+
+  function tapBadge() {
+    fireEvent.click(screen.getByRole('button', { name: /why this track is trending/i }));
+  }
+
+  test('the badge restores a shared track hidden by the current mode', async () => {
+    const { container } = playSharedTrack();
+    await waitFor(() => expect(container.querySelector('[data-rank="3"]')).not.toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Only here' }));
+    await waitFor(() => expect(container.querySelector('[data-rank="3"]')).toBeNull());
+    const reads = tailsRead();
+
+    tapBadge();
+
+    expect(screen.getByRole('button', { name: 'Most played', pressed: true })).toBeDefined();
     expect(
       await screen.findByRole('button', {
         expanded: true,
         name: (name) => name.includes(card.lead),
       }),
     ).toBeDefined();
+    expect(tailsRead()).toEqual(reads);
+  });
+
+  function holdBackgroundFlush() {
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'],
+    });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+  }
+
+  test('the badge waits for a shared row before focusing and scrolling to its card', async () => {
+    holdBackgroundFlush();
+    const { container } = playSharedTrack();
+    await act(async () => {});
+    expect(container.querySelector('[data-rank="3"]')).toBeNull();
+    tapBadge();
+    await act(() => vi.advanceTimersByTimeAsync(35));
+    expect(container.querySelector('[data-rank][inert]')).toBeNull();
+
+    await act(() => vi.advanceTimersByTimeAsync(65));
+    const row = container.querySelector('[data-rank="3"]')!;
+    expect(row.hasAttribute('data-commentary-card')).toBe(true);
+    expect(row.textContent).toContain(card.lead);
+    const reveal = vi.spyOn(row, 'scrollIntoView');
+    await act(() => vi.advanceTimersByTimeAsync(35));
+    expect(reveal).toHaveBeenCalled();
     expect(tailsRead()).toEqual([DEEP_CODE]);
+  });
+
+  test('returning to a track after skipping it does not revive a pending badge tap', async () => {
+    holdBackgroundFlush();
+    const { container } = playSharedTrack();
+    await act(async () => {});
+    tapBadge();
+    await act(async () => next());
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(container.querySelector('[data-rank="4"]')).not.toBeNull();
+    prev();
+
+    expect(screen.getByRole('button', { name: /why this track is trending/i })).toBeDefined();
+    expect(container.querySelector('[data-commentary-card]')).toBeNull();
   });
 
   test('deeper rows ignore cards that no longer qualify at publication', async () => {

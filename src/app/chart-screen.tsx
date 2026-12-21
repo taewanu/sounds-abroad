@@ -21,7 +21,13 @@ import { TourHost } from '@/components/tour/tour-host';
 import { markLearned } from '@/components/tour/tour-record-store';
 import { findAdjacentPlayable } from '@/lib/adjacent-playable';
 import { track as trackEvent } from '@/lib/analytics';
-import { DEFAULT_CHART_MODE, songsChartRows, withPlaying, type ChartMode } from '@/lib/chart-mode';
+import {
+  DEFAULT_CHART_MODE,
+  isOnlyHere,
+  songsChartRows,
+  withPlaying,
+  type ChartMode,
+} from '@/lib/chart-mode';
 import { isPlaylistRef, SONGS_CHART, type ChartRef } from '@/lib/chart-ref';
 import { emptyCountry, type ChartFile, type ChartTrack, type Country } from '@/lib/chart-schema';
 import {
@@ -300,8 +306,10 @@ function ChartScreenInner({
   const waiting = country.tracks.length === 0 && !country.playlists?.length;
   const [snap, setSnap] = useState<SnapState>('peek');
   const [scrollSignal, setScrollSignal] = useState(0);
+  const focusNonce = useRef(0);
   const [focusIntent, setFocusIntent] = useState<{
-    rank: number;
+    track: ChartTrack;
+    mode: ChartMode;
     nonce: number;
   } | null>(null);
   const [skipFlash, setSkipFlash] = useState<{
@@ -321,6 +329,7 @@ function ChartScreenInner({
   const [rollRecord, setRollRecord] = useState<RollRecord | null>(null);
   const settleSignal = useGlobeChart((s) => s.settleSignal);
   const currentTrack = useAudioStore((s) => s.currentTrack);
+  if (focusIntent && focusIntent.track !== currentTrack) setFocusIntent(null);
   const currentCountryCode = useAudioStore((s) => s.currentCountryCode);
   const currentChartRef = useAudioStore((s) => s.currentChartRef);
 
@@ -427,41 +436,33 @@ function ChartScreenInner({
     setSnap((s) => (s === 'hidden' || s === 'closed' ? 'peek' : s));
   }, [settleSignal]);
 
-  const handleMiniTap = useCallback(() => {
-    // Return to what is playing, whole: the country, the chart within it, and
-    // the mode it is heard in, all carried by the URL and opened as an arrival.
-    // Changing any of them here first would let the writer overwrite the URL
-    // the tap just pushed. A tap while looking at the playing chart adds no
-    // history entry, since the mode playback carries follows the one on screen
-    // there.
-    const { currentCountryCode, currentChartRef, currentMode } = audioStore.getState();
-    if (currentCountryCode && currentChartRef) {
-      const onPlayingChart = currentCountryCode === countryCode && currentChartRef === chartRef;
-      if (!onPlayingChart) {
-        window.history.pushState(
-          null,
-          '',
-          chartPath(currentCountryCode, currentChartRef, currentMode ?? DEFAULT_CHART_MODE),
-        );
-      }
+  function reopenChart(target: 'track' | 'commentary') {
+    const { currentTrack, currentCountryCode, currentChartRef, currentMode } =
+      audioStore.getState();
+    if (!currentTrack || !currentCountryCode || !currentChartRef) return;
+    const readCard = target === 'commentary';
+    const targetMode =
+      readCard && !isOnlyHere(currentTrack)
+        ? DEFAULT_CHART_MODE
+        : (currentMode ?? DEFAULT_CHART_MODE);
+    if (currentCountryCode !== countryCode || currentChartRef !== chartRef) {
+      window.history.pushState(
+        null,
+        '',
+        chartPath(currentCountryCode, currentChartRef, targetMode),
+      );
+    } else if (readCard) {
+      setMode(targetMode);
     }
     setSnap((s) => (s === 'hidden' || s === 'closed' ? 'peek' : s));
-    setScrollSignal((n) => n + 1);
-  }, [audioStore, countryCode, chartRef]);
-
-  // The badge rides the same reopen path as a strip tap, then asks the sheet to
-  // expand the now-playing row's commentary card. The rank is the playing
-  // track's rank in its source country, which is the country the reopen lands
-  // on.
-  const handleCommentaryTap = useCallback(() => {
-    const { currentTrack } = audioStore.getState();
-    if (currentTrack === null) return;
-    handleMiniTap();
-    setFocusIntent((prev) => ({
-      rank: currentTrack.rank,
-      nonce: (prev?.nonce ?? 0) + 1,
-    }));
-  }, [audioStore, handleMiniTap]);
+    if (readCard) {
+      focusNonce.current += 1;
+      setFocusIntent({ track: currentTrack, mode: targetMode, nonce: focusNonce.current });
+    } else {
+      setFocusIntent(null);
+      setScrollSignal((n) => n + 1);
+    }
+  }
 
   // Roll out of a country into a fresh fairness-drawn one, the behaviour past
   // the last chart a country can offer.
@@ -852,7 +853,10 @@ function ChartScreenInner({
           chart={chart}
           countryCode={countryCode}
           mode={mode}
-          onModeChange={setMode}
+          onModeChange={(nextMode) => {
+            setFocusIntent(null);
+            setMode(nextMode);
+          }}
           snap={snap}
           onSnapChange={setSnap}
           currentTrackRank={currentTrackRank}
@@ -861,12 +865,12 @@ function ChartScreenInner({
           hasMiniPlayer={hasCurrentTrack}
           scrollSignal={scrollSignal}
           stepSignal={lastStep?.nonce ?? 0}
-          focusIntent={focusIntent}
+          focusIntent={focusIntent?.mode === mode ? focusIntent : null}
         />
       )}
       <MiniPlayer
-        onTap={handleMiniTap}
-        onCommentary={handleCommentaryTap}
+        onTap={() => reopenChart('track')}
+        onCommentary={() => reopenChart('commentary')}
         onPrev={goPrev}
         onNext={goNext}
         canPrev={canPrev}

@@ -1456,7 +1456,7 @@ describe('ChartSheet commentary focus', () => {
 
   test('the commentary badge toggles: a repeat focus ask for the open row closes it', () => {
     const store = createAudioStore(() => makeMockAudio());
-    const rank = COUNTRY_KR.tracks[0].rank;
+    const track = COUNTRY_KR.tracks[0];
     const view = (nonce: number) => (
       <AudioStoreContext.Provider value={store}>
         <ChartSheet
@@ -1467,7 +1467,7 @@ describe('ChartSheet commentary focus', () => {
           onModeChange={() => {}}
           snap="full"
           onSnapChange={vi.fn()}
-          focusIntent={{ rank, nonce }}
+          focusIntent={{ track, nonce }}
         />
       </AudioStoreContext.Provider>
     );
