@@ -114,7 +114,13 @@ function TourRunner({ beats, snap, currentTrackKey, onDone }: TourRunnerProps) {
     };
     let press: { pointerId: number; x: number; y: number; dragging: boolean } | null = null;
     const onMove = (e: PointerEvent) => {
-      if (!press || press.pointerId !== e.pointerId || press.dragging) return;
+      if (
+        !press ||
+        press.pointerId !== e.pointerId ||
+        press.dragging ||
+        globeChartStore.getState().readMode
+      )
+        return;
       press.dragging = !isTap(press, { x: e.clientX, y: e.clientY });
     };
     const onEnd = (e: PointerEvent) => {
@@ -122,6 +128,7 @@ function TourRunner({ beats, snap, currentTrackKey, onDone }: TourRunnerProps) {
       // Clicking the selected country emits no landing to restore the hand.
       if (
         e.type === 'pointercancel' ||
+        globeChartStore.getState().readMode ||
         (!press.dragging && isTap(press, { x: e.clientX, y: e.clientY }))
       )
         setEngaged(false);

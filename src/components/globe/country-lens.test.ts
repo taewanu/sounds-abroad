@@ -26,6 +26,7 @@ describe('lensTarget', () => {
   test('a coarse pointer increases drag magnification only', () => {
     expect(lensTarget('promise', false, false)).toBe(2.4);
     expect(lensTarget('promise', false, true)).toBe(2.8);
+    expect(lensTarget('preview', false, true)).toBe(2.4);
     expect(lensTarget('rest', false, true)).toBe(1.2);
     expect(lensTarget('off', false, true)).toBe(1);
     expect(lensTarget('promise', true, true)).toBe(1);

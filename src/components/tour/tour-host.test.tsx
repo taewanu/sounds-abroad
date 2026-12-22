@@ -68,7 +68,7 @@ const beatOf = (getByTestId: (id: string) => HTMLElement) =>
 afterEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
-  globeChartStore.setState({ lastSettle: { via: 'external', changed: false } });
+  globeChartStore.setState({ readMode: false, lastSettle: { via: 'external', changed: false } });
   act(() => {
     tourBridge.setState({ globeStatus: 'loading', tourDone: false, countryListOpen: false });
   });
@@ -378,6 +378,19 @@ describe('TourHost', () => {
     expect(queryByTestId('tour-flick-hint')).toBeNull();
     fireEvent.pointerUp(globe, { pointerId: 2 });
     fireEvent.pointerUp(control, { pointerId: 1, clientX: 180 });
+    expect(queryByTestId('tour-flick-hint')).toBeTruthy();
+  });
+
+  test('opening the chart during a drag restores the hand on release without a landing', () => {
+    stubMatchMedia(false);
+    const { queryByTestId } = renderHost();
+    makeGlobeReady();
+    const globe = render(<canvas />).container.querySelector('canvas')!;
+    fireEvent.pointerDown(globe, { pointerId: 1, clientX: 100 });
+    fireEvent.pointerMove(globe, { pointerId: 1, clientX: 180 });
+    expect(queryByTestId('tour-flick-hint')).toBeNull();
+    globeChartStore.getState().setReadMode(true);
+    fireEvent.pointerUp(globe, { pointerId: 1, clientX: 100 });
     expect(queryByTestId('tour-flick-hint')).toBeTruthy();
   });
 

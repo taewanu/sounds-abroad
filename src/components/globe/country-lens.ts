@@ -28,6 +28,7 @@ export function lensTarget(
   coarsePointer = false,
 ): number {
   if (reducedMotion || emphasis === 'off') return 1;
+  if (emphasis === 'preview') return LENS_DRAG_MAGNIFY;
   if (emphasis === 'rest') return LENS_REST_MAGNIFY;
   return coarsePointer ? LENS_TOUCH_MAGNIFY : LENS_DRAG_MAGNIFY;
 }
