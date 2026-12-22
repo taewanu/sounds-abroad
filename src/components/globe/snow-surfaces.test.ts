@@ -62,7 +62,7 @@ function ledgeScene() {
     flake.state = 'falling';
     frame();
   }
-  return { bounds, banks, sheet, frame, land, flake };
+  return { bounds, banks, sheet, canvas, frame, land, flake };
 }
 
 test('a moving sheet releases the same grain and can catch it again after a long fall', () => {
@@ -136,4 +136,13 @@ test('an overloaded patch of the sheet stops catching snow', () => {
   expect(banks.grains.length).toBeGreaterThan(1);
   expect(banks.grains.length).toBeLessThan(12);
   expect(flake.state).toBe('falling');
+});
+
+test('lifting the canvas past a stationary button does not create a downward crossing', () => {
+  const { bounds, banks, canvas, frame, land } = ledgeScene();
+  bounds.set('shuffle', { top: 16, left: 378, width: 44, height: 44 });
+  frame();
+  canvas.top -= 10;
+  land(26);
+  expect(banks.grains).toHaveLength(0);
 });

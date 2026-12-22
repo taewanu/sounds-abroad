@@ -61,6 +61,8 @@ function place(grain: Grain, edge: Surface) {
 export function createLedgeSnow() {
   const surfaces = names.map(surface);
   const grains: Grain[] = [];
+  let previousCentreY: number | undefined;
+  let previousFocal: number | undefined;
 
   function measure(edge: Surface, bounds: Bounds | undefined, delta: number) {
     edge.lastTop = edge.bounds?.top ?? bounds?.top ?? 0;
@@ -130,10 +132,11 @@ export function createLedgeSnow() {
       g.vy += 590 * dt;
       const dx = g.x - cx;
       const dy = g.y - cy;
-      const turn =
-        (snow.airflow.z * dt) / (1 + (dx * dx + dy * dy) / (canvas.height * canvas.height * 0.12));
-      g.x += g.vx * dt + dy * turn;
-      g.y += g.vy * dt - dx * turn;
+      const flow = dt / (1 + (dx * dx + dy * dy) / (canvas.height * canvas.height * 0.12));
+      const turn = snow.airflow.z * flow;
+      const pull = snow.airflow.length() * flow * 0.45;
+      g.x += g.vx * dt + dy * turn - dx * pull;
+      g.y += g.vy * dt - dx * turn - dy * pull;
       if (g.y > from && catchAt(g.x, from, g.y, g.size, g)) continue;
       if (g.y - g.size > canvas.height || g.x + g.size < 0 || g.x - g.size > canvas.width)
         grains.splice(i, 1);
@@ -147,11 +150,14 @@ export function createLedgeSnow() {
       if (size < 1.6 || size > 6.4) continue;
       const y = cy - f.position.y * scale;
       const x = cx + f.position.x * scale;
-      if (catchAt(x, cy - f.previousY * focal, y, size)) {
+      const from = (previousCentreY ?? cy) - f.previousY * (previousFocal ?? focal);
+      if (catchAt(x, from, y, size)) {
         f.state = 'caught';
         snow.details[i * 4 + 1] = 0;
       }
     }
+    previousCentreY = cy;
+    previousFocal = focal;
     for (const edge of surfaces) edge.pressed = false;
   }
   return { surfaces, grains, measure, update };

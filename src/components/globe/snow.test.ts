@@ -162,3 +162,36 @@ test('the spin reaches the outer snowfall and weakens with distance', () => {
   expect(far.position.x).toBeGreaterThan(0.005);
   expect(near.position.x).toBeGreaterThan(far.position.x);
 });
+
+test.each([-1, 1])('a faster spin pulls snow inward in either direction (%i)', (direction) => {
+  function pull(turn: number, radius: number) {
+    const { camera, snow, frame, flake } = landing();
+    flake.state = 'falling';
+    flake.position.set(radius, 0, 0);
+    flake.wind = 0;
+    flake.speed = 0;
+    flake.phase = -(snow.material.uniforms.time.value + 1 / 30) * (1.4 + flake.grip);
+    camera.rotation.y = direction * turn;
+    frame();
+    return radius - flake.position.length();
+  }
+  expect(pull(0, 1.45)).toBeCloseTo(0, 6);
+  const slow = pull(0.1, 1.45);
+  const fast = pull(0.35, 1.45);
+  expect(slow).toBeGreaterThan(0);
+  expect(fast).toBeGreaterThan(slow);
+  expect(fast).toBeGreaterThan(pull(0.35, 1.85));
+});
+
+test('a spin bends ejected powder back toward the globe without cancelling its launch', () => {
+  const { camera, frame, flake } = landing();
+  flake.state = 'loose';
+  flake.position.set(1.25, 0, 0);
+  flake.velocity.set(0.12, 0, 0);
+  camera.rotation.y = 0.35;
+  frame();
+  expect(flake.velocity.x).toBeGreaterThan(0);
+  for (let i = 0; i < 6; i++) frame();
+  expect(flake.velocity.x).toBeLessThan(0);
+  expect(flake.position.length()).toBeGreaterThanOrEqual(1);
+});

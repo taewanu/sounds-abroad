@@ -184,12 +184,18 @@ export function createSnowfall() {
       }
       f.previousY = p.y / (distance - p.z);
       if (f.state !== 'resting' && swirl > 0.005) {
-        const gap = Math.max(0, p.length() - 1);
-        const coupling = 1 / (1 + 1.6 * gap + gap * gap);
+        const radius = p.length();
+        const gap = Math.max(0, radius - 1);
+        const turn = (swirl * dt) / (1 + 1.6 * gap + gap * gap);
         const drift = f.state === 'loose' ? 0.45 : 0.65 + 0.7 * f.grip;
-        p.applyAxisAngle(axis, swirl * dt * coupling * drift);
-        if (f.state === 'falling' && f.grip < 0.4) {
-          p.y += swirl * dt * coupling * (0.4 - f.grip);
+        p.applyAxisAngle(axis, turn * drift);
+        // Airborne flakes follow the inward flow, while ejected snow keeps its launch momentum.
+        if (f.state === 'loose') {
+          f.velocity.addScaledVector(p, (-1.6 * turn) / radius);
+        } else {
+          const pull = Math.min(gap, turn * drift * 0.65 * (1 - Math.exp(-9 * gap)));
+          p.multiplyScalar(1 - pull / radius);
+          if (f.grip < 0.4) p.y += turn * (0.4 - f.grip);
         }
       }
       if (f.state === 'falling') {
