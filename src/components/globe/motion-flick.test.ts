@@ -145,6 +145,74 @@ test.each([30, 60, 120])('continuous shakes follow each reversal at %i Hz', (hz)
   }
 });
 
+test.each([30, 60])('a sharp brake and a weak tail cannot start a reversal at %i Hz', (hz) => {
+  const values =
+    hz === 30 ? [6, 6, -8, -8, 5, 5, -12, -2] : [6, 6, 6, 6, -6, -6, -6, -6, 7, 7, -12, -2];
+  expect(replay(hz, (ms) => (ms < 0 ? 0 : (values[Math.round((ms * hz) / 1000)] ?? 0)), 0)).toEqual(
+    [1],
+  );
+});
+
+test('sparse peaks can take over after a push, brake and rebound', () => {
+  const values = [6, 6, -8, -8, 5, 5, ...Array<number[]>(5).fill([-8, 0, 8, 0]).flat()];
+  const turns = replay(30, (ms) => (ms < 0 ? 0 : (values[Math.round((ms * 30) / 1000)] ?? 0)), 0);
+  expect(turns).toEqual([1, -1, 1, -1, 1, -1, 1, -1, 1]);
+});
+
+test('alternating peaks between sparse samples can sustain turns but cannot start a long spin', () => {
+  const launches = shake(30, Array<number>(8).fill(7.5), 0, 8);
+  expect(launches).toEqual(
+    Array.from({ length: 13 }, (_, i) => ({ flick: i % 2 ? 1 : -1, continuous: true })),
+  );
+});
+
+test.each([60, 120])('fast starts and changes of pace keep reversing at %i Hz', (hz) => {
+  for (const rates of [Array<number>(10).fill(8), [2, 3, 5, 6, 8, 7, 5, 8, 6, 3]]) {
+    for (const phase of [0, 0.25, 0.5, 0.75]) {
+      expect(shake(hz, rates, phase, 8).map((r) => r.flick)).toEqual(
+        Array.from({ length: 18 }, (_, i) => (i % 2 ? -1 : 1)),
+      );
+    }
+  }
+});
+
+test.each([60, 120])('uneven strokes keep reversing as the wrist turns at %i Hz', (hz) => {
+  const detect = createMotionDetector();
+  const turns = [];
+  let time = 0;
+  const strokes = [
+    [250, 6, 0],
+    [250, -6, 1.1],
+    [180, 6, 0],
+    [180, -6, 0],
+    [90, 9, 0.8],
+    [100, -5, 1.1],
+    [65, 12, 0.3],
+    [85, -7, 0.7],
+    [75, 8, 1.15],
+    [115, -4, 0.5],
+    [70, 11, 0.8],
+    [80, -9, 0.3],
+  ];
+  let offset = 0;
+  for (const [width, peak, skew] of [[500, 0, 0], ...strokes]) {
+    for (; offset < width; offset += 1000 / hz) {
+      const x = pulse(offset, width, peak);
+      const y = x * skew;
+      const { flick } = detect({
+        time,
+        angle: 0,
+        gravity: { x, y: y + 9.8, z: 0 },
+        acceleration: { x, y, z: 0 },
+      });
+      if (flick) turns.push(flick);
+      time += 1000 / hz;
+    }
+    offset -= width;
+  }
+  expect(turns).toEqual([1, -1, 1, -1, 1, -1, 1, -1, 1, -1]);
+});
+
 test.each([30, 60, 120])(
   'a softer return counts from the first cycle in either direction at %i Hz',
   (hz) => {

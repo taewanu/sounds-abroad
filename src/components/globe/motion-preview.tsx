@@ -74,11 +74,13 @@ export function MotionPreview({ onDismiss }: { onDismiss: () => void }) {
     let phase: Phase = 'starting';
     let canFlick = false;
     let elapsed = 0;
+    let displayedFlicks = 0;
     setDisplay({ ...initial, phase });
     motionPreview.frame = (dt, origin) => {
       const frame = spin.advance(dt, origin);
       elapsed += dt;
-      if (elapsed >= 0.1) {
+      if (frame.flicks !== displayedFlicks || elapsed >= 0.1) {
+        displayedFlicks = frame.flicks;
         elapsed = 0;
         const { speed, verticalSpeed, spinning, flicks, landed } = frame;
         setDisplay({

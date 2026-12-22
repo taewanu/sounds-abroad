@@ -183,6 +183,11 @@ test('motion waits for touch, moves only the camera and restores it on Stop', ()
   expect(scene.camera.position.length()).toBeCloseTo(distance - 0.55, 2);
   expect(screen.getByRole('status').textContent).toContain('Landed in');
   expect(props.onEmphasisChange.mock.lastCall?.[0]).toMatchObject({ kind: 'motion' });
+  for (const acceleration of [7, -7, 7]) samples(3, 0, acceleration);
+  for (const acceleration of [-7, 7, -7, 7]) {
+    samples(3, 0, acceleration);
+    expect(screen.getByText(acceleration > 0 ? 'Right' : 'Left')).toBeTruthy();
+  }
   fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
   samples(25, -3);
   expect(scene.camera.position.equals(before)).toBe(true);
