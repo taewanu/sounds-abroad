@@ -108,7 +108,7 @@ function SceneContent() {
   const pickRef = useRef<PickNamedCountry | null>(null);
   const hoverRef = useRef<HoverPointer>(NO_HOVER_POINTER);
   const emphasisedCode =
-    emphasis.kind === 'promise' ? emphasis.code : emphasis.kind === 'rest' ? selectedCode : null;
+    'code' in emphasis ? emphasis.code : emphasis.kind === 'rest' ? selectedCode : null;
   const emphasisedIsoNum =
     emphasisedCode !== null ? (ISO_BY_CODE.get(emphasisedCode) ?? null) : null;
 
@@ -185,8 +185,7 @@ function SceneContent() {
           emphasisedIsoNum={emphasisedIsoNum}
           hoverable={emphasis.kind !== 'off'}
           allowCentreLabel={
-            (emphasis.kind === 'promise' && previewCode === null) ||
-            (emphasis.kind === 'rest' && emphasis.atCentre === true)
+            emphasis.kind === 'promise' || (emphasis.kind === 'rest' && emphasis.atCentre === true)
           }
           pickRef={pickRef}
           hoverRef={hoverRef}

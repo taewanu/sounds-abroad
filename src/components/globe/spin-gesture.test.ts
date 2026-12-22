@@ -58,7 +58,7 @@ test('preview and return use the snap spring without changing the landing or ste
     settleAz: azOf('jp'),
     settleEl: elOf('jp'),
   });
-  expect(emphasisOf(preview.state)).toEqual({ kind: 'promise', code: 'jp' });
+  expect(emphasisOf(preview.state)).toEqual({ kind: 'preview', code: 'jp' });
   const frame = reduce(preview.state, { type: 'frame', dt: 1 / 60, rng: half }, CFG);
   expect(frame.state.az).not.toBe(start.az);
   const back = reduce(frame.state, { type: 'cameraPreview', code: null }, CFG);
@@ -283,16 +283,24 @@ test('a press still inside the tap distance promises nothing, so the resting cou
   expect(emphasisOf(state).kind).toBe('rest');
 });
 
-test('a drag that returns inside the tap distance withdraws its promise, since its release steps', () => {
-  const returned = run(initGestureState(DENSE), [
-    down(1, 100, 100),
-    move(1, 160, 100, 10),
-    move(1, 104, 100, 20),
-  ]).state;
+test.each(['mouse', 'touch', 'pen'])(
+  'a %s drag keeps its target and zoom on returning to the press',
+  (pointerType) => {
+    const { state } = run(initGestureState(DENSE), [
+      down(1, 100, 100, 0, { pointerType, named: START }),
+      move(1, 160, 100, 100),
+      move(1, 100, 100, 200),
+      ...frames(60),
+    ]);
+    expect(emphasisOf(state)).toEqual({ kind: 'promise', code: DENSE });
 
-  expect(returned.dragTarget).toBeNull();
-  expect(emphasisOf(returned)).toEqual({ kind: 'rest' });
-});
+    const released = reduce(state, up(1, 100, 100, 1300, 'left'), CFG);
+    expect(released.commands).toContainEqual(
+      expect.objectContaining({ kind: 'settle', code: DENSE, viaTap: false }),
+    );
+    expect(emphasisOf(released.state).kind).toBe('rest');
+  },
+);
 
 test('a slow mouse drag gives a small neighbouring outline room beyond the click threshold', () => {
   const start = initGestureState('be');
@@ -624,18 +632,25 @@ test('a pointer cancel mid-drag lands on the promised country without a history 
   expect(emphasisOf(state).kind).toBe('rest');
 });
 
-test('a slow release under read mode lands nowhere and the next frame parks the globe', () => {
-  const dragged = run(initGestureState(DENSE), drag(12), FAIR).state;
-
+test.each([
+  up(1, 100, 100, 290, 'left'),
+  up(1, 220, 100, 290, 'left'),
+  { type: 'pointerCancel', id: 1 } as const,
+])('$type while reading resumes the selected view on close (case %#)', (end) => {
+  const start = initGestureState(DENSE);
+  const dragged = run(start, drag(12), FAIR).state;
   const { state, commands } = run(
     dragged,
-    [release(12), ...frames(10)],
+    [move(1, 100, 100, 210), end, ...frames(10)],
     cfg({ fair: true, readMode: true }),
   );
 
   expect(landings(commands)).toEqual([]);
-  expect(state.mode).toBe('idle');
-  expect(state.settledCode).toBe(DENSE);
+  expect(state.az).toBe(dragged.az);
+  const resumed = run(state, frames(180), FAIR);
+  expect(resumed.state.mode).toBe('idle');
+  expect(resumed.state.settledCode).toBe(DENSE);
+  expect(resumed.state.az).toBeCloseTo(start.az);
 });
 
 test('an external landing during a drag withdraws the promise', () => {
@@ -874,10 +889,17 @@ test('a touch tap steps by its half even where a mouse hovered a country before'
   expect(state.settledCode).toBe(ringOf(START, -1)[0]);
 });
 
-test('a secondary-button click steps by its half rather than selecting', () => {
-  const { state } = run(initGestureState(START), click(pointedEast(), 'left', { button: 2 }));
+test.each([1, 2])('button %i cannot grab, rotate or step the globe', (button) => {
+  const start = initGestureState(START);
+  const { state, commands } = run(start, [
+    down(1, 100, 100, 0, { button, named: pointedEast() }),
+    move(1, 140, 100, 200),
+    up(1, 140, 100, 300, 'left'),
+    ...click(pointedEast(), 'left', { button }),
+  ]);
 
-  expect(state.settledCode).toBe(ringOf(START, -1)[0]);
+  expect(commands).toEqual([]);
+  expect(state).toEqual(start);
 });
 
 test('a click that stops a fling steps, since a flick names nothing', () => {
@@ -1011,17 +1033,16 @@ test('a fast release past the tap distance threshold flings instead of stepping'
   expect(landings(commands)).toEqual([]);
 });
 
-test('a drag that returns within the tap distance threshold steps rather than flings', () => {
+test('a fast return inside the tap distance still flings', () => {
   const { state, commands } = run(initGestureState(START), [
     down(1, 100, 100),
     move(1, 160, 100, 10),
-    move(1, 104, 100, 20),
-    up(1, 104, 100, 20, 'right'),
+    move(1, 104, 100, 30),
+    up(1, 104, 100, 30, 'right'),
   ]);
 
-  expect(state.mode).toBe('settle');
-  expect(landings(commands)).toHaveLength(1);
-  expect(turn(azOf(START), state.settleAz)).toBeGreaterThan(0);
+  expect(state.mode).toBe('fling');
+  expect(landings(commands)).toEqual([]);
 });
 
 test('a tap during an in-flight settle steps on from where that settle was heading', () => {

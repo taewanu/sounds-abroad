@@ -8,9 +8,8 @@ import type { Emphasis } from './spin-gesture';
 
 const DEG = Math.PI / 180;
 
-// Every value below is provisional until tuned on a device.
-// The linear gain at the lens axis while a drag promises a country.
 export const LENS_DRAG_MAGNIFY = 2.4;
+export const LENS_TOUCH_MAGNIFY = 2.8;
 // The gain on the selected country at rest, kept clearly weaker than the drag gain so
 // "you are here" never reads as a promise.
 export const LENS_REST_MAGNIFY = 1.2;
@@ -23,9 +22,15 @@ export const LENS_RAMP_OUT_MS = 400;
 
 // The gain the lens heads for. Reduced motion asks for no distortion, so the lens
 // stays off while the label and the fill keep naming the country.
-export function lensTarget(emphasis: Emphasis['kind'], reducedMotion: boolean): number {
+export function lensTarget(
+  emphasis: Emphasis['kind'],
+  reducedMotion: boolean,
+  coarsePointer = false,
+): number {
   if (reducedMotion || emphasis === 'off') return 1;
-  return emphasis === 'promise' ? LENS_DRAG_MAGNIFY : LENS_REST_MAGNIFY;
+  if (emphasis === 'preview') return LENS_DRAG_MAGNIFY;
+  if (emphasis === 'rest') return LENS_REST_MAGNIFY;
+  return coarsePointer ? LENS_TOUCH_MAGNIFY : LENS_DRAG_MAGNIFY;
 }
 
 // The magnified angular distance for a point `theta` radians off the axis. The

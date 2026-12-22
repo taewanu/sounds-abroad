@@ -68,7 +68,7 @@ const beatOf = (getByTestId: (id: string) => HTMLElement) =>
 afterEach(() => {
   vi.restoreAllMocks();
   localStorage.clear();
-  globeChartStore.setState({ lastSettle: { via: 'external', changed: false } });
+  globeChartStore.setState({ readMode: false, lastSettle: { via: 'external', changed: false } });
   act(() => {
     tourBridge.setState({ globeStatus: 'loading', tourDone: false, countryListOpen: false });
   });
@@ -360,6 +360,15 @@ describe('TourHost', () => {
     document.body.removeChild(sheet);
   });
 
+  test('a secondary press leaves the drag hint visible', () => {
+    stubMatchMedia(false);
+    const { getByTestId } = renderHost();
+    makeGlobeReady();
+    const globe = render(<canvas />).container.querySelector('canvas')!;
+    fireEvent.pointerDown(globe, { pointerId: 1, button: 2 });
+    expect(getByTestId('tour-flick-hint')).toBeTruthy();
+  });
+
   test('a press on another control cannot block the globe click that restores the hand', () => {
     stubMatchMedia(false);
     const { queryByTestId } = renderHost();
@@ -381,6 +390,19 @@ describe('TourHost', () => {
     expect(queryByTestId('tour-flick-hint')).toBeTruthy();
   });
 
+  test('opening the chart during a drag restores the hand on release without a landing', () => {
+    stubMatchMedia(false);
+    const { queryByTestId } = renderHost();
+    makeGlobeReady();
+    const globe = render(<canvas />).container.querySelector('canvas')!;
+    fireEvent.pointerDown(globe, { pointerId: 1, clientX: 100 });
+    fireEvent.pointerMove(globe, { pointerId: 1, clientX: 180 });
+    expect(queryByTestId('tour-flick-hint')).toBeNull();
+    globeChartStore.getState().setReadMode(true);
+    fireEvent.pointerUp(globe, { pointerId: 1, clientX: 100 });
+    expect(queryByTestId('tour-flick-hint')).toBeTruthy();
+  });
+
   test('a click without a landing restores the hand while a released spin waits for its landing', () => {
     stubMatchMedia(false);
     const { queryByTestId } = renderHost();
@@ -388,13 +410,15 @@ describe('TourHost', () => {
 
     const globe = render(<canvas />).container.querySelector('canvas')!;
     fireEvent.pointerDown(globe, { pointerId: 1, clientX: 100 });
+    fireEvent.pointerMove(globe, { pointerId: 2, clientX: 180 });
     fireEvent.pointerUp(globe, { pointerId: 2, clientX: 100 });
     expect(queryByTestId('tour-flick-hint')).toBeNull();
     fireEvent.pointerUp(globe, { pointerId: 1, clientX: 104 });
     expect(queryByTestId('tour-flick-hint')).toBeTruthy();
 
     fireEvent.pointerDown(globe, { pointerId: 1, clientX: 100 });
-    fireEvent.pointerUp(globe, { pointerId: 1, clientX: 180 });
+    fireEvent.pointerMove(globe, { pointerId: 1, clientX: 180 });
+    fireEvent.pointerUp(globe, { pointerId: 1, clientX: 100 });
     expect(queryByTestId('tour-flick-hint')).toBeNull();
   });
 });

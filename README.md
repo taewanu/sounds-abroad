@@ -9,13 +9,13 @@ Spin the globe and hear what's charting in 167 countries and territories.
 <img src="docs/media/hero.png" alt="Thailand at rest on the globe above its Top Songs chart and Local Gem" width="300" />
 <img src="docs/media/drag.png" alt="Thailand magnified during a slow drag, with Laos and Cambodia still in view" width="300" />
 
-_Drag the globe until Thailand comes into focus. Release to open [Thailand’s chart](https://soundsabroad.app/c/th), then play the Local Gem._
+_Drag slowly to bring Thailand into focus. On a phone, the centre zooms in further to help you aim. Release to open [Thailand’s chart](https://soundsabroad.app/c/th), then play the Local Gem._
 
 </div>
 
 ## Find a song
 
-- **Pick a place.** Drag slowly and release on the country named at the centre. Flick to discover somewhere else, click a country with a mouse, or open the country picker to search by name or filter by region.
+- **Pick a place.** Drag the globe to magnify the country at the centre. You can pause or drag back without losing the zoom. Release slowly to open its chart. Flick to discover somewhere else, click a country with a mouse, or open the country picker to search by name or filter by region.
 - **Compare charts.** Top Songs shows up to 100 tracks. Switch from **Most played** to **Only here** to find songs that appear on just one country's songs chart. Local Apple Music playlists have their own tabs where available.
 - **Listen.** Start with the **Local Gem** or play any available preview. Some songs include a sourced note on why they're charting. Open a song in Apple Music or follow its Spotify link, which falls back to search when an exact match is unavailable.
 

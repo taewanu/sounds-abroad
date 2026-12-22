@@ -12,6 +12,7 @@ import {
   LENS_DRAG_MAGNIFY,
   LENS_RADIUS,
   LENS_REST_MAGNIFY,
+  LENS_TOUCH_MAGNIFY,
   lensPoint,
   lensTarget,
   lensUniforms,
@@ -22,6 +23,15 @@ import {
 } from './country-lens';
 
 describe('lensTarget', () => {
+  test('a coarse pointer increases drag magnification only', () => {
+    expect(lensTarget('promise', false, false)).toBe(2.4);
+    expect(lensTarget('promise', false, true)).toBe(2.8);
+    expect(lensTarget('preview', false, true)).toBe(2.4);
+    expect(lensTarget('rest', false, true)).toBe(1.2);
+    expect(lensTarget('off', false, true)).toBe(1);
+    expect(lensTarget('promise', true, true)).toBe(1);
+  });
+
   test('a promise magnifies more strongly than the resting emphasis, which still magnifies', () => {
     expect(lensTarget('promise', false)).toBeGreaterThan(lensTarget('rest', false));
     expect(lensTarget('rest', false)).toBeGreaterThan(1);
@@ -51,7 +61,7 @@ describe('magnifiedAngle', () => {
     expect(magnifiedAngle(theta, LENS_DRAG_MAGNIFY) / theta).toBeCloseTo(LENS_DRAG_MAGNIFY, 3);
   });
 
-  test.each([LENS_REST_MAGNIFY, LENS_DRAG_MAGNIFY])(
+  test.each([LENS_REST_MAGNIFY, LENS_DRAG_MAGNIFY, LENS_TOUCH_MAGNIFY])(
     'never folds the lens over itself at a gain of %s',
     (magnification) => {
       const angles = Array.from({ length: 101 }, (_, i) => (i / 100) * LENS_RADIUS);
@@ -99,7 +109,7 @@ describe('lensPoint', () => {
 describe('unlensPoint', () => {
   const axis = new Vector3(0, 0, 1);
 
-  test.each([LENS_REST_MAGNIFY, LENS_DRAG_MAGNIFY])(
+  test.each([LENS_REST_MAGNIFY, LENS_DRAG_MAGNIFY, LENS_TOUCH_MAGNIFY])(
     'returns every point inside the lens to where it was before a gain of %s moved it',
     (magnification) => {
       for (const fraction of [0.01, 0.25, 0.5, 0.9]) {
