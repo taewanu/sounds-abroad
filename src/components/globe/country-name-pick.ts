@@ -69,14 +69,20 @@ export function projectLabelPoint(
   return [((lensedAt.x + 1) / 2) * size.width, ((1 - lensedAt.y) / 2) * size.height];
 }
 
-export function inScreenBounds([x, y]: readonly [number, number], bounds: ScreenBounds): boolean {
+export function inScreenBounds(
+  [x, y]: readonly [number, number],
+  bounds: ScreenBounds,
+  label?: LabelSize,
+): boolean {
+  const halfWidth = label ? label.offsetWidth / 2 : 0;
+  const halfHeight = label ? label.offsetHeight / 2 : 0;
   return (
     bounds.right > bounds.left &&
     bounds.bottom > bounds.top &&
-    x >= bounds.left &&
-    x <= bounds.right &&
-    y >= bounds.top &&
-    y <= bounds.bottom
+    x - halfWidth >= bounds.left &&
+    x + halfWidth <= bounds.right &&
+    y - halfHeight >= bounds.top &&
+    y + halfHeight <= bounds.bottom
   );
 }
 
@@ -107,7 +113,8 @@ export function labelPosition(
 ): { name: ScreenPoint; marker?: ScreenPoint } | null {
   if (facesCamera(anchor, camera.position)) {
     const point = projectLabelPoint(anchor, camera, size, magnify);
-    if (inScreenBounds(point, bounds)) {
+    const anchoredName = cursor === 'centre' && !needsMarker ? label : undefined;
+    if (inScreenBounds(point, bounds, anchoredName)) {
       return needsMarker
         ? { marker: point, name: offsetName(point, bounds, label) }
         : { name: point };

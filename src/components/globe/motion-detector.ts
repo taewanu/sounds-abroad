@@ -125,12 +125,11 @@ function calibrate(values: number[], start: number, stop: number) {
   const median = values[Math.floor(values.length / 2)];
   const centre = Math.max(high - radius, Math.min(low + radius, median));
   return (degrees: number, previous: number) => {
-    if (degrees >= low && degrees <= high) return 0;
     const delta = degrees - centre;
     const threshold = delta * previous > 0 ? stop : start;
-    if (Math.abs(delta) <= threshold) return 0;
-    const amount = (Math.abs(delta) - radius) / (FULL_TILT - radius);
-    return amount <= 0 ? 0 : Math.sign(delta) * Math.min(1, amount);
+    const distance = Math.abs(delta);
+    if (distance <= threshold + 1e-9) return 0;
+    return Math.sign(delta) * Math.min(1, (distance - stop) / (FULL_TILT - stop));
   };
 }
 
@@ -199,8 +198,8 @@ export function createMotionDetector(): (sample: MotionSample) => MotionReading 
       grip = {
         tilt: 0,
         pitch: 0,
-        horizontal: calibrate(hold.rolls, 4.5, 3.5),
-        vertical: calibrate(hold.pitches, 8, 5),
+        horizontal: calibrate(hold.rolls, 7, 6),
+        vertical: calibrate(hold.pitches, 10, 8),
         flick: createFlickDetector(),
       };
       hold = undefined;

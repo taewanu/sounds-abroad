@@ -40,8 +40,8 @@ test('calibration requires a steady grip and uses that grip as neutral', () => {
   for (let i = 0; i < 20; i++) expect(read(i % 2 ? -6 : 6)).toEqual(waiting);
   expect(hold(8)).toEqual(rest);
   expect(read(10, 0.4)).toEqual(rest);
-  expect(read(16).tilt).toBeGreaterThan(0.4);
-  expect(read(0).tilt).toBeLessThan(-0.4);
+  expect(read(16).tilt).toBeCloseTo(0.25);
+  expect(read(0).tilt).toBeCloseTo(-0.25);
   expect(read(8)).toEqual(rest);
 });
 
@@ -184,37 +184,50 @@ test.each([-1, 1])('steering starts deliberately and stops closer to the grip (%
   const read = calibratedPhone();
   const move = (roll: number, pitch: number) => read(55 + sign * pitch, sign * roll);
 
-  expect(move(4.3, 7.5)).toEqual(rest);
-  expect(move(8, 0).tilt).toBeCloseTo(sign * (5.5 / 11.5));
-  expect(move(4, 0).tilt * sign).toBeGreaterThan(0);
-  expect(move(3.4, 0)).toEqual(rest);
-  expect(move(4, 0)).toEqual(rest);
-  expect(move(0, 8.5).pitch * sign).toBeGreaterThan(0);
-  expect(move(0, 6).pitch * sign).toBeGreaterThan(0);
-  expect(move(0, 4.9)).toEqual(rest);
-  expect(move(0, 6)).toEqual(rest);
-  move(10, 10);
-  expect(move(-4, -6)).toEqual(rest);
+  expect(move(7, 10)).toEqual(rest);
+  expect(move(14, 0).tilt).toBeCloseTo(sign);
+  expect(move(6.5, 0).tilt).toBeCloseTo(sign / 16);
+  expect(move(6, 0)).toEqual(rest);
+  expect(move(6.5, 0)).toEqual(rest);
+  expect(move(0, 14).pitch).toBeCloseTo(sign);
+  expect(move(0, 9).pitch).toBeCloseTo(sign / 6);
+  expect(move(0, 8)).toEqual(rest);
+  expect(move(0, 9)).toEqual(rest);
+  move(11, 12);
+  expect(move(-6.5, -9)).toEqual(rest);
 });
+
+test.each([-1, 1])(
+  'a held tilt steers until both axes return near the calibrated grip (%i)',
+  (sign) => {
+    const read = calibratedPhone();
+    for (let i = 0; i < 100; i++) {
+      const held = read(55 + 11 * sign, 10 * sign);
+      expect(held.tilt).toBeCloseTo(sign / 2);
+      expect(held.pitch).toBeCloseTo(sign / 2);
+    }
+    expect(read(55 + 7 * sign, 5 * sign)).toEqual(rest);
+  },
+);
 
 test('a weak secondary tilt neither deflects steering nor persists after a turn', () => {
   const read = calibratedPhone();
-  expect(read(69, 5).tilt).toBe(0);
-  expect(read(55, 4)).toEqual(rest);
-  expect(read(69, 8).tilt).toBeGreaterThan(0.4);
-  expect(read(61, 14).pitch).toBe(0);
-  expect(read(61)).toEqual(rest);
+  expect(read(69, 8).tilt).toBe(0);
+  expect(read(55, 6.5)).toEqual(rest);
+  expect(read(69, 10).tilt).toBeCloseTo(0.5);
+  expect(read(64, 14).pitch).toBe(0);
+  expect(read(64)).toEqual(rest);
 });
 
 test.each([0, 90, 180, 270])('pitch and roll are relative to the grip at %i degrees', (angle) => {
   for (const polarity of [1, -1]) {
     const read = calibratedPhone(angle, polarity);
     expect(read(56, 2)).toEqual(rest);
-    expect(read(44).pitch).toBeLessThan(-0.5);
-    expect(read(65).pitch).toBeGreaterThan(0.5);
-    const diagonal = read(45, 10);
-    expect(diagonal.pitch).toBeLessThan(-0.5);
-    expect(diagonal.tilt).toBeGreaterThan(0.5);
+    expect(read(44).pitch).toBeCloseTo(-0.5);
+    expect(read(66).pitch).toBeCloseTo(0.5);
+    const diagonal = read(44, 10);
+    expect(diagonal.pitch).toBeCloseTo(-0.5);
+    expect(diagonal.tilt).toBeCloseTo(0.5);
     expect(read(55)).toEqual(rest);
   }
 });

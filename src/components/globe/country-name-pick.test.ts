@@ -29,6 +29,18 @@ test('a visible label stays on its magnified land as the pointer moves', () => {
   ).toEqual({ name: projectLabelPoint(anchor, camera, size, 1.2) });
 });
 
+test('a centred country keeps its full name visible when zoom moves the anchor to the edge', () => {
+  const view = camera.clone();
+  const anchor = new Vector3(0.36, 0, Math.sqrt(1 - 0.36 ** 2));
+  const entry = { anchor, needsMarker: false };
+  const edge = { ...bounds, right: 460 };
+  const place = () => labelPosition(entry, view, size, 1, edge, 'centre', label);
+  expect(place()).toEqual({ name: projectLabelPoint(anchor, view, size, 1) });
+  view.zoom = 1.35;
+  view.updateProjectionMatrix();
+  expect(place()).toEqual({ name: [300, 300] });
+});
+
 test('a selected name without a hover stays at its anchor or hides when occluded', () => {
   expect(
     labelPosition({ anchor: facing, needsMarker: false }, camera, size, 1, bounds, null, label),

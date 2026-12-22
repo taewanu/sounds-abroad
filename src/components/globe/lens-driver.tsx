@@ -8,33 +8,43 @@ import {
   lensUniforms,
   rampToward,
 } from './country-lens';
+import { motionPreview } from './motion-spin';
 import type { Emphasis } from './spin-gesture';
 
-// Under this gap the ramp lands on its target, so a lens switched off ends at a gain of
-// exactly 1 and the shader skips it.
-const LAND_GAP = 1e-3;
+const MOTION_ZOOM = 1.35;
+const MOTION_ZOOM_MS = 350;
+
+function ease(current: number, target: number, duration: number, dt: number) {
+  const next = rampToward(current, target, duration, dt);
+  return Math.abs(next - target) < 1e-3 ? target : next;
+}
 
 interface LensDriverProps {
   emphasis: Emphasis['kind'];
   reducedMotion: boolean;
 }
 
-// Ramps the lens gain toward what the emphasis asks for and aims the lens at the
-// centre of the view. Mounted after the spin controls, so it reads this frame's
-// camera rather than the last one's.
+// Run after the spin controls so the lens follows the current camera.
 export function LensDriver({ emphasis, reducedMotion }: LensDriverProps) {
   const coarsePointer = useCoarsePointer();
   useFrame(({ camera }, dt) => {
     const { uLensAxis, uLensMagnify } = lensUniforms;
+    const motion = motionPreview.frame !== null;
+    const zoom =
+      motion && !reducedMotion
+        ? ease(camera.zoom, emphasis === 'motion' ? MOTION_ZOOM : 1, MOTION_ZOOM_MS, dt)
+        : 1;
+    if (camera.zoom !== zoom) {
+      camera.zoom = zoom;
+      camera.updateProjectionMatrix();
+    }
+
     const target = lensTarget(emphasis, reducedMotion, coarsePointer);
     const current = uLensMagnify.value;
-    const next = rampToward(
-      current,
-      target,
-      target > current ? LENS_RAMP_IN_MS : LENS_RAMP_OUT_MS,
-      dt,
-    );
-    uLensMagnify.value = reducedMotion || Math.abs(next - target) < LAND_GAP ? target : next;
+    uLensMagnify.value =
+      motion || reducedMotion
+        ? 1
+        : ease(current, target, target > current ? LENS_RAMP_IN_MS : LENS_RAMP_OUT_MS, dt);
     uLensAxis.value.copy(camera.position).normalize();
   });
 

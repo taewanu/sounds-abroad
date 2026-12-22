@@ -23,10 +23,10 @@ import {
 } from './country-lens';
 
 describe('lensTarget', () => {
-  test('motion uses drag zoom while moving and resting zoom when stopped', () => {
+  test('motion keeps the local magnifier off during movement and at rest', () => {
     for (const coarse of [true, false]) {
-      expect(lensTarget('motion', false, coarse)).toBe(lensTarget('promise', false, coarse));
-      expect(lensTarget('motion-rest', false, coarse)).toBe(LENS_REST_MAGNIFY);
+      expect(lensTarget('motion', false, coarse)).toBe(1);
+      expect(lensTarget('motion-rest', false, coarse)).toBe(1);
     }
   });
 
