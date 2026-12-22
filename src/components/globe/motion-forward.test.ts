@@ -108,6 +108,103 @@ test('one outlier cannot inflate the confirmed strength of a forward push', () =
   expect(turns).toEqual([5]);
 });
 
+function landscape(angle: number, locked: boolean, polarity: number, hz: number, start = 65) {
+  const detect = createMotionDetector();
+  const edge = angle === 90 ? 1 : -1;
+  let time = 0;
+  const turns: number[] = [];
+  const read = (pitch: number, push = 0, lift = 0, side = 0, paused = false) => {
+    const radians = (pitch * Math.PI) / 180;
+    const vector = (vertical: number) => ({
+      x: polarity * edge * (push + vertical * Math.sin(radians)),
+      y: -polarity * edge * side,
+      z: polarity * vertical * Math.cos(radians),
+    });
+    time += 1000 / hz;
+    const result = detect(
+      { time, angle: locked ? 0 : angle, gravity: vector(9.8 + lift), acceleration: vector(lift) },
+      paused,
+    );
+    if (result.forward) turns.push(result.forward);
+    return result.flick;
+  };
+  read(0);
+  for (let i = 0; i < hz / 2; i++) read(start);
+  return { read, turns };
+}
+
+test.each([30, 60, 120])(
+  'the leading long edge can start a spin as the wrist bends at %i Hz',
+  (hz) => {
+    for (const angle of [90, 270])
+      for (const locked of [false, true])
+        for (const sign of [-1, 1])
+          for (const start of [30, 65, 85]) {
+            const { read, turns } = landscape(angle, locked, sign, hz, start);
+            const flicks = [];
+            for (let i = 0; i < hz * 0.4; i++) {
+              const t = (i + 0.5) / hz;
+              const phase = (t * Math.PI) / 0.1;
+              const pitch = start - 25 * Math.sin((t * Math.PI) / 0.4) ** 2;
+              flicks.push(read(pitch, (t < 0.2 ? 6 : -6) * Math.sin(phase)));
+            }
+            expect(flicks.filter(Boolean)).toEqual([]);
+            expect(turns).toHaveLength(1);
+          }
+  },
+);
+
+test.each([false, true])(
+  'a wrist bend alone or a straight lift cannot trigger a spin with portrait lock %s',
+  (locked) => {
+    for (const lift of [0, 7]) {
+      const { read, turns } = landscape(90, locked, 1, 60);
+      const flicks = Array.from({ length: 12 }, (_, i) => read(65 - 2 * i, 0, lift));
+      expect(flicks.filter(Boolean)).toEqual([]);
+      expect(turns).toEqual([]);
+    }
+  },
+);
+
+test('an upward lift with a small forward component is not a snap', () => {
+  const { read, turns } = phone(90, 65);
+  for (let i = 0; i < 6; i++) read(2, 7);
+  expect(turns).toEqual([]);
+});
+
+test('a fast return between sparse readings cannot add another spin', () => {
+  const { read, turns } = landscape(90, false, 1, 30);
+  for (let i = 0; i < 9; i++) {
+    const phase = (i + 0.5) / 9;
+    read(
+      65 - 25 * Math.sin(Math.PI * phase) ** 2,
+      (phase < 0.5 ? 10 : -10) * Math.sin(4 * Math.PI * phase),
+    );
+  }
+  expect(turns).toHaveLength(1);
+});
+
+test('a touch interrupts a wrist snap before launch', () => {
+  const { read, turns } = landscape(270, true, 1, 60);
+  for (let i = 0; i < 6; i++) read(65 - i * 2, 6, 0, 0, i === 1);
+  expect(turns).toEqual([]);
+});
+
+test('a bent wrist can add to a light push but slow steering cannot', () => {
+  for (const bend of [0, 0.1, 2]) {
+    const { read, turns } = landscape(270, false, -1, 60);
+    for (let i = 1; i <= 6; i++) read(65 - i * bend, 2.7);
+    expect(turns).toHaveLength(bend === 2 ? 1 : 0);
+  }
+});
+
+test('a lateral flick stays lateral when the phone is held sideways under portrait lock', () => {
+  const { read, turns } = landscape(270, true, -1, 60);
+  const flicks = Array.from({ length: 6 }, () => read(65, 0, 0, -6));
+  expect(flicks.filter(Boolean)).toEqual([-1]);
+  expect(turns).toEqual([]);
+});
+
 test('a touch cancels an unfinished forward push', () => {
   const { read, turns } = phone();
   read(7);

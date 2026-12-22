@@ -86,13 +86,27 @@ function trackImpulse(start: number, speed = 0, peak = 0, previousSpeed = 0) {
   };
 }
 
+function gripAngle(angle: number, { x, y, z }: Vector) {
+  // Portrait lock can leave the long edge pointing up while the screen angle stays at zero.
+  if (angle % 180 === 0 && Math.abs(x) > Math.max(3.5, 1.7 * Math.abs(y)) && Math.abs(z) > 0.5)
+    return x * z > 0 ? 90 : 270;
+  return angle;
+}
+
 function createForwardDetector() {
   let armed = true;
   let quietSince: number | undefined;
   let speed = 0;
-  let push: { start: number; last: number; peak: number } | undefined;
+  let push: { start: number; last: number; peak: number; pitch?: number } | undefined;
 
-  return (time: number, dt: number, away: number, force: number | null) => {
+  return (
+    time: number,
+    dt: number,
+    away: number,
+    force: number | null,
+    pitch?: number,
+    horizontal = away,
+  ) => {
     if (
       force === null ||
       dt > MAX_PUSH_GAP_MS ||
@@ -127,7 +141,7 @@ function createForwardDetector() {
     }
 
     if (!push || time - push.start > MAX_PUSH_GAP_MS) {
-      push = { start: time, last: away, peak: 0 };
+      push = { start: time, last: away, peak: 0, pitch };
       return;
     }
     const elapsed = time - push.start;
@@ -136,9 +150,22 @@ function createForwardDetector() {
     if (elapsed < LAUNCH_MS) return;
     const high = Math.max(previous, away);
     const comparable = Math.min(previous, away) * 2.1 >= high;
-    if (comparable && high >= LAUNCH_PEAK && (previous + away) / 2 >= LAUNCH_AVERAGE)
+    const snap =
+      pitch !== undefined &&
+      push.pitch !== undefined &&
+      push.pitch - pitch >= Math.max(3, 0.075 * elapsed) &&
+      Math.min(previous, away) >= 2.4;
+    if (comparable && (snap || (high >= LAUNCH_PEAK && (previous + away) / 2 >= LAUNCH_AVERAGE)))
       push.peak = Math.max(push.peak, high);
-    if (!push.peak || speed < 0.1 || (comparable && away > previous && elapsed + dt < 45)) return;
+    // A steep grip can start almost vertically before the wrist turns the edge away.
+    if (horizontal < (snap ? 0.08 : 0.6) * force) return;
+    const oneSample = (push.peak * dt) / 1000;
+    if (
+      !push.peak ||
+      speed < Math.max(0.1, oneSample) ||
+      (comparable && away > previous && elapsed + dt < 45)
+    )
+      return;
     const peak = push.peak;
     armed = false;
     push = undefined;
@@ -356,6 +383,7 @@ export function createMotionDetector(): (
 ) => MotionReading {
   let previousTime = 0;
   let previousAngle = 0;
+  let orientation = 0;
   let hold: { start: number; rolls: number[]; pitches: number[] } | undefined;
   let polarity = 1;
   let grip:
@@ -387,7 +415,12 @@ export function createMotionDetector(): (
     previousTime = time;
     previousAngle = angle;
 
-    const radians = (angle * Math.PI) / 180;
+    if (!grip) {
+      const next = gripAngle(angle, gravity);
+      if (orientation !== next) hold = undefined;
+      orientation = next;
+    }
+    const radians = (orientation * Math.PI) / 180;
     const cos = Math.cos(radians);
     const sin = Math.sin(radians);
     const ax = acceleration?.x ?? 0;
@@ -424,22 +457,24 @@ export function createMotionDetector(): (
     }
     if (touchPaused) grip.flick = undefined;
     else grip.flick ??= createFlickDetector(time - elapsed);
-    const flick =
-      grip.flick?.(
-        time,
-        polarity * (ax * cos - ay * sin),
-        acceleration ? force : null,
-        roll,
-        pitch,
-      ) ?? noFlick;
-    // A forward push follows the screen's top edge when flat and goes into the display when upright.
+    const side = polarity * (ax * cos - ay * sin);
+    const flick = grip.flick?.(time, side, acceleration ? force : null, roll, pitch) ?? noFlick;
     const up = ax * sin + ay * cos;
     const span = Math.hypot(y, z);
+    const away = span > 1 ? (up * z - az * y) / span : 0;
+    const landscape = orientation % 180 !== 0;
+    const leadingEdge =
+      landscape &&
+      Math.abs(up) >= 0.7 * force &&
+      Math.abs(side) < 0.35 * force &&
+      polarity * up * away >= 0;
     const forward = grip.forward(
       time,
       elapsed,
-      span > 1 ? (up * z - az * y) / span : 0,
+      leadingEdge ? Math.sign(polarity * up) * Math.hypot(up, az) : away,
       acceleration && !touchPaused ? force : null,
+      landscape ? pitch : undefined,
+      away,
     );
     grip.tilt = grip.horizontal(roll, grip.tilt);
     grip.pitch = grip.vertical(pitch, grip.pitch);
