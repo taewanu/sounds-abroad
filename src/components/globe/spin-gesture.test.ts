@@ -283,16 +283,24 @@ test('a press still inside the tap distance promises nothing, so the resting cou
   expect(emphasisOf(state).kind).toBe('rest');
 });
 
-test('a drag that returns inside the tap distance withdraws its promise, since its release steps', () => {
-  const returned = run(initGestureState(DENSE), [
-    down(1, 100, 100),
-    move(1, 160, 100, 10),
-    move(1, 104, 100, 20),
-  ]).state;
+test.each(['mouse', 'touch', 'pen'])(
+  'a %s drag keeps its target and zoom on returning to the press',
+  (pointerType) => {
+    const { state } = run(initGestureState(DENSE), [
+      down(1, 100, 100, 0, { pointerType, named: START }),
+      move(1, 160, 100, 100),
+      move(1, 100, 100, 200),
+      ...frames(60),
+    ]);
+    expect(emphasisOf(state)).toEqual({ kind: 'promise', code: DENSE });
 
-  expect(returned.dragTarget).toBeNull();
-  expect(emphasisOf(returned)).toEqual({ kind: 'rest' });
-});
+    const released = reduce(state, up(1, 100, 100, 1300, 'left'), CFG);
+    expect(released.commands).toContainEqual(
+      expect.objectContaining({ kind: 'settle', code: DENSE, viaTap: false }),
+    );
+    expect(emphasisOf(released.state).kind).toBe('rest');
+  },
+);
 
 test('a slow mouse drag gives a small neighbouring outline room beyond the click threshold', () => {
   const start = initGestureState('be');
@@ -1011,17 +1019,16 @@ test('a fast release past the tap distance threshold flings instead of stepping'
   expect(landings(commands)).toEqual([]);
 });
 
-test('a drag that returns within the tap distance threshold steps rather than flings', () => {
+test('a fast return inside the tap distance still flings', () => {
   const { state, commands } = run(initGestureState(START), [
     down(1, 100, 100),
     move(1, 160, 100, 10),
-    move(1, 104, 100, 20),
-    up(1, 104, 100, 20, 'right'),
+    move(1, 104, 100, 30),
+    up(1, 104, 100, 30, 'right'),
   ]);
 
-  expect(state.mode).toBe('settle');
-  expect(landings(commands)).toHaveLength(1);
-  expect(turn(azOf(START), state.settleAz)).toBeGreaterThan(0);
+  expect(state.mode).toBe('fling');
+  expect(landings(commands)).toEqual([]);
 });
 
 test('a tap during an in-flight settle steps on from where that settle was heading', () => {

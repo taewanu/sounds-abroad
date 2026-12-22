@@ -388,13 +388,15 @@ describe('TourHost', () => {
 
     const globe = render(<canvas />).container.querySelector('canvas')!;
     fireEvent.pointerDown(globe, { pointerId: 1, clientX: 100 });
+    fireEvent.pointerMove(globe, { pointerId: 2, clientX: 180 });
     fireEvent.pointerUp(globe, { pointerId: 2, clientX: 100 });
     expect(queryByTestId('tour-flick-hint')).toBeNull();
     fireEvent.pointerUp(globe, { pointerId: 1, clientX: 104 });
     expect(queryByTestId('tour-flick-hint')).toBeTruthy();
 
     fireEvent.pointerDown(globe, { pointerId: 1, clientX: 100 });
-    fireEvent.pointerUp(globe, { pointerId: 1, clientX: 180 });
+    fireEvent.pointerMove(globe, { pointerId: 1, clientX: 180 });
+    fireEvent.pointerUp(globe, { pointerId: 1, clientX: 100 });
     expect(queryByTestId('tour-flick-hint')).toBeNull();
   });
 });

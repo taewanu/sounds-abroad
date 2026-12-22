@@ -394,7 +394,9 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       s.lastX = event.x;
       s.lastY = event.y;
       s.lastT = event.t;
-      s.dragTarget = isTap({ x: s.downX, y: s.downY }, event) ? null : centredAt(s, cfg);
+      if (s.dragTarget !== null || !isTap({ x: s.downX, y: s.downY }, event)) {
+        s.dragTarget = centredAt(s, cfg);
+      }
       break;
     }
 
@@ -405,7 +407,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       s.dragTarget = null;
       commands.push({ kind: 'releasePointer', id: event.id });
 
-      if (isTap({ x: s.downX, y: s.downY }, event)) {
+      if (promised === null && isTap({ x: s.downX, y: s.downY }, event)) {
         if (s.pointedCode === null) runStep(s, commands, cfg, event.side);
         else runPick(s, commands, cfg, s.pointedCode);
       } else {

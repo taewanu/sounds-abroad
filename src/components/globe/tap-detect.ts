@@ -1,4 +1,4 @@
-export const TAP_MAX_PX = 8; // press-to-release drift under which a gesture is a tap
+export const TAP_MAX_PX = 8;
 
 export interface Point {
   x: number;
