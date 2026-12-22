@@ -60,6 +60,14 @@ function click(pointer: typeof mouse) {
   fireEvent.pointerUp(canvas, pointer);
 }
 
+test('motion needs visible land even when the canvas is ready', () => {
+  const props = controlProps();
+  const { rerender } = render(<SpinSnapControls {...props} />);
+  expect(motionPreview.canStart?.()).toBe(false);
+  rerender(<SpinSnapControls {...props} countryIndex={index} />);
+  expect(motionPreview.canStart?.()).toBe(true);
+});
+
 test('motion waits for touch, moves only the camera and restores it on Stop', () => {
   vi.useFakeTimers();
   vi.stubGlobal('isSecureContext', true);
@@ -74,7 +82,7 @@ test('motion waits for touch, moves only the camera and restores it on Stop', ()
   const props = controlProps();
   render(
     <>
-      <SpinSnapControls {...props} />
+      <SpinSnapControls {...props} countryIndex={index} />
       <MotionPreview onDismiss={vi.fn()} />
     </>,
   );

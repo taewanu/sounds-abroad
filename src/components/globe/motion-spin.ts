@@ -1,9 +1,8 @@
-import type { MotionReading } from './motion-detector';
-import { RELEASE_SPEED } from './spin-gesture';
+import { type MotionReading, STALE_MS } from './motion-detector';
 
 const MAX_STEER_SPEED = 1.6;
 const ACCELERATION = 4;
-const FLICK_SPEED = RELEASE_SPEED * 1.2;
+const FLICK_SPEED = 8.4;
 
 export function createMotionSpin() {
   let offset = 0;
@@ -27,7 +26,7 @@ export function createMotionSpin() {
       }
     },
     advance(seconds: number, friction: number) {
-      const dt = Math.min(seconds, 0.05);
+      const dt = Math.min(seconds, STALE_MS / 1000);
       if (spinning) {
         speed *= Math.exp(-friction * dt);
         if (Math.abs(speed) < 0.2) {

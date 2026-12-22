@@ -40,7 +40,8 @@ function createFlickDetector() {
       direction = 0;
       quietSince = undefined;
       strongSince = undefined;
-      return { ready: true, tilt, flick };
+      if (tilt === 0) launched = false;
+      return { ready: true, tilt: launched ? 0 : tilt, flick };
     }
 
     if (force <= STILL_ACCELERATION && tilt === 0) {

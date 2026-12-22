@@ -545,6 +545,21 @@ describe('ChartScreen', () => {
     expect(replaceState).not.toHaveBeenCalled();
   });
 
+  test('Back to a motion link keeps the active player mounted', () => {
+    audioEngine.reset();
+    mockPathname.value = countryPath(DRAW_2);
+    mockSearchParams.value = new URLSearchParams('motion=1');
+    const { rerender } = renderChartScreen(REDRAW_CHARTS, DRAW_2);
+    expect(screen.getByRole('button', { name: 'Enable' })).toBeTruthy();
+    mockSearchParams.value = new URLSearchParams();
+    rerender(<ChartScreen charts={REDRAW_CHARTS} />);
+    fireEvent.keyDown(document.body, { code: 'Space' });
+    const pause = screen.getByRole('button', { name: 'Pause preview of ' + REDRAW_START });
+    mockSearchParams.value = new URLSearchParams('motion=1');
+    rerender(<ChartScreen charts={REDRAW_CHARTS} />);
+    expect(screen.queryByRole('button', { name: 'Pause preview of ' + REDRAW_START })).toBe(pause);
+  });
+
   test('the mini-player stays usable when back navigation opens a pending market', () => {
     audioEngine.reset();
     const { rerender } = renderChartScreen(REDRAW_CHARTS, DRAW_2);
@@ -738,6 +753,16 @@ describe('ChartScreen globe coupling', () => {
     });
 
     expect(screen.queryByRole('button', { name: 'Reopen chart' })).toBeNull();
+  });
+
+  test('Shuffle still plays a track from the idle motion preview', () => {
+    mockPathname.value = countryPath(CODE_US);
+    mockSearchParams.value = new URLSearchParams('motion=1');
+    renderChartScreen(CHARTS, CODE_US);
+    act(() => {
+      globeChartStore.getState().shuffleTo(CODE_BR);
+    });
+    expect(screen.getByRole('button', { name: 'Reopen chart' })).toBeTruthy();
   });
 
   test("a shuffle landing plays the drawn country's Local Gem", () => {

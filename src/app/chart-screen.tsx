@@ -135,20 +135,16 @@ export function ChartScreen({ charts }: ChartScreenProps) {
     setPickerCharts(pickerCharts);
   }, [charts.countries]);
 
-  if (countryCode === null) return null;
-  if (
+  const motionLink =
     searchParams.get('motion') === '1' &&
     !rawMode &&
     !rawChart &&
     !rawCc &&
-    pathCode === countryCode
-  ) {
-    return (
-      <MotionPreview
-        onDismiss={() => window.history.replaceState(null, '', countryPath(countryCode))}
-      />
-    );
-  }
+    pathCode !== null &&
+    pathCode === countryCode;
+  const [preview, setPreview] = useState(motionLink);
+  if (preview && !motionLink) setPreview(false);
+  if (countryCode === null) return null;
   const country = pendingCountry ?? charts.countries[countryCode];
   const urlChart = chartFromUrl(rawChart, country);
   // What the URL would have to carry to already name this chart, so the
@@ -164,6 +160,7 @@ export function ChartScreen({ charts }: ChartScreenProps) {
   return (
     <AudioStoreProvider>
       <ChartScreenInner
+        preview={preview && motionLink}
         country={country}
         countryCode={countryCode}
         charts={charts}
@@ -181,6 +178,7 @@ export function ChartScreen({ charts }: ChartScreenProps) {
 }
 
 function ChartScreenInner({
+  preview,
   country,
   countryCode,
   charts,
@@ -194,6 +192,7 @@ function ChartScreenInner({
   urlChart: ChartRef;
   urlMode: ChartMode;
   urlIsCanonical: boolean;
+  preview: boolean;
 }) {
   // Which question the songs chart is answering. Held here, not in the sheet,
   // because next and prev step against the same rows the screen shows: were the
@@ -379,6 +378,7 @@ function ChartScreenInner({
   );
 
   useEffect(() => {
+    if (preview) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code !== 'Space') return;
       if (e.altKey || e.ctrlKey || e.metaKey) return;
@@ -410,7 +410,7 @@ function ChartScreenInner({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [audioStore, tracksOf, countryCode, chart.ref, mode]);
+  }, [audioStore, tracksOf, countryCode, chart.ref, mode, preview]);
 
   // Hidden sheet has no on-screen affordance; the next pointerdown anywhere
   // restores it.
@@ -851,6 +851,14 @@ function ChartScreenInner({
     }
   });
   useEffect(() => globeChartStore.subscribe(onGlobeSignal), []);
+
+  if (preview && !currentTrack) {
+    return (
+      <MotionPreview
+        onDismiss={() => window.history.replaceState(null, '', countryPath(countryCode))}
+      />
+    );
+  }
 
   return (
     <>

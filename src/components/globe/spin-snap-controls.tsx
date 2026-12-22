@@ -60,6 +60,7 @@ export function SpinSnapControls({
 
   useLayoutEffect(() => {
     motionPreview.canStart = () =>
+      configRef.current.countryIndex.length > 0 &&
       sim.current.mode === 'idle' &&
       sim.current.activePointerId === null &&
       !configRef.current.readMode &&

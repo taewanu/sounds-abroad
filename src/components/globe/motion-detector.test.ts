@@ -74,6 +74,7 @@ test('one push launches once and suppresses the stronger brake until steady at n
   hold();
   const sequence = [-2, -6, -7, -8, 0, 14, 15, 13, 0, -8, -9, -8];
   expect(sequence.map((x) => read(0, x).flick).filter(Boolean)).toEqual([-1]);
+  expect(hold(15, null)).toEqual(rest);
   expect(hold(15)).toEqual(rest);
   for (const x of [7, 8, 7]) expect(read(15, x)).toEqual(rest);
   hold();

@@ -47,7 +47,8 @@ export function MotionPreview({ onDismiss }: { onDismiss: () => void }) {
     if (prefersReducedMotion()) return stop('Motion preview is off with Reduce Motion.');
     if (tourBridge.getState().globeStatus !== 'ready')
       return stop('Globe unavailable. Try again when it loads.');
-    if (!motionPreview.canStart?.()) return stop('Wait for the globe to stop, then tap Enable.');
+    if (!motionPreview.canStart?.())
+      return stop('Wait until the map is visible and still, then tap Enable.');
     const detect = createMotionDetector();
     const spin = createMotionSpin();
     let phase: Phase = 'starting';
