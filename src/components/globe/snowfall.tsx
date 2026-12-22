@@ -22,9 +22,17 @@ const fragmentShader = `
   void main() {
     vec2 p = gl_PointCoord * 2. - 1.;
     float r = length(p);
+    vec3 color = vec3(.84, .94, 1.);
     float mask = 1. - smoothstep(.2, 1., r);
     if (detail.y < .5) {
       mask = 1. - smoothstep(.18, 1., length(vec2(1.65 * p.x + .38 * p.y, p.y)));
+    } else if (detail.y > 3.5) {
+      // A crisp, irregular crust with a cool shadow under the sunlit edge.
+      float a = atan(p.y, p.x) + detail.z;
+      float edge = r + .09 * sin(5. * a) + .05 * sin(9. * a);
+      float aa = max(.025, .5 * fwidth(edge));
+      mask = 1. - smoothstep(.83 - aa, .83 + aa, edge);
+      color = mix(vec3(.58, .76, .91), vec3(.9, .96, 1.), 1. - smoothstep(-.1, .85, p.y));
     } else if (detail.y > 2.5) {
       mask = exp(-3.5 * r * r) * (1. - smoothstep(.75, 1., r));
     } else if (detail.y > 1.5) {
@@ -35,7 +43,7 @@ const fragmentShader = `
       float branch = abs(arm.x - arm.y - .43) + max(0., arm.y - .22);
       mask = (1. - smoothstep(.025, .15, min(arm.y, branch))) * (1. - smoothstep(.76, 1., r));
     }
-    gl_FragColor = vec4(.84, .94, 1., mask * detail.x);
+    gl_FragColor = vec4(color, mask * detail.x);
   }
 `;
 

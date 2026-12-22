@@ -98,6 +98,8 @@ export function createSnowfall() {
   const uniforms = { time: { value: 0 }, pixels: { value: 0 } };
   const rotation = new Quaternion();
   const previous = new Quaternion();
+  const airflow = new Vector3();
+  const axis = new Vector3();
 
   function update(camera: Camera, pixels: number, delta: number) {
     const distance = camera.position.length();
@@ -109,17 +111,30 @@ export function createSnowfall() {
     const time = (uniforms.time.value += dt);
     uniforms.pixels.value = (pixels * scale) / 2;
 
-    // The camera orbits a fixed sphere. Only settled flakes follow its apparent rotation.
+    // Invert the camera orbit to get the spin seen by the listener.
     rotation.copy(camera.quaternion).invert().multiply(previous);
     const spin = first ? 0 : (2 * Math.acos(Math.min(1, Math.abs(rotation.w)))) / delta;
     previous.copy(camera.quaternion);
 
+    // Keep the shortest rotation across the camera seam and let the wake outlast a flick.
+    airflow.multiplyScalar(Math.exp(-2.1 * dt));
+    if (spin > 0.001) {
+      axis.set(rotation.x, rotation.y, rotation.z).normalize();
+      if (rotation.w < 0) axis.negate();
+      // Tilt the flow so snow above the rim sweeps in the direction of the drag.
+      axis.z = 0.2 * axis.z - 0.8 * axis.y - 0.3 * axis.x;
+      airflow.addScaledVector(axis, Math.min(spin, 12) * dt * 2.8).clampLength(0, 4);
+    }
+    const swirl = airflow.length();
+    axis.copy(airflow).normalize();
+
     for (let i = 0; i < flakes.length; i++) {
       const f = flakes[i];
       const p = f.position;
-      const h = (distance - f.depth) / scale + 0.08;
-      const w = h * aspect + 0.08;
-      if (first || p.y < -h || time >= f.meltAt || p.z > distance - 0.5) {
+      const belowView = p.y < -(distance - p.z) / scale - 0.08;
+      if (first || belowView || time >= f.meltAt || p.z > distance - 0.5) {
+        const h = (distance - f.depth) / scale + 0.08;
+        const w = h * aspect + 0.08;
         // Stagger re-entry after a spin releases many flakes together.
         const y = first ? (Math.random() * 2 - 1) * h : h + Math.random() * 0.9;
         p.set((Math.random() * 2 - 1) * w, y, f.depth);
@@ -127,13 +142,22 @@ export function createSnowfall() {
         f.meltAt = Infinity;
         if (first && p.lengthSq() < 1) p.y = Math.sqrt(1 - p.x * p.x - p.z * p.z);
       }
-      if (f.state === 'falling' && Math.abs(p.x) > w) p.x = -Math.sign(p.x) * w;
+      if (f.state !== 'resting' && swirl > 0.005) {
+        const coupling = Math.max(0, 1 - (p.length() - 1) / 1.25);
+        const drift = f.state === 'loose' ? 0.45 : 0.65 + 0.7 * f.grip;
+        p.applyAxisAngle(axis, swirl * dt * coupling * drift);
+      }
+      if (f.state === 'falling') {
+        const edge = ((distance - p.z) / scale + 0.08) * aspect + 0.08;
+        if (Math.abs(p.x) > edge) p.x = -Math.sign(p.x) * edge;
+      }
       advanceSnow(f, rotation, spin, time, dt);
       p.toArray(positions, 3 * i);
       const settled = f.state === 'resting';
-      const targetSize = settled ? f.size * 2.4 : f.size;
+      const targetSize = settled ? f.size * 1.85 : f.size;
       details[4 * i] += (targetSize - details[4 * i]) * sizeBlend;
-      details[4 * i + 1] = f.opacity * Math.min(1, f.meltAt - time);
+      details[4 * i + 1] = (settled ? 1 : f.opacity) * Math.min(1, f.meltAt - time);
+      details[4 * i + 2] = settled ? 4 : f.shape;
     }
   }
   return { positions, details, material: { uniforms }, update, flakes };

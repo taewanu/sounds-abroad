@@ -168,7 +168,6 @@ function SceneContent() {
       <ambientLight intensity={0.5} />
       <directionalLight position={[5, 3, 5]} intensity={1.2} />
       <AspectCameraFit snowing={snowing} />
-      <StarBackdrop />
       <mesh>
         <sphereGeometry args={[1, 64, 64]} />
         <meshStandardMaterial color="#0a1a2a" roughness={0.95} metalness={0.05} />
@@ -193,6 +192,7 @@ function SceneContent() {
         hoverRef={hoverRef}
       />
       <LensDriver emphasis={emphasis.kind} reducedMotion={reducedMotion} />
+      <StarBackdrop fixed={snowing} />
       {snowing && <Snowfall />}
       {outlines && (
         <CountryLayers

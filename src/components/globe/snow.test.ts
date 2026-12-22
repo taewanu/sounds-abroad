@@ -48,3 +48,36 @@ test('settled flakes return above the globe even when it stays still', () => {
   expect(flake.state).toBe('falling');
   expect(flake.position.y).toBeGreaterThan(1);
 });
+
+test.each([-1, 1])(
+  'a spin carries nearby snow around the rim and the air gradually stills (%i)',
+  (direction) => {
+    const camera = new PerspectiveCamera(55, 1);
+    camera.position.z = 3.5;
+    const snow = createSnowfall();
+    const frame = () => snow.update(camera, 800, 1 / 30);
+    frame();
+    const [near, far] = snow.flakes;
+    function sample() {
+      near.position.set(0, 1.1, 0.45);
+      far.position.set(0, 1.1, -2.5);
+      for (const f of [near, far]) {
+        f.state = 'falling';
+        f.wind = 0;
+        f.phase = 0;
+        f.grip = 0.5;
+      }
+      frame();
+      return direction * (near.position.x - far.position.x);
+    }
+    expect(sample()).toBeCloseTo(0);
+    camera.rotation.y = -direction * 0.35;
+    const gust = sample();
+    expect(gust).toBeGreaterThan(0.02);
+    const afterRelease = sample();
+    expect(afterRelease).toBeGreaterThan(0);
+    expect(afterRelease).toBeLessThan(gust);
+    for (let i = 0; i < 100; i++) frame();
+    expect(sample()).toBeCloseTo(0, 5);
+  },
+);
