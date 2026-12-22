@@ -13,6 +13,7 @@ export type MotionReading = {
   pitch: number;
   flick: -1 | 0 | 1;
   continuous?: boolean;
+  forward?: number;
   quiet: boolean;
 };
 
@@ -82,6 +83,66 @@ function trackImpulse(start: number, speed = 0, peak = 0, previousSpeed = 0) {
     ) {
       return { opposite, brakePeak, launchSpeed };
     }
+  };
+}
+
+function createForwardDetector() {
+  let armed = true;
+  let quietSince: number | undefined;
+  let speed = 0;
+  let push: { start: number; last: number; peak: number } | undefined;
+
+  return (time: number, dt: number, away: number, force: number | null) => {
+    if (
+      force === null ||
+      dt > MAX_PUSH_GAP_MS ||
+      (force > STILL_ACCELERATION && Math.abs(away) < 0.8 * force)
+    ) {
+      speed = 0;
+      armed = false;
+      push = undefined;
+      quietSince = undefined;
+      return;
+    }
+    if (dt <= 0) return;
+
+    if (force <= STILL_ACCELERATION) {
+      quietSince ??= time;
+      // A phone coasting back toward the user can register zero acceleration.
+      const rest = speed < -MIN_REVERSE_SPEED ? STALE_MS : MAX_PUSH_GAP_MS;
+      if (time - quietSince >= rest) {
+        armed = true;
+        speed = 0;
+      }
+    } else {
+      quietSince = undefined;
+      speed += (away * dt) / 1000;
+      if (speed < -MIN_REVERSE_SPEED) armed = true;
+    }
+
+    if (!armed) return;
+    if (away <= STILL_ACCELERATION) {
+      push = undefined;
+      return;
+    }
+
+    if (!push || time - push.start > MAX_PUSH_GAP_MS) {
+      push = { start: time, last: away, peak: 0 };
+      return;
+    }
+    const elapsed = time - push.start;
+    const previous = push.last;
+    push.last = away;
+    if (elapsed < LAUNCH_MS) return;
+    const high = Math.max(previous, away);
+    const comparable = Math.min(previous, away) * 2.1 >= high;
+    if (comparable && high >= LAUNCH_PEAK && (previous + away) / 2 >= LAUNCH_AVERAGE)
+      push.peak = Math.max(push.peak, high);
+    if (!push.peak || speed < 0.1 || (comparable && away > previous && elapsed + dt < 45)) return;
+    const peak = push.peak;
+    armed = false;
+    push = undefined;
+    return peak;
   };
 }
 
@@ -303,6 +364,7 @@ export function createMotionDetector(): (
         pitch: number;
         horizontal: ReturnType<typeof calibrate>;
         vertical: ReturnType<typeof calibrate>;
+        forward: ReturnType<typeof createForwardDetector>;
         flick?: ReturnType<typeof createFlickDetector>;
       }
     | undefined;
@@ -317,6 +379,7 @@ export function createMotionDetector(): (
     }
     if (!gravity) {
       if (!grip) return waiting;
+      grip.forward(time, elapsed, 0, null);
       grip.flick?.(time, 0, null, 0, 0);
       grip.tilt = grip.pitch = 0;
       return { ready: true, tilt: 0, pitch: 0, flick: 0, quiet: false };
@@ -353,6 +416,7 @@ export function createMotionDetector(): (
       grip = {
         tilt: 0,
         pitch: 0,
+        forward: createForwardDetector(),
         horizontal: calibrate(hold.rolls, 7, 6),
         vertical: calibrate(hold.pitches, 10, 8),
       };
@@ -368,6 +432,15 @@ export function createMotionDetector(): (
         roll,
         pitch,
       ) ?? noFlick;
+    // A forward push follows the screen's top edge when flat and goes into the display when upright.
+    const up = ax * sin + ay * cos;
+    const span = Math.hypot(y, z);
+    const forward = grip.forward(
+      time,
+      elapsed,
+      span > 1 ? (up * z - az * y) / span : 0,
+      acceleration && !touchPaused ? force : null,
+    );
     grip.tilt = grip.horizontal(roll, grip.tilt);
     grip.pitch = grip.vertical(pitch, grip.pitch);
     if (Math.abs(grip.tilt) < MIN_SECONDARY_RATIO * Math.abs(grip.pitch)) grip.tilt = 0;
@@ -377,6 +450,7 @@ export function createMotionDetector(): (
       tilt: grip.tilt,
       pitch: grip.pitch,
       ...flick,
+      forward,
       quiet: force <= STILL_ACCELERATION,
     };
   };

@@ -41,11 +41,11 @@ test('shows land direction separately from speed and distinguishes missing accel
   rerender(<MotionPanel {...idle} phase="active" speed={-1.25} canFlick />);
   expect(screen.getByText('Left')).toBeTruthy();
   expect(screen.getByText('1.25 rad/s')).toBeTruthy();
-  expect(screen.getByRole('status').textContent).toContain('Sideways flicks · 0');
+  expect(screen.getByRole('status').textContent).toContain('Flicks · 0');
 
   rerender(<MotionPanel {...idle} phase="active" speed={0.75} canFlick flicks={1} />);
   expect(screen.getByText('Right')).toBeTruthy();
-  expect(screen.getByRole('status').textContent).toContain('Sideways flicks · 1');
+  expect(screen.getByRole('status').textContent).toContain('Flicks · 1');
 });
 
 test.each([
@@ -72,7 +72,7 @@ test('keeps the direction visible during a fast spin and clears the label when s
   );
   expect(screen.getByRole('heading', { name: 'Left · Fast spin' })).toBeTruthy();
   expect(screen.getByText('Left')).toBeTruthy();
-  expect(screen.getByRole('status').textContent).toContain('Sideways flicks · 1');
+  expect(screen.getByRole('status').textContent).toContain('Flicks · 1');
   rerender(<MotionPanel {...idle} phase="active" speed={-1} canFlick flicks={1} />);
   expect(screen.getByRole('heading', { name: 'Left' })).toBeTruthy();
 });

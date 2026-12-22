@@ -48,11 +48,11 @@ export function MotionPanel({
     active: magnitude === 0 ? 'Neutral' : directions.at(octant),
   };
   const guidance = {
-    off: 'Tilt in any direction. Flick sideways to spin.',
+    off: 'Tilt to steer. Flick sideways or push forward to spin.',
     starting: 'Allow motion access if prompted.',
     calibrating: 'Hold still until Neutral appears.',
     paused: 'Return to your starting angle to resume.',
-    active: canFlick ? `Sideways flicks · ${flicks} · Tap to pause` : 'Tilt only. Tap to pause.',
+    active: canFlick ? `Flicks · ${flicks} · Tap to pause` : 'Tilt only. Tap to pause.',
   };
 
   return (

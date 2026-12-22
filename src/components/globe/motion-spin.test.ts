@@ -9,6 +9,54 @@ const destination = { az: -2, el: -0.4, code: 'target' };
 const rest = { ready: true, tilt: 0, pitch: 0, flick: 0, quiet: true } as const;
 const draw = () => destination;
 
+test('a light boost preserves the distance left in a strong spin', () => {
+  function travel(boost: boolean) {
+    const spin = createMotionSpin((previous) => ({ ...destination, az: previous ? -1 : 0.3 }));
+    spin.steer({ ...rest, forward: 12 });
+    const start = { ...origin, az: 0 };
+    let frame = spin.advance(1 / 60, start);
+    for (let i = 1; i < 400 && frame.spinning; i++) {
+      if (i === 15 && boost) spin.steer({ ...rest, forward: 4 });
+      frame = spin.advance(1 / 60, start);
+    }
+    expect(frame.landed).toBe(destination.code);
+    expect(Math.cos(frame.az - 0.3)).toBeCloseTo(1);
+    return -frame.az;
+  }
+  expect(travel(true)).toBeGreaterThanOrEqual(travel(false));
+});
+
+test('a stronger push travels farther and lands on the drawn country', () => {
+  const distances = [4, 8, 12].map((forward) => {
+    const spin = createMotionSpin(draw);
+    spin.steer({ ...rest, forward });
+    let frame = spin.advance(0.02, origin);
+    expect(frame.spinning).toBe(true);
+    for (let i = 0; i < 250 && frame.spinning; i++) frame = spin.advance(0.02, origin);
+    expect(frame.landed).toBe(destination.code);
+    expect(Math.cos(frame.az - destination.az)).toBeCloseTo(1);
+    return origin.az - frame.az;
+  });
+  expect(distances[1]).toBeGreaterThan(distances[0]);
+  expect(distances[2]).toBeGreaterThan(distances[1]);
+});
+
+test.each([-1, 1] as const)(
+  'a forward push boosts the current spin without reversing it (%i)',
+  (flick) => {
+    const spin = createMotionSpin(draw);
+    spin.steer({ ...rest, flick });
+    const first = spin.advance(0.2, origin);
+    spin.steer({ ...rest, forward: 6 });
+    const boosted = spin.advance(0.02, origin);
+    expect(flick * boosted.speed).toBeGreaterThan(flick * first.speed);
+    expect(boosted.flicks).toBe(2);
+    spin.touch(1, true);
+    spin.steer({ ...rest, forward: 12 });
+    expect(spin.advance(0.02, origin)).toMatchObject({ speed: 0, spinning: false, flicks: 2 });
+  },
+);
+
 test.each([10, 30, 60, 120])(
   'a held tilt accelerates up to a cap and neutral stops it at %i fps',
   (fps) => {

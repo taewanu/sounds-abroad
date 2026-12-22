@@ -100,14 +100,14 @@ test('motion waits for touch, moves only the camera and restores it on Stop', ()
     .spyOn(Event.prototype, 'timeStamp', 'get')
     .mockImplementation(() => performance.now());
   onTestFinished(() => clock.mockRestore());
-  function samples(count: number, x = 0, a = 0) {
+  function samples(count: number, x = 0, a = 0, forward = 0) {
     act(() => {
       for (let i = 0; i < count; i++) {
         vi.advanceTimersByTime(20);
         window.dispatchEvent(
           Object.assign(new Event('devicemotion'), {
-            accelerationIncludingGravity: { x: x + a, y: 0, z: 9.5 },
-            acceleration: { x: a, y: 0, z: 0 },
+            accelerationIncludingGravity: { x: x + a, y: forward, z: 9.5 },
+            acceleration: { x: a, y: forward, z: 0 },
           }),
         );
         frame(scene, 0.02);
@@ -143,11 +143,11 @@ test('motion waits for touch, moves only the camera and restores it on Stop', ()
   samples(5, 0, -7);
   samples(5, 0, 7);
   expect(screen.getByText('Left')).toBeTruthy();
-  expect(screen.getByRole('status').textContent).toContain('Sideways flicks · 1');
+  expect(screen.getByRole('status').textContent).toContain('Flicks · 1');
   expect(props.onEmphasisChange).toHaveBeenLastCalledWith({ kind: 'motion', code: null });
   samples(5, 0, 7);
   expect(screen.getByText('Right')).toBeTruthy();
-  expect(screen.getByRole('status').textContent).toContain('Sideways flicks · 2');
+  expect(screen.getByRole('status').textContent).toContain('Flicks · 2');
   const dialog = screen.getByRole('dialog');
   const caught = scene.camera.position.clone();
   const finger = { pointerId: 9, pointerType: 'touch', button: 0 };
@@ -158,7 +158,7 @@ test('motion waits for touch, moves only the camera and restores it on Stop', ()
   fireEvent.pointerUp(dialog, finger);
   samples(1);
   samples(10, 0, -2);
-  expect(screen.getByRole('status').textContent).toContain('Sideways flicks · 2');
+  expect(screen.getByRole('status').textContent).toContain('Flicks · 2');
   expect(scene.camera.position.equals(caught)).toBe(true);
   fireEvent.pointerDown(dialog, finger);
   samples(12, -3);
@@ -177,7 +177,9 @@ test('motion waits for touch, moves only the camera and restores it on Stop', ()
   samples(10, -3);
   expect(scene.camera.position.equals(held)).toBe(true);
   samples(25);
-  samples(5, 0, 7);
+  samples(5, 0, 0, 7);
+  samples(5, 0, 0, -7);
+  expect(screen.getByRole('status').textContent).toContain('Flicks · 3');
   samples(65);
   expect(scene.camera.position.length()).toBeCloseTo(distance - 0.3, 2);
   samples(105);
