@@ -2303,7 +2303,7 @@ describe('ChartScreen stepping past the eager rows', () => {
 
   // Only the first country's chart runs deeper; any other answers that its
   // chart ends where the payload does.
-  function stubTailFetch() {
+  function stubTailFetch(tracks = TAIL_ROWS, publishedAt = DEEP_CHARTS.lastUpdated) {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: string | URL | Request) =>
@@ -2312,9 +2312,15 @@ describe('ChartScreen stepping past the eager rows', () => {
               JSON.stringify({
                 code: DEEP_CODE,
                 lastUpdated: '2026-07-22T00:00:00.000Z',
-                tracks: TAIL_ROWS,
+                tracks,
               }),
-              { status: 200, headers: { 'content-type': 'application/json' } },
+              {
+                status: 200,
+                headers: {
+                  'content-type': 'application/json',
+                  'x-chart-published-at': String(Date.parse(publishedAt)),
+                },
+              },
             )
           : new Response('', { status: 404 }),
       ),
@@ -2387,6 +2393,170 @@ describe('ChartScreen stepping past the eager rows', () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
+  });
+
+  const card = {
+    lead: 'An award brought listeners back.',
+    tag: 'Award win',
+    claim: 'why-charting' as const,
+    sources: ['https://example.com/story'],
+    generatedAt: DEEP_CHARTS.lastUpdated,
+  };
+
+  function playSharedTrack() {
+    stubObserver();
+    const charts = structuredClone(DEEP_CHARTS);
+    charts.countries[AWAY_CODE].tracks[0] = {
+      ...deepTrack(1, 3),
+      name: ' DEEP  3 ',
+      artist: 'deep artist 3',
+      commentary: card,
+    };
+    const view = renderChartScreen(charts, DEEP_CODE);
+    play('Deep 2', 'Deep artist 2');
+    next();
+    return view;
+  }
+
+  function tapBadge() {
+    fireEvent.click(screen.getByRole('button', { name: /why this track is trending/i }));
+  }
+
+  test('the badge restores a shared track hidden by the current mode', async () => {
+    const { container } = playSharedTrack();
+    await waitFor(() => expect(container.querySelector('[data-rank="3"]')).not.toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Only here' }));
+    await waitFor(() => expect(container.querySelector('[data-rank="3"]')).toBeNull());
+    const reads = tailsRead();
+
+    tapBadge();
+
+    expect(screen.getByRole('button', { name: 'Most played', pressed: true })).toBeDefined();
+    expect(
+      await screen.findByRole('button', {
+        expanded: true,
+        name: (name) => name.includes(card.lead),
+      }),
+    ).toBeDefined();
+    expect(tailsRead()).toEqual(reads);
+  });
+
+  function holdBackgroundFlush() {
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'requestAnimationFrame', 'cancelAnimationFrame'],
+    });
+    onTestFinished(() => {
+      vi.useRealTimers();
+    });
+  }
+
+  test('the badge waits for a shared row before focusing and scrolling to its card', async () => {
+    holdBackgroundFlush();
+    const { container } = playSharedTrack();
+    await act(async () => {});
+    expect(container.querySelector('[data-rank="3"]')).toBeNull();
+    tapBadge();
+    await act(() => vi.advanceTimersByTimeAsync(35));
+    expect(container.querySelector('[data-rank][inert]')).toBeNull();
+
+    await act(() => vi.advanceTimersByTimeAsync(65));
+    const row = container.querySelector('[data-rank="3"]')!;
+    expect(row.hasAttribute('data-commentary-card')).toBe(true);
+    expect(row.textContent).toContain(card.lead);
+    const reveal = vi.spyOn(row, 'scrollIntoView');
+    await act(() => vi.advanceTimersByTimeAsync(35));
+    expect(reveal).toHaveBeenCalled();
+    expect(tailsRead()).toEqual([DEEP_CODE]);
+  });
+
+  test('returning to a track after skipping it does not revive a pending badge tap', async () => {
+    holdBackgroundFlush();
+    const { container } = playSharedTrack();
+    await act(async () => {});
+    tapBadge();
+    await act(async () => next());
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(container.querySelector('[data-rank="4"]')).not.toBeNull();
+    prev();
+
+    expect(screen.getByRole('button', { name: /why this track is trending/i })).toBeDefined();
+    expect(container.querySelector('[data-commentary-card]')).toBeNull();
+  });
+
+  test('artist and title stay distinct when either contains the separator', async () => {
+    const { reach } = stubObserver();
+    const charts = structuredClone(DEEP_CHARTS);
+    charts.countries[AWAY_CODE].tracks[0] = {
+      ...deepTrack(1, 3),
+      artist: 'A|B',
+      name: 'C',
+      commentary: card,
+    };
+    stubTailFetch([{ ...TAIL_ROWS[0], artist: 'A', name: 'B|C' }]);
+    renderChartScreen(charts, DEEP_CODE);
+    await act(async () => reach());
+    expect(screen.getByText('B|C')).toBeDefined();
+    expect(screen.queryByText(card.lead)).toBeNull();
+  });
+
+  test('a later chart publication cannot inherit a retired card from an open tab', async () => {
+    const { reach } = stubObserver();
+    const charts = structuredClone(DEEP_CHARTS);
+    charts.countries[AWAY_CODE].tracks[0] = { ...TAIL_ROWS[0], rank: 1, commentary: card };
+    stubTailFetch(TAIL_ROWS, '2026-08-06T00:00:00Z');
+    const { container } = renderChartScreen(charts, DEEP_CODE);
+    await act(async () => reach());
+    expect(container.querySelector('[data-rank="3"]')?.textContent).toContain(TAIL_ROWS[0].name);
+    expect(screen.queryByText(card.lead)).toBeNull();
+  });
+
+  test('the badge reveals the playing row without opening a missing card', async () => {
+    stubObserver();
+    const charts = structuredClone(DEEP_CHARTS);
+    charts.countries[DEEP_CODE].localGem = {
+      ...TAIL_ROWS[1],
+      commentary: { ...card, generatedAt: '2026-07-08T00:00:00Z' },
+    };
+    const { container } = renderChartScreen(charts, DEEP_CODE);
+    playGemCard(TAIL_ROWS[1]);
+    await waitFor(() => expect(container.querySelector('[data-rank="4"]')).not.toBeNull());
+    const row = container.querySelector('[data-rank="4"]')!;
+    const reveal = vi.spyOn(row, 'scrollIntoView');
+    tapBadge();
+    await waitFor(() => expect(reveal).toHaveBeenCalled());
+    expect(container.querySelector('[data-commentary-card]')).toBeNull();
+    expect(container.querySelector('[data-rank][inert]')).toBeNull();
+  });
+
+  test('deeper rows ignore cards that no longer qualify at publication', async () => {
+    const { reach } = stubObserver();
+    const charts = structuredClone(DEEP_CHARTS);
+    charts.countries[AWAY_CODE].tracks = [
+      { ...TAIL_ROWS[0], rank: 1, commentary: { ...card, claim: 'what-it-is' } },
+      { ...TAIL_ROWS[1], rank: 2, commentary: { ...card, generatedAt: '2026-07-08T00:00:00Z' } },
+    ];
+    renderChartScreen(charts, DEEP_CODE);
+    await act(async () => reach());
+
+    expect(screen.getByText(TAIL_ROWS[1].name)).toBeDefined();
+    expect(screen.queryByText(card.lead)).toBeNull();
+  });
+
+  test('a deeper row shares its Local Gem card but a matching title alone gets no card', async () => {
+    const { reach } = stubObserver();
+    const charts = structuredClone(DEEP_CHARTS);
+    charts.countries[DEEP_CODE].localGem = { ...TAIL_ROWS[1], commentary: card };
+    charts.countries[AWAY_CODE].tracks[0] = {
+      ...TAIL_ROWS[0],
+      rank: 1,
+      artist: 'Other artist',
+      commentary: card,
+    };
+    const { container } = renderChartScreen(charts, DEEP_CODE);
+    await act(async () => reach());
+
+    expect(container.querySelector('[data-rank="4"]')?.textContent).toContain(card.lead);
+    expect(container.querySelector('[data-rank="3"]')?.textContent).not.toContain(card.lead);
   });
 
   test('a most-played visit reads no deeper rows', async () => {

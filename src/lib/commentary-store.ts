@@ -1,12 +1,7 @@
 import { z } from 'zod';
 
-import { CommentarySchema, type Commentary } from './chart-schema';
+import { CommentarySchema, type ChartFile, type Commentary } from './chart-schema';
 
-/**
- * The out-of-band commentary store: a flat map from track key to one
- * human-curated blurb. Session-owned — the crawl reads it to bake into the
- * served charts but never writes it (ADR-0007).
- */
 export const CommentaryStoreSchema = z.record(z.string(), CommentarySchema);
 
 export type CommentaryStore = z.infer<typeof CommentaryStoreSchema>;
@@ -49,6 +44,29 @@ export function isBakeable(card: Commentary, now: Date): boolean {
     now.getTime() - Date.parse(card.generatedAt) < COMMENTARY_EXPIRY_MS
   );
 }
+
+function publishedTrackKey(artist: string, name: string) {
+  return JSON.stringify([normalizeForKey(artist), normalizeForKey(name)]);
+}
+
+export function publishedCommentary(charts: ChartFile) {
+  const cards = new Map<string, Commentary>();
+  const publishedAt = new Date(charts.lastUpdated);
+  for (const { valid, tracks, localGem } of Object.values(charts.countries)) {
+    if (!valid) continue;
+    for (const track of localGem ? [...tracks, localGem] : tracks) {
+      const { commentary, artist, name } = track;
+      if (!commentary || !isBakeable(commentary, publishedAt)) continue;
+      cards.set(publishedTrackKey(artist, name), commentary);
+    }
+  }
+  return {
+    publishedAt: String(publishedAt.getTime()),
+    get: (artist: string, name: string) => cards.get(publishedTrackKey(artist, name)),
+  };
+}
+
+export type PublishedCommentary = ReturnType<typeof publishedCommentary>;
 
 /** The stored blurb for a track, or null when none is on file. */
 export function commentaryForTrack(

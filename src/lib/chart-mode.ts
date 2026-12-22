@@ -34,7 +34,7 @@ export function onlyHere(tracks: readonly ChartTrack[]): ChartTrack[] {
  * rather than assumed exclusive: a chart that was never counted cannot support
  * the claim the mode's name makes.
  */
-function isOnlyHere(track: ChartTrack): boolean {
+export function isOnlyHere(track: ChartTrack): boolean {
   return track.spread === 1;
 }
 
