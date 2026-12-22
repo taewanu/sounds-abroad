@@ -276,3 +276,60 @@ test.each([{ time: 800 }, { time: 440, angle: 90 }, { time: 390 }])(
     expect(detect({ ...sample, ...change })).toEqual(waiting);
   },
 );
+
+test.each([30, 60, 120])(
+  'two still samples separate rapid pushes in either direction at %i Hz',
+  (hz) => {
+    const { read, hold } = phone();
+    hold();
+    const launches: number[] = [];
+    const push = (x: number) => {
+      const reading = read(0, x, 0, 1000 / hz);
+      if (reading.flick) launches.push(reading.flick);
+    };
+    for (const sign of [1, 1, -1, 1]) {
+      for (const strength of [5, 6, 5, 0, -8, -7, -6, 0.2, -0.2]) push(sign * strength);
+    }
+    expect(launches).toEqual([1, 1, -1, 1]);
+  },
+);
+
+test('a single quiet reading or a repeated timestamp cannot separate a push from the brake', () => {
+  const { read, hold } = phone();
+  hold();
+  expect(read(0, 5).flick).toBe(0);
+  expect(read(0, 5).flick).toBe(1);
+  read();
+  read(0, 0, 0, 0);
+  expect([-8, -8, -8].map((x) => read(0, x).flick)).toEqual([0, 0, 0]);
+});
+
+test('steady low sensor noise eventually releases a completed push', () => {
+  const { read, hold } = phone();
+  hold();
+  const motions = [6, 6, ...Array<number>(6).fill(0.9), -6, -6];
+  expect(motions.map((x) => read(0, x).flick).filter(Boolean)).toEqual([1, -1]);
+});
+
+test.each([60, 120])(
+  'a slow crossing between a push and its brake is not a release at %i Hz',
+  (hz) => {
+    const { read, hold } = phone();
+    hold();
+    const cycle = Array.from(
+      { length: 24 },
+      (_, i) => 4.5 * Math.sin((2 * Math.PI * (i + 0.5)) / 24),
+    );
+    expect(cycle.map((x) => read(0, x, 0, 1000 / hz).flick).filter(Boolean)).toEqual([1]);
+  },
+);
+
+test('an off-axis impact cannot stand in for the brake', () => {
+  const { read, hold } = phone();
+  hold();
+  expect([6, 6].map((x) => read(0, x).flick)).toEqual([0, 1]);
+  read(0, 0, 5);
+  read();
+  read();
+  expect([-6, -6].map((x) => read(0, x).flick)).toEqual([0, 0]);
+});

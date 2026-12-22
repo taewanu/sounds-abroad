@@ -112,7 +112,10 @@ test('motion waits for touch, moves only the camera and restores it on Stop', ()
   }
   samples(5);
   expect(screen.getByText('Calibrating')).toBeTruthy();
-  expect(props.onEmphasisChange).toHaveBeenLastCalledWith({ kind: 'motion', code: initial.code });
+  expect(props.onEmphasisChange).toHaveBeenLastCalledWith({
+    kind: 'motion-rest',
+    code: initial.code,
+  });
   samples(10);
   expect(screen.getByText('Neutral')).toBeTruthy();
   samples(20, -3);
@@ -128,7 +131,11 @@ test('motion waits for touch, moves only the camera and restores it on Stop', ()
   samples(5, 0, 7);
   expect(screen.getByText('Left')).toBeTruthy();
   expect(screen.getByRole('status').textContent).toContain('Sideways flicks · 1');
-  expect(props.onEmphasisChange).toHaveBeenLastCalledWith({ kind: 'off' });
+  expect(props.onEmphasisChange).toHaveBeenLastCalledWith({ kind: 'motion', code: null });
+  samples(4);
+  samples(6, 0, 7);
+  expect(screen.getByText('Right')).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toContain('Sideways flicks · 2');
   const dialog = screen.getByRole('dialog');
   const caught = scene.camera.position.clone();
   const finger = { pointerId: 9, pointerType: 'touch', button: 0 };
@@ -140,6 +147,7 @@ test('motion waits for touch, moves only the camera and restores it on Stop', ()
   samples(50, -3);
   expect(scene.camera.position.equals(caught)).toBe(true);
   expect(screen.getByText('Paused')).toBeTruthy();
+  expect(props.onEmphasisChange.mock.lastCall?.[0]).toMatchObject({ kind: 'motion-rest' });
   samples(20);
   samples(12, -3);
   expect(scene.camera.position.equals(caught)).toBe(false);
@@ -152,7 +160,7 @@ test('motion waits for touch, moves only the camera and restores it on Stop', ()
   samples(5, 0, 7);
   samples(200);
   expect(screen.getByRole('status').textContent).toContain('Landed in');
-  expect(props.onEmphasisChange.mock.lastCall?.[0]).toMatchObject({ kind: 'motion' });
+  expect(props.onEmphasisChange.mock.lastCall?.[0]).toMatchObject({ kind: 'motion-rest' });
   fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
   samples(25, -3);
   expect(scene.camera.position.equals(before)).toBe(true);

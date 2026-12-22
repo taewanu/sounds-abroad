@@ -23,9 +23,14 @@ import {
 } from './country-lens';
 
 describe('lensTarget', () => {
-  test('a coarse pointer increases drag magnification only', () => {
-    expect(lensTarget('motion', false, true)).toBe(1);
-    expect(lensTarget('motion', false, false)).toBe(1);
+  test('motion uses drag zoom while moving and resting zoom when stopped', () => {
+    for (const coarse of [true, false]) {
+      expect(lensTarget('motion', false, coarse)).toBe(lensTarget('promise', false, coarse));
+      expect(lensTarget('motion-rest', false, coarse)).toBe(LENS_REST_MAGNIFY);
+    }
+  });
+
+  test('a coarse pointer increases drag magnification without changing hover or rest', () => {
     expect(lensTarget('promise', false, false)).toBe(2.4);
     expect(lensTarget('promise', false, true)).toBe(2.8);
     expect(lensTarget('preview', false, true)).toBe(2.4);
@@ -39,14 +44,14 @@ describe('lensTarget', () => {
     expect(lensTarget('rest', false)).toBeGreaterThan(1);
   });
 
-  test('a flick too fast to read switches the lens off', () => {
+  test('a touch fling too fast to read switches the lens off', () => {
     expect(lensTarget('off', false)).toBe(1);
   });
 
   test('reduced motion switches the lens off for every emphasis', () => {
-    const emphases = ['promise', 'rest', 'off'] as const;
+    const emphases = ['promise', 'rest', 'off', 'motion', 'motion-rest'] as const;
 
-    expect(emphases.map((e) => lensTarget(e, true))).toEqual([1, 1, 1]);
+    for (const emphasis of emphases) expect(lensTarget(emphasis, true)).toBe(1);
   });
 });
 

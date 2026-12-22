@@ -39,18 +39,19 @@ export function createMotionSpin(draw: (previous: string | null) => Destination)
   let horizontal = 0;
   let vertical = 0;
   let spin: ReturnType<typeof rollTo> | undefined;
-  let pending = 0;
+  let pending: { direction: number; count: number } | undefined;
   let pause = 0;
   let result: string | null = null;
   let flicks = 0;
 
   const touches = new Set<number>();
-  let awaitingNeutral = false;
+  let awaitingNeutral: 'touch' | 'landing' | null = null;
 
   function brake() {
     if (spin) result = null;
     spin = undefined;
-    pending = speed = verticalSpeed = horizontal = vertical = 0;
+    pending = undefined;
+    speed = verticalSpeed = horizontal = vertical = 0;
   }
 
   return {
@@ -58,7 +59,7 @@ export function createMotionSpin(draw: (previous: string | null) => Destination)
       if (down) {
         touches.add(id);
         brake();
-        awaitingNeutral = true;
+        awaitingNeutral = 'touch';
       } else touches.delete(id);
     },
     steer({ ready, tilt, pitch, flick, quiet }: MotionReading) {
@@ -66,12 +67,18 @@ export function createMotionSpin(draw: (previous: string | null) => Destination)
         brake();
         return;
       }
-      if (touches.size || pause > 0) return;
-      if (awaitingNeutral) {
-        if (quiet && !tilt && !pitch && !flick) awaitingNeutral = false;
+      if (touches.size) return;
+      if (flick && awaitingNeutral !== 'touch') {
+        awaitingNeutral = null;
+        pause = 0;
+        pending = { direction: flick, count: (pending?.count ?? 0) + 1 };
         return;
       }
-      if (flick) pending = flick;
+      if (pause > 0) return;
+      if (awaitingNeutral) {
+        if (quiet && !tilt && !pitch && !flick) awaitingNeutral = null;
+        return;
+      }
       if (spin || pending) return;
       if (!tilt) speed = 0;
       if (!pitch) verticalSpeed = 0;
@@ -84,10 +91,11 @@ export function createMotionSpin(draw: (previous: string | null) => Destination)
       view ??= { az: origin.az, el: origin.el };
       if (pending) {
         const to = draw(result);
-        spin = rollTo(view, to, pending);
+        spin = rollTo(view, to, pending.direction);
         result = to.code;
-        horizontal = vertical = verticalSpeed = pending = 0;
-        flicks++;
+        horizontal = vertical = verticalSpeed = 0;
+        flicks += pending.count;
+        pending = undefined;
       }
       if (spin) {
         const next = spin(dt);
@@ -96,7 +104,7 @@ export function createMotionSpin(draw: (previous: string | null) => Destination)
         if (next.done) {
           spin = undefined;
           pause = LANDING_SECONDS;
-          awaitingNeutral = true;
+          awaitingNeutral = 'landing';
         }
       } else if (pause > 0) {
         pause = Math.max(0, pause - dt);
@@ -113,7 +121,7 @@ export function createMotionSpin(draw: (previous: string | null) => Destination)
         speed,
         verticalSpeed,
         spinning: !!spin,
-        paused: awaitingNeutral && pause === 0,
+        paused: awaitingNeutral !== null && pause === 0,
         landed: spin ? null : result,
         flicks,
       };

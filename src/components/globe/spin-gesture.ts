@@ -174,7 +174,8 @@ export function centredAt(
 
 export type Emphasis =
   | { kind: 'rest'; atCentre?: true }
-  | { kind: 'promise' | 'preview' | 'motion'; code: string }
+  | { kind: 'promise' | 'preview' | 'motion-rest'; code: string }
+  | { kind: 'motion'; code: string | null }
   | { kind: 'off' };
 
 export const REST: Emphasis = { kind: 'rest' };

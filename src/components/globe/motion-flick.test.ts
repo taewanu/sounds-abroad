@@ -78,3 +78,18 @@ test.each([30, 60, 120])(
     expect(replay(hz, (ms) => pulse(ms, 100, 7), 1)).toEqual([]);
   },
 );
+
+test.each([30, 60, 120])(
+  'a push after a short release can reverse the previous flick at %i Hz',
+  (hz) => {
+    const flicks = replay(
+      hz,
+      (ms) =>
+        pulse(ms, 100, 5) -
+        pulse(ms - 100, 75, 8) +
+        pulse(ms - 175, 85, 4.7) -
+        pulse(ms - 333, 100, 5),
+    );
+    expect(flicks).toEqual([1, -1]);
+  },
+);

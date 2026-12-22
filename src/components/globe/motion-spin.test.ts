@@ -174,6 +174,30 @@ test('a tap during landing preserves the minimum pause', () => {
   expect(spin.advance(0.05, origin)).toMatchObject({ speed: 0, landed: destination.code });
 });
 
+test.each([14, 18])('a flick bypasses the tilt pause %i frames after launch', (frames) => {
+  const spin = createMotionSpin(draw);
+  spin.steer({ ...rest, flick: 1 });
+  for (let i = 0; i < frames; i++) {
+    spin.steer({ ...rest, tilt: 1 });
+    spin.advance(0.25, origin);
+  }
+  const landed = spin.advance(0.01, origin);
+  expect(landed.landed).toBe(destination.code);
+  spin.steer({ ...rest, flick: -1, tilt: 1 });
+  const next = spin.advance(0.01, origin);
+  expect(next).toMatchObject({ spinning: true, paused: false, landed: null, flicks: 2 });
+  expect(next.az).toBeGreaterThan(landed.az);
+});
+
+test('between frames every flick counts and the last one sets the direction', () => {
+  const spin = createMotionSpin(draw);
+  spin.steer({ ...rest, flick: 1 });
+  spin.steer({ ...rest, flick: -1 });
+  const next = spin.advance(0.15, origin);
+  expect(next.flicks).toBe(2);
+  expect(next.speed).toBeLessThan(0);
+});
+
 test('a new deliberate flick can reverse a slowing spin', () => {
   const spin = createMotionSpin(draw);
   spin.steer({ ...rest, flick: 1 });

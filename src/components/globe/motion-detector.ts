@@ -24,7 +24,8 @@ const STILL_ACCELERATION = 1.5;
 const FLICK_ACCELERATION = 3.5;
 const PUSH_MS = 16;
 const MAX_PUSH_GAP_MS = 80;
-const REARM_MS = 300;
+const RELEASE_ACCELERATION = 0.6;
+const RELEASE_DEGREES_PER_SECOND = 20;
 
 export function measuredGravity({ gravity, acceleration }: MotionSample): Vector | null {
   if (!gravity || (gravity.x === 0 && gravity.y === 0 && gravity.z === 0)) return null;
@@ -37,8 +38,9 @@ export function measuredGravity({ gravity, acceleration }: MotionSample): Vector
 
 function createFlickDetector() {
   let direction: number | undefined;
+  let launched = false;
   let push: { time: number; strength: number } | undefined;
-  let quiet: { time: number; roll: number; pitch: number } | undefined;
+  let quiet: { time: number; roll: number; pitch: number; force: number } | undefined;
   let offAxisSince: number | undefined;
 
   return (
@@ -49,6 +51,7 @@ function createFlickDetector() {
     pitch: number,
   ): MotionReading['flick'] => {
     if (force === null) {
+      launched = false;
       direction = 0;
       quiet = undefined;
       push = undefined;
@@ -58,9 +61,25 @@ function createFlickDetector() {
     if (force <= STILL_ACCELERATION) {
       push = undefined;
       offAxisSince = undefined;
-      if (!quiet || Math.hypot(roll - quiet.roll, pitch - quiet.pitch) > DEAD_ZONE)
-        quiet = { time, roll, pitch };
-      if (time - quiet.time >= REARM_MS) direction = undefined;
+      if (
+        !quiet ||
+        time <= quiet.time ||
+        Math.hypot(roll - quiet.roll, pitch - quiet.pitch) >
+          (RELEASE_DEGREES_PER_SECOND * (time - quiet.time)) / 1000
+      ) {
+        quiet = { time, roll, pitch, force };
+        return 0;
+      }
+      // Before braking, the push itself can pass through two quiet samples.
+      const braked = launched && direction === 0;
+      if (
+        (braked && Math.max(force, quiet.force) <= RELEASE_ACCELERATION) ||
+        time - quiet.time >= MAX_PUSH_GAP_MS
+      ) {
+        direction = undefined;
+        launched = false;
+      }
+      quiet.force = force;
       return 0;
     }
 
@@ -69,7 +88,7 @@ function createFlickDetector() {
     if (strength < 0.75 * force) {
       push = undefined;
       offAxisSince ??= time;
-      if (force >= FLICK_ACCELERATION || time - offAxisSince >= 50) direction = 0;
+      if (!launched && (force >= FLICK_ACCELERATION || time - offAxisSince >= 50)) direction = 0;
       return 0;
     }
 
@@ -78,7 +97,7 @@ function createFlickDetector() {
     direction ??= Math.sign(x);
     if (direction * x < 0) direction = 0;
     const minimum = push ? Math.max(2.5, push.strength / 2) : FLICK_ACCELERATION;
-    if (!direction || strength < minimum) {
+    if (launched || !direction || strength < minimum) {
       push = undefined;
       return 0;
     }
@@ -87,8 +106,11 @@ function createFlickDetector() {
     if (!push || strength > 2 * push.strength) push = { time, strength };
     const duration = time - push.time;
     if (duration < PUSH_MS) return 0;
-    direction = 0;
-    if (duration > MAX_PUSH_GAP_MS) return 0;
+    if (duration > MAX_PUSH_GAP_MS) {
+      direction = 0;
+      return 0;
+    }
+    launched = true;
     return x > 0 ? 1 : -1;
   };
 }
