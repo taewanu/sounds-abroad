@@ -26,7 +26,6 @@ describe('lensTarget', () => {
   test('motion keeps the local magnifier off during movement and at rest', () => {
     for (const coarse of [true, false]) {
       expect(lensTarget('motion', false, coarse)).toBe(1);
-      expect(lensTarget('motion-rest', false, coarse)).toBe(1);
     }
   });
 
@@ -49,7 +48,7 @@ describe('lensTarget', () => {
   });
 
   test('reduced motion switches the lens off for every emphasis', () => {
-    const emphases = ['promise', 'rest', 'off', 'motion', 'motion-rest'] as const;
+    const emphases = ['promise', 'rest', 'off', 'motion'] as const;
 
     for (const emphasis of emphases) expect(lensTarget(emphasis, true)).toBe(1);
   });

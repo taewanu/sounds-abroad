@@ -2,26 +2,32 @@ import { type MotionReading, STALE_MS } from './motion-detector';
 import { EL_LIMIT } from './spin-feel';
 
 const MAX_STEER_SPEED = 2.4;
+const VERTICAL_SCALE = 0.5;
 const ACCELERATION = 10;
 const SPIN_SECONDS = 3.4;
+const SPIN_BOOST = 3;
+const MAX_SPIN_SPEED = 17;
 const LANDING_SECONDS = 0.5;
 const TURN = Math.PI * 2;
 
 type View = { az: number; el: number };
 type Destination = View & { code: string };
 
-function rollTo(from: View, to: Destination, direction: number) {
+function rollTo(from: View, to: Destination, direction: number, speed: number) {
   const distance = (((direction * (from.az - to.az)) % TURN) + TURN) % TURN;
   const travel = -direction * (2 * TURN + distance);
+  const launch = Math.max((3 * Math.abs(travel)) / SPIN_SECONDS, direction * speed + SPIN_BOOST);
+  const duration = (3 * Math.abs(travel)) / Math.min(MAX_SPIN_SPEED, launch);
   let elapsed = 0;
   return (dt: number) => {
-    elapsed = Math.min(SPIN_SECONDS, elapsed + dt);
-    const left = 1 - elapsed / SPIN_SECONDS;
+    elapsed = Math.min(duration, elapsed + dt);
+    const left = 1 - elapsed / duration;
     const progress = 1 - left ** 3;
+    const settle = Math.max(0, 1 - left * 1.5);
     return {
       az: from.az + travel * progress,
-      el: from.el + (to.el - from.el) * progress,
-      speed: (-travel * 3 * left ** 2) / SPIN_SECONDS,
+      el: from.el + (to.el - from.el) * settle ** 2 * (3 - 2 * settle),
+      speed: (-travel * 3 * left ** 2) / duration,
       done: left === 0,
     };
   };
@@ -84,14 +90,14 @@ export function createMotionSpin(draw: (previous: string | null) => Destination)
       if (!pitch) verticalSpeed = 0;
       const gain = MAX_STEER_SPEED / Math.max(1, Math.hypot(tilt, pitch));
       horizontal = tilt * gain;
-      vertical = pitch * gain * 0.5;
+      vertical = pitch * gain * VERTICAL_SCALE;
     },
     advance(seconds: number, origin: View) {
       const dt = Math.min(seconds, STALE_MS / 1000);
       view ??= { az: origin.az, el: origin.el };
       if (pending) {
         const to = draw(result);
-        spin = rollTo(view, to, pending.direction);
+        spin = rollTo(view, to, pending.direction, speed);
         result = to.code;
         horizontal = vertical = verticalSpeed = 0;
         flicks += pending.count;
@@ -116,8 +122,11 @@ export function createMotionSpin(draw: (previous: string | null) => Destination)
         if (el !== view.el) verticalSpeed = 0;
         if (speed || verticalSpeed) result = null;
       }
+      const pace = spin ? Math.abs(speed) : Math.hypot(horizontal, vertical / VERTICAL_SCALE);
+      const focus = speed || verticalSpeed ? Math.max(0, 1 - (pace / MAX_STEER_SPEED) ** 2) : null;
       return {
         ...view,
+        focus,
         speed,
         verticalSpeed,
         spinning: !!spin,

@@ -11,9 +11,6 @@ import {
 import { motionPreview } from './motion-spin';
 import type { Emphasis } from './spin-gesture';
 
-const MOTION_ZOOM = 1.35;
-const MOTION_ZOOM_MS = 350;
-
 function ease(current: number, target: number, duration: number, dt: number) {
   const next = rampToward(current, target, duration, dt);
   return Math.abs(next - target) < 1e-3 ? target : next;
@@ -30,14 +27,6 @@ export function LensDriver({ emphasis, reducedMotion }: LensDriverProps) {
   useFrame(({ camera }, dt) => {
     const { uLensAxis, uLensMagnify } = lensUniforms;
     const motion = motionPreview.frame !== null;
-    const zoom =
-      motion && !reducedMotion
-        ? ease(camera.zoom, emphasis === 'motion' ? MOTION_ZOOM : 1, MOTION_ZOOM_MS, dt)
-        : 1;
-    if (camera.zoom !== zoom) {
-      camera.zoom = zoom;
-      camera.updateProjectionMatrix();
-    }
 
     const target = lensTarget(emphasis, reducedMotion, coarsePointer);
     const current = uLensMagnify.value;

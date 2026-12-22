@@ -3,6 +3,7 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { rampToward } from './country-lens';
 import {
   type HoverPointer,
   type PickNamedCountry,
@@ -25,6 +26,8 @@ import {
 } from './spin-gesture';
 
 const RADIUS = 3.5;
+const MAX_APPROACH = 0.3;
+const APPROACH_MS = 480;
 
 interface SpinSnapControlsProps extends GestureConfig {
   initialCode: string;
@@ -70,11 +73,12 @@ export function SpinSnapControls({
     };
   }, []);
 
-  const applyCamera = (s = sim.current) => {
+  const distance = useRef(RADIUS);
+  const applyCamera = (s = sim.current, radius = RADIUS) => {
     camera.position.set(
-      RADIUS * Math.cos(s.el) * Math.sin(s.az),
-      RADIUS * Math.sin(s.el),
-      RADIUS * Math.cos(s.el) * Math.cos(s.az),
+      radius * Math.cos(s.el) * Math.sin(s.az),
+      radius * Math.sin(s.el),
+      radius * Math.cos(s.el) * Math.cos(s.az),
     );
     camera.lookAt(0, 0, 0);
   };
@@ -209,17 +213,26 @@ export function SpinSnapControls({
   useFrame((_, dt) => {
     const s = sim.current;
     if (motionPreview.frame && s.mode === 'idle' && !configRef.current.reducedMotion) {
-      const { az, el, speed, verticalSpeed, spinning, landed } = motionPreview.frame(dt, s);
+      const { az, el, focus, spinning, landed } = motionPreview.frame(dt, s);
       const view = { ...s, az, el };
       const atOrigin = az === s.az && el === s.el;
+      if (focus !== null) {
+        distance.current = rampToward(
+          distance.current,
+          RADIUS - MAX_APPROACH * focus,
+          APPROACH_MS,
+          dt,
+        );
+      }
       if (spinning) showEmphasis({ kind: 'motion', code: null });
       else {
         const code = landed ?? (atOrigin ? s.settledCode : centredAt(view, configRef.current).code);
-        showEmphasis({ kind: speed || verticalSpeed ? 'motion' : 'motion-rest', code });
+        showEmphasis({ kind: 'motion', code });
       }
-      applyCamera(view);
+      applyCamera(view, distance.current);
       return;
     }
+    distance.current = RADIUS;
     dispatch({ type: 'frame', dt, rng: Math.random });
     if (configRef.current.readMode) return;
     applyCamera();

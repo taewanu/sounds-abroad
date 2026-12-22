@@ -198,6 +198,26 @@ test('between frames every flick counts and the last one sets the direction', ()
   expect(next.speed).toBeLessThan(0);
 });
 
+test('rapid pushes sustain the same orbit until the last spin settles', () => {
+  let turn = 0;
+  const spin = createMotionSpin(() => ({ ...destination, az: turn++ % 2 ? -0.01 : 0.31 }));
+  for (let i = 0; i < 10; i++) {
+    const before = spin.advance(0.01, origin);
+    spin.steer({ ...rest, flick: 1 });
+    const next = spin.advance(0.01, origin);
+    expect(next.speed).toBeGreaterThan(before.speed);
+    expect(next.speed).toBeLessThan(18);
+    expect(next.flicks).toBe(i + 1);
+    for (let j = 0; j < 18; j++) spin.advance(0.016, origin);
+    expect(spin.advance(0.01, origin).el).toBeCloseTo(origin.el, 5);
+  }
+  for (let i = 0; i < 35; i++) spin.advance(0.1, origin);
+  const end = spin.advance(0.01, origin);
+  expect(end.landed).toBe(destination.code);
+  expect(end.el).toBeCloseTo(destination.el);
+  expect(Math.cos(end.az + 0.01)).toBeCloseTo(1);
+});
+
 test('a new deliberate flick can reverse a slowing spin', () => {
   const spin = createMotionSpin(draw);
   spin.steer({ ...rest, flick: 1 });

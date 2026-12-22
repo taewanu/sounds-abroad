@@ -93,3 +93,58 @@ test.each([30, 60, 120])(
     expect(flicks).toEqual([1, -1]);
   },
 );
+
+function shake(hz: number, rate: number, phase: number, peak: number) {
+  const detect = createMotionDetector();
+  let time = 0;
+  const launches: number[] = [];
+  const read = (x: number) => {
+    time += 1000 / hz;
+    const { flick } = detect({
+      time,
+      angle: 0,
+      gravity: { x, y: 9.8, z: 0 },
+      acceleration: { x, y: 0, z: 0 },
+    });
+    if (flick) launches.push(flick);
+  };
+  for (let i = 0; i < hz / 2; i++) read(0);
+  for (let i = 0; i + phase < (8 * hz) / rate; i++) {
+    read(peak * Math.sin((2 * Math.PI * rate * (i + phase)) / hz));
+  }
+  return launches;
+}
+
+test.each([
+  [5, 0.5, 8],
+  [3.5, 0.375, 4],
+])('undersampled shakes cannot reverse the first direction at %i Hz', (rate, phase, peak) => {
+  const launches = shake(30, rate, phase, peak);
+  expect(launches).not.toContain(-1);
+});
+
+test.each([30, 60, 120])('continuous shakes keep the first direction at %i Hz', (hz) => {
+  for (const rate of [2.5, 3, 3.5, 4]) {
+    for (const phase of [0, 0.25, 0.5, 0.75]) {
+      const sign = phase < 0.5 ? 1 : -1;
+      const launches = shake(hz, rate, phase, sign * 6);
+      expect(launches).toEqual(Array<number>(8).fill(sign));
+    }
+  }
+});
+
+test('separated strokes can run into continuous shaking without losing the next cycle', () => {
+  const launches = replay(
+    60,
+    (ms) => {
+      if (ms < 0) return 0;
+      if (ms < 500) {
+        const t = ms % 250;
+        return pulse(t, 100, 6) - pulse(t - 100, 100, 6);
+      }
+      return -6 * Math.sin((2 * Math.PI * (ms - 500)) / 250);
+    },
+    0,
+  );
+  expect(launches).toEqual([1, 1, -1, -1]);
+});
