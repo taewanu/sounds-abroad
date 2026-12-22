@@ -133,6 +133,7 @@ export function createSnowLedge(name: keyof typeof ledges) {
   }
 
   return {
+    name,
     element,
     update,
     press: () => {

@@ -55,6 +55,17 @@ test('only the remaining snow breaks loose during a thaw', () => {
   expect(flake.size).toBeCloseTo(diameter / 2, 7);
 });
 
+test('a delayed frame carries the actual surface speed into flight', () => {
+  const { camera, flake, snow } = landing(0);
+  const start = flake.position.clone();
+  const elapsed = 0.2;
+  camera.rotation.y = 0.1;
+  const rotated = start.clone().applyQuaternion(camera.quaternion.clone().invert());
+  snow.update(camera, 800, elapsed);
+  expect(flake.state).toBe('loose');
+  expect(flake.velocity.x).toBeCloseTo((rotated.x - start.x) / elapsed + rotated.x * 0.12, 6);
+});
+
 test('a fast spin lifts loose powder above the crown before it falls back', () => {
   const { camera, flake, frame } = landing(0);
   camera.rotation.y = 0.15;

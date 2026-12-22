@@ -4,6 +4,7 @@ import { Canvas, useThree } from '@react-three/fiber';
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PerspectiveCamera, WebGLRenderer } from 'three';
 
+import { SNAP_Y_PCT } from '@/components/chart-sheet/sheet';
 import { SONGS_CHART } from '@/lib/chart-ref';
 import { chartPath, countryCodeFromPath } from '@/lib/chart-url';
 import { activeCountries, COUNTRIES } from '@/lib/countries';
@@ -167,7 +168,6 @@ function SceneContent() {
     <>
       <ambientLight intensity={0.5} />
       <directionalLight position={[5, 3, 5]} intensity={1.2} />
-      <AspectCameraFit snowing={snowing} />
       <mesh>
         <sphereGeometry args={[1, 64, 64]} />
         <meshStandardMaterial color="#0a1a2a" roughness={0.95} metalness={0.05} />
@@ -193,7 +193,7 @@ function SceneContent() {
       />
       <LensDriver emphasis={emphasis.kind} reducedMotion={reducedMotion} />
       <StarBackdrop fixed={snowing} />
-      {snowing && <Snowfall />}
+      <AspectCameraFit snowing={snowing} />
       {outlines && (
         <CountryLayers
           outlines={outlines}
@@ -213,6 +213,7 @@ function SceneContent() {
 }
 
 function AspectCameraFit({ snowing }: { snowing: boolean }) {
+  const [sheetHeight, setSheetHeight] = useState(0);
   const width = useThree((s) => s.size.width);
   const height = useThree((s) => s.size.height);
   const get = useThree((s) => s.get);
@@ -220,11 +221,12 @@ function AspectCameraFit({ snowing }: { snowing: boolean }) {
   useEffect(() => {
     const camera = get().camera;
     if (!(camera instanceof PerspectiveCamera)) return;
-    camera.fov = cameraForViewport(width / height, snowing).fov;
+    const peek = ((sheetHeight || height) * SNAP_Y_PCT.peek) / 100;
+    camera.fov = cameraForViewport(width / height, snowing ? peek / height : undefined).fov;
     camera.updateProjectionMatrix();
-  }, [get, width, height, snowing]);
+  }, [get, width, height, snowing, sheetHeight]);
 
-  return null;
+  return snowing ? <Snowfall onSheetHeight={setSheetHeight} /> : null;
 }
 
 export function GlobeScene() {

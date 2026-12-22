@@ -55,7 +55,14 @@ function makeSnow() {
   );
 }
 
-function advanceSnow(flake: Flake, rotation: Quaternion, spin: number, time: number, dt: number) {
+function advanceSnow(
+  flake: Flake,
+  rotation: Quaternion,
+  spin: number,
+  time: number,
+  dt: number,
+  elapsed: number,
+) {
   const { position: p, velocity, grip } = flake;
   if (flake.state === 'resting') {
     velocity.copy(p).negate();
@@ -65,7 +72,7 @@ function advanceSnow(flake: Flake, rotation: Quaternion, spin: number, time: num
     // Loose powder lifts above the rim while heavier clumps follow the surface.
     velocity
       .add(p)
-      .divideScalar(dt)
+      .divideScalar(elapsed)
       .clampLength(0, 2)
       .addScaledVector(p, 0.12 + grip * 0.24);
     velocity.y += Math.min(1.15, spin * 0.8) * (1 - grip) ** 2;
@@ -166,7 +173,7 @@ export function createSnowfall(extraPoints = 0) {
         const edge = ((distance - p.z) / scale + 0.08) * aspect + 0.08;
         if (Math.abs(p.x) > edge) p.x = -Math.sign(p.x) * edge;
       }
-      advanceSnow(f, rotation, spin, time, dt);
+      advanceSnow(f, rotation, spin, time, dt, delta);
       p.toArray(positions, 3 * i);
       const settled = f.state === 'resting';
       if (settled) {

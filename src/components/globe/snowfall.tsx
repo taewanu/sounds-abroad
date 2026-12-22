@@ -55,7 +55,8 @@ const fragmentShader = `
   }
 `;
 
-export function Snowfall() {
+export function Snowfall({ onSheetHeight }: { onSheetHeight: (height: number) => void }) {
+  const sheetHeight = useRef(0);
   const group = useRef<Group>(null);
   const cap = useRef<Mesh>(null);
   const points = useRef<Points>(null);
@@ -85,14 +86,12 @@ export function Snowfall() {
     const canvas = gl.domElement.getBoundingClientRect();
     let count = snow.flakes.length;
     for (const surface of surfaces) {
-      count = surface.update(
-        snow,
-        count,
-        canvas,
-        surface.element()?.getBoundingClientRect(),
-        camera,
-        delta,
-      );
+      const bounds = surface.element()?.getBoundingClientRect();
+      if (surface.name === 'sheet' && bounds && bounds.height !== sheetHeight.current) {
+        sheetHeight.current = bounds.height;
+        onSheetHeight(bounds.height);
+      }
+      count = surface.update(snow, count, canvas, bounds, camera, delta);
     }
     cloud.geometry.setDrawRange(0, count);
     cloud.geometry.attributes.position.needsUpdate = true;
