@@ -15,6 +15,7 @@ import { ChartSheet, type SnapState } from '@/components/chart-sheet/sheet';
 import { useChartTracks } from '@/components/chart-sheet/use-chart-tracks';
 import { EdgeChevrons } from '@/components/globe/edge-chevrons';
 import { markUsed } from '@/components/globe/edge-hint-record';
+import { MotionPreview } from '@/components/globe/motion-preview';
 import { SkipFlash } from '@/components/globe/skip-flash';
 import { MiniPlayer } from '@/components/mini-player';
 import { TourHost } from '@/components/tour/tour-host';
@@ -135,6 +136,19 @@ export function ChartScreen({ charts }: ChartScreenProps) {
   }, [charts.countries]);
 
   if (countryCode === null) return null;
+  if (
+    searchParams.get('motion') === '1' &&
+    !rawMode &&
+    !rawChart &&
+    !rawCc &&
+    pathCode === countryCode
+  ) {
+    return (
+      <MotionPreview
+        onDismiss={() => window.history.replaceState(null, '', countryPath(countryCode))}
+      />
+    );
+  }
   const country = pendingCountry ?? charts.countries[countryCode];
   const urlChart = chartFromUrl(rawChart, country);
   // What the URL would have to carry to already name this chart, so the

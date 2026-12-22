@@ -1,18 +1,26 @@
-import { fireEvent, render } from '@testing-library/react';
-import { expect, test, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { PerspectiveCamera } from 'three';
+import { expect, test, vi, onTestFinished } from 'vitest';
 
 import { COUNTRIES } from '@/lib/countries';
+import { tourBridge } from '@/lib/tour-bridge';
 
 import { index } from './country-index.fixture';
 import { NO_HOVER_POINTER } from './hover-pointer';
+import { MotionPreview } from './motion-preview';
+import { motionPreview } from './motion-spin';
 import { SpinSnapControls } from './spin-snap-controls';
 
 const canvas = document.createElement('canvas');
 const gl = { domElement: canvas };
 
+const scene = { gl, camera: new PerspectiveCamera() };
+let frame: (state: typeof scene, dt: number) => void;
 vi.mock('@react-three/fiber', () => ({
-  useThree: (select: (state: { gl: typeof gl }) => unknown) => select({ gl }),
-  useFrame: () => {},
+  useThree: (select: (state: typeof scene) => unknown) => select(scene),
+  useFrame: (callback: typeof frame) => {
+    frame = callback;
+  },
 }));
 
 const [initial, hovered, other] = COUNTRIES;
@@ -51,6 +59,65 @@ function click(pointer: typeof mouse) {
   fireEvent.pointerDown(canvas, pointer);
   fireEvent.pointerUp(canvas, pointer);
 }
+
+test('motion waits for touch, moves only the camera and restores it on Stop', () => {
+  vi.useFakeTimers();
+  vi.stubGlobal('isSecureContext', true);
+  vi.stubGlobal('DeviceMotionEvent', Event);
+  vi.stubGlobal('screen', { orientation: Object.assign(new EventTarget(), { angle: 0 }) });
+  tourBridge.getState().setGlobeStatus('ready');
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+    tourBridge.setState(tourBridge.getInitialState());
+  });
+  const props = controlProps();
+  render(
+    <>
+      <SpinSnapControls {...props} />
+      <MotionPreview onDismiss={vi.fn()} />
+    </>,
+  );
+  const enable = () => fireEvent.click(screen.getByRole('button', { name: 'Enable' }));
+  fireEvent.pointerDown(canvas, mouse);
+  enable();
+  expect(screen.getByRole('status').textContent).toContain('Wait');
+  expect(motionPreview.frame).toBeNull();
+  fireEvent.pointerCancel(canvas, mouse);
+  for (let i = 0; i < 150; i++) frame(scene, 0.02);
+  props.onSettle.mockClear();
+  const before = scene.camera.position.clone();
+  enable();
+  function samples(count: number, x = 0, a = 0) {
+    act(() => {
+      for (let i = 0; i < count; i++) {
+        vi.advanceTimersByTime(20);
+        window.dispatchEvent(
+          Object.assign(new Event('devicemotion'), {
+            accelerationIncludingGravity: { x: x + a, y: 0, z: 9.5 },
+            acceleration: { x: a, y: 0, z: 0 },
+          }),
+        );
+        frame(scene, 0.02);
+      }
+    });
+  }
+  samples(30);
+  expect(screen.getByText('Neutral')).toBeTruthy();
+  samples(20, -3);
+  expect(screen.getByText('Right')).toBeTruthy();
+  expect(scene.camera.position.equals(before)).toBe(false);
+  samples(5, 0, -7);
+  samples(5, 0, 7);
+  expect(screen.getByText('Left')).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toContain('Sideways flicks · 1');
+  fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+  samples(25, -3);
+  expect(scene.camera.position.equals(before)).toBe(true);
+  expect(props.onSettle).not.toHaveBeenCalled();
+  click(mouse);
+  expect(props.onSettle).toHaveBeenCalledOnce();
+});
 
 test('the canvas blocks a context menu during a drag and restores it after release', () => {
   const onSettle = renderControls();

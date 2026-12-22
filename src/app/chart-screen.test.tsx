@@ -448,6 +448,16 @@ describe('ChartScreen', () => {
     expect(replaceState).not.toHaveBeenCalled();
   });
 
+  test('the motion link leaves the chart closed until dismissal and adds no history entry', () => {
+    mockPathname.value = `/c/${CODE_US}`;
+    mockSearchParams.value = new URLSearchParams('motion=1');
+    renderChartScreen(CHARTS, CODE_BR);
+    expect(screen.queryByText(COUNTRY_US.tracks[0].name)).toBeNull();
+    expect(replaceState).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close motion preview' }));
+    expect(replaceState).toHaveBeenCalledWith(null, '', `/c/${CODE_US}`);
+  });
+
   test('relabels a legacy ?cc= arrival to its path form', () => {
     mockSearchParams.value = new URLSearchParams(`cc=${CODE_US}`);
 

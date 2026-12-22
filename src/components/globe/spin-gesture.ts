@@ -162,7 +162,7 @@ export function initGestureState(code: string): GestureState {
 
 const owns = (s: GestureState, id: number) => s.activePointerId === id;
 
-function centredAt(
+export function centredAt(
   { el, az, settledCode }: GestureState,
   { countryIndex, countries }: GestureConfig,
 ): DragTarget {
