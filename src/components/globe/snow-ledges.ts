@@ -4,6 +4,7 @@ import type { createSnowfall } from './snow';
 
 type Snow = ReturnType<typeof createSnowfall>;
 type Bounds = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>;
+const gravity = 590;
 const names = ['country', 'shuffle', 'map', 'sheet', 'grip'] as const;
 type Name = (typeof names)[number];
 
@@ -23,8 +24,6 @@ function surface(name: Name) {
   return {
     name,
     movesWithSheet: name === 'sheet' || name === 'grip',
-    lift: 0,
-    still: 0,
     bounds: undefined as Bounds | undefined,
     lastTop: 0,
     speed: 0,
@@ -64,6 +63,8 @@ function place(grain: Grain, edge: Surface) {
 export function createLedgeSnow() {
   const surfaces = names.map(surface);
   const grains: Grain[] = [];
+  let rise = 0;
+  let liftSpeed = 0;
   let previousCentreY: number | undefined;
   let previousFocal: number | undefined;
 
@@ -71,10 +72,9 @@ export function createLedgeSnow() {
     edge.lastTop = edge.bounds?.top ?? bounds?.top ?? 0;
     edge.bounds = bounds;
     edge.speed = bounds ? (bounds.top - edge.lastTop) / delta : 0;
-    if (edge.movesWithSheet) {
-      edge.still = edge.speed === 0 ? edge.still + delta : 0;
-      if (!bounds || edge.speed > 0) edge.lift = 0;
-      else edge.lift += edge.lastTop - bounds.top;
+    if (edge.name === 'sheet') {
+      rise = bounds && edge.speed <= 0 ? rise + (edge.lastTop - bounds.top) : 0;
+      liftSpeed = rise > 0 ? Math.max(-edge.speed, liftSpeed * Math.exp(-delta)) : 0;
     }
     const columns = Math.ceil((bounds?.width ?? 0) / 4);
     if (edge.heights.length !== columns) edge.heights = new Float32Array(columns);
@@ -105,7 +105,13 @@ export function createLedgeSnow() {
     return false;
   }
 
-  function update(snow: Snow, canvas: Bounds, camera: Camera, delta: number) {
+  function update(
+    snow: Snow,
+    canvas: Bounds,
+    camera: Camera,
+    delta: number,
+    remainingRise: number,
+  ) {
     for (const edge of surfaces) {
       if (edge.bounds && edge.bounds.top >= canvas.height) edge.bounds = undefined;
     }
@@ -114,18 +120,18 @@ export function createLedgeSnow() {
     const distance = camera.position.length();
     const cx = canvas.left + canvas.width / 2;
     const cy = canvas.top + canvas.height / 2;
+    const progress = rise > 0 ? rise / (rise + remainingRise) : 0;
     for (const g of grains) {
       const edge = g.support;
       if (!edge) continue;
-      if (edge.lift > 0 && edge.bounds) {
-        // The rising rim pushes snow up before inertia carries it over the front.
-        const carried = place(g, edge);
-        const hold = canvas.height * (0.04 + 0.02 * g.size) + Math.min(120, -edge.speed * 0.05);
-        const stopped = edge.still >= 0.06 && edge.lift > canvas.height * 0.05;
-        if (carried && edge.bounds.top > 0 && !stopped && (edge.speed === 0 || edge.lift < hold))
-          continue;
+      if (edge.movesWithSheet && progress > 0 && edge.bounds) {
+        // Keep the pile on the moving rim until the final part of the lift.
+        const releaseAt = 0.76 + 0.034 * g.size;
+        if (place(g, edge) && progress < releaseAt) continue;
         g.skip = 'lift';
-        g.vy = Math.max(-700, edge.speed) * (0.12 + Math.random() * 0.24) - Math.random() * 40;
+        // Limit the upward arc to the space above the rim.
+        const launch = Math.min(360, liftSpeed, Math.sqrt(2 * gravity * Math.max(0, g.y)));
+        g.vy = -launch * (0.45 + Math.random() * 0.5);
       } else {
         if (
           edge.bounds &&
@@ -146,7 +152,7 @@ export function createLedgeSnow() {
       const g = grains[i];
       if (g.support) continue;
       const from = g.y;
-      g.vy += 590 * dt;
+      g.vy += gravity * dt;
       const dx = g.x - cx;
       const dy = g.y - cy;
       const flow = dt / (1 + (dx * dx + dy * dy) / (canvas.height * canvas.height * 0.12));
@@ -175,10 +181,11 @@ export function createLedgeSnow() {
     }
     previousCentreY = cy;
     previousFocal = focal;
-    for (const edge of surfaces) {
-      edge.pressed = false;
-      if (edge.still >= 0.06) edge.lift = 0;
+    if (remainingRise < 0.5) {
+      rise = 0;
+      liftSpeed = 0;
     }
+    for (const edge of surfaces) edge.pressed = false;
   }
   return { surfaces, grains, measure, update };
 }

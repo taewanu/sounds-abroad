@@ -856,6 +856,7 @@ export function ChartSheet({
       ref={sheetRef}
       aria-labelledby="chart-sheet-title"
       data-snow-ledge="sheet"
+      data-snow-target-pct={isDragging ? undefined : SNAP_Y_PCT[snap]}
       data-snap={snap}
       data-testid="chart-sheet"
       inert={snap === 'hidden'}

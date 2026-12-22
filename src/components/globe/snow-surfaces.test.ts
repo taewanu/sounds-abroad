@@ -48,12 +48,12 @@ function ledgeScene() {
   const focal = (canvas.height * camera.projectionMatrix.elements[5]) / 2;
   const sheet = { left: 0, top: 400, width: 800, height: 300 };
   const bounds = new Map([['sheet', sheet]]);
-  function frame() {
+  function frame(targetTop = 0) {
     for (const edge of banks.surfaces) {
       const b = bounds.get(edge.name);
       banks.measure(edge, b && { ...b }, 1 / 30);
     }
-    banks.update(snow, canvas, camera, 1 / 30);
+    banks.update(snow, canvas, camera, 1 / 30, sheet.top - targetTop);
   }
   function land(y: number, size = 4) {
     flake.position.set(0, ((300 - y - 1) * 2.3) / focal, 1.2);
@@ -157,18 +157,20 @@ test('an upward drag carries the pile before shedding it in stages over the shee
   function lift() {
     sheet.top -= 30;
     grip.top -= 30;
-    frame();
+    frame(190);
   }
   lift();
   for (const [i, g] of grains.entries()) {
     expect(g.support?.name).toBe('sheet');
     expect(starts[i] - g.y).toBeCloseTo(30);
   }
-  for (let i = 0; i < 3; i++) lift();
+  for (let i = 0; i < 4; i++) lift();
+  expect(grains.every((g) => g.support?.name === 'sheet')).toBe(true);
+  lift();
   expect(grains.some((g) => !g.support && g.vy < 0)).toBe(true);
   expect(grains.some((g) => g.support)).toBe(true);
-  for (let i = 0; i < 3; i++) lift();
-  frame();
+  lift();
+  frame(190);
   expect(grains.every((g) => !g.support)).toBe(true);
   expect(grains.every((g) => g.y < starts[0] - 90)).toBe(true);
   for (let i = 0; i < 36; i++) frame();
@@ -210,6 +212,51 @@ test('a gap between drag events keeps the grip snow riding until the sheet stops
   sheet.top -= 25;
   frame();
   expect(grain.y).toBeCloseTo(grip.top - grain.size * 0.23);
-  for (let i = 0; i < 3; i++) frame();
+  for (let i = 0; i < 8; i++) frame();
+  expect(grain.support?.name).toBe('grip');
+  frame(sheet.top);
+  expect(grain.support).toBeUndefined();
+});
+
+test.each([6, 48])('snow rides the rim through most of a full expansion in %i frames', (steps) => {
+  const { banks, sheet, frame, land } = ledgeScene();
+  sheet.height = 800;
+  sheet.top = 520;
+  for (const size of [2, 4, 6]) land(sheet.top, size);
+  const pile = [...banks.grains];
+  const lift = (step: number) => {
+    sheet.top = 520 * (1 - step / steps);
+    frame();
+  };
+  const carriedSteps = Math.floor(steps * 0.75);
+  for (let i = 1; i <= carriedSteps; i++) {
+    lift(i);
+    for (const grain of pile) {
+      expect(grain.support?.name).toBe('sheet');
+      expect(Math.abs(grain.y - sheet.top)).toBeLessThan(8);
+    }
+  }
+  for (let i = carriedSteps + 1; i <= steps; i++) lift(i);
+  expect(pile.every((g) => g.y < 115 && !g.support)).toBe(true);
+  for (let i = 0; i < 35; i++) frame();
+  expect(pile.every((g) => g.y > 40 && !g.support)).toBe(true);
+});
+
+test('a short lift carries powder above the rim even as the sheet brakes', () => {
+  const { banks, sheet, frame, land } = ledgeScene();
+  sheet.height = 800;
+  sheet.top = 720;
+  land(sheet.top);
+  const [grain] = banks.grains;
+  for (const top of [710, 685, 645, 605, 570, 545, 530]) {
+    sheet.top = top;
+    frame();
+  }
+  expect(grain.support?.name).toBe('sheet');
+  sheet.top = 520;
+  for (let i = 0; i < 8; i++) frame(520);
+  expect(grain.y).toBeLessThan(sheet.top - 15);
+  for (let i = 0; i < 36; i++) frame(520);
+  expect(grain.y).toBeGreaterThan(sheet.top);
   expect(grain.support).toBeUndefined();
 });
