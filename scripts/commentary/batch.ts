@@ -100,14 +100,18 @@ export async function draftBatch(
   }
 
   let judgeCalls = 0;
-  const ground = (entry: Commentary) =>
-    groundEntry(entry, {
-      fetchSourceText,
-      judge(prompt) {
-        judgeCalls++;
-        return judge(prompt);
+  const ground = (entry: Commentary, trackKey: string) =>
+    groundEntry(
+      entry,
+      {
+        fetchSourceText,
+        judge(prompt) {
+          judgeCalls++;
+          return judge(prompt);
+        },
       },
-    });
+      trackKey,
+    );
 
   const { published, dropped, judgedBy } = await routeStore(candidates, { ground });
   for (const [key, judge] of Object.entries(judgedBy)) {

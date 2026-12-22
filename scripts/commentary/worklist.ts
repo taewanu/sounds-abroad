@@ -1,12 +1,8 @@
 import { EAGER_TRACK_COUNT, type ChartFile, type Country } from '../../src/lib/chart-schema';
-import {
-  DEFAULT_LANG,
-  commentaryKey,
-  isBakeable,
-  type CommentaryStore,
-} from '../../src/lib/commentary-store';
+import { DEFAULT_LANG, commentaryKey, type CommentaryStore } from '../../src/lib/commentary-store';
 import { COUNTRIES, type Region } from '../../src/lib/countries';
 import { countryGem } from '../../src/lib/select-gem';
+import { isActiveCard } from './active-card';
 import {
   DEFAULT_MAX_ATTEMPTS,
   NO_STATED_CAUSE_WAIT_MS,
@@ -212,8 +208,7 @@ export function computeWorklist(input: {
   const items: WorklistItem[] = [];
   for (const [key, agg] of current) {
     const card = input.commentary[key];
-    // An expired or `what-it-is` card counts as none, so its track redrafts.
-    if (card && isBakeable(card, nowDate)) continue;
+    if (card && isActiveCard(key, card, nowDate)) continue;
     if ((drops[key]?.attempts ?? 0) >= maxAttempts) continue; // tombstoned: retries spent
     const sourceLimitedAt = Date.parse(drops[key]?.sourceLimitedAt ?? '');
     if (now - sourceLimitedAt < SOURCE_LIMIT_WAIT_MS) continue;

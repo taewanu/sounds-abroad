@@ -30,8 +30,8 @@ if (!parsed.ok) {
 const live = await readForUpdate(readLiveCommentary);
 const priorPublishes = await readForUpdate(readPublishes);
 
-const ground = (entry: Commentary) =>
-  groundEntry(entry, { fetchSourceText, judge: judgeWithCodex });
+const ground = (entry: Commentary, trackKey: string) =>
+  groundEntry(entry, { fetchSourceText, judge: judgeWithCodex }, trackKey);
 
 const { published, dropped, judgedBy } = await routeStore(parsed.store, { ground });
 for (const { key, reasons } of dropped) {

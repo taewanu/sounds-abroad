@@ -1,4 +1,4 @@
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
 
 import {
   EAGER_TRACK_COUNT,
@@ -12,8 +12,13 @@ import {
   commentaryKey,
   type CommentaryStore,
 } from '../../src/lib/commentary-store';
+import { bakeCommentary } from '../crawl/run';
 import { NO_STATED_CAUSE_WAIT_MS, type DropsStore } from './drops';
 import { chartConfidence, computeWorklist } from './worklist';
+
+vi.mock('./withdrawn.json', () => ({
+  default: { 'en:artist|song': ['2026-05-16T11:00:00.000Z'] },
+}));
 
 function track(rank: number, artist: string, name: string, spread?: number): Track {
   return {
@@ -536,4 +541,26 @@ test('a source-limited track returns at the end of the two-day wait', () => {
   const wait = 48 * 60 * 60 * 1000;
   expect(eligible(wait - 1)).toEqual([]);
   expect(eligible(wait).map((item) => item.key)).toEqual(['en:artist|song']);
+});
+
+test('a withdrawn revision leaves the chart and returns to the queue without losing its replacement', () => {
+  const key = commentaryKey('en', 'Artist', 'Song');
+  const row = track(1, 'Artist', 'Song');
+  const current = chart({ us: country('United States', [row]) });
+  const rejected = card({ generatedAt: '2026-05-16T11:00:00.000Z' });
+  const commentary = { [key]: rejected };
+  const input = { current, previous: null, commentary, now: NOW };
+
+  expect(bakeCommentary(current.countries, commentary, 'en', NOW)).toBe(0);
+  expect(commentary[key]).toBe(rejected);
+  expect(computeWorklist(input).map((item) => item.key)).toEqual([key]);
+
+  row.commentary = rejected;
+  bakeCommentary(current.countries, null, 'en', NOW);
+  expect(row).not.toHaveProperty('commentary');
+
+  commentary[key] = card();
+  expect(bakeCommentary(current.countries, commentary, 'en', NOW)).toBe(1);
+  expect(row.commentary).toEqual(commentary[key]);
+  expect(computeWorklist(input)).toEqual([]);
 });

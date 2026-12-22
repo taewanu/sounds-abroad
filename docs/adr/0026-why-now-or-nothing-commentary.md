@@ -190,3 +190,9 @@ Each attempt now assigns a fresh `publishId` to its new cards in `commentary.jso
 Run drafting and judging with the local Codex CLI so the owner can use an existing ChatGPT sign-in and keep publishing credentials off the research process. Remove the manual commentary workflow. The chart crawl remains independent. A desktop task can run the public, read-only preview described in the [playbook](../commentary-playbook.md). This change schedules no publication.
 
 Each role uses the same Zod schema for structured output and validation. The event stream observed during the one-track preview did not identify the answering model. Record the requested model with a `requested:` prefix so historical model records stay distinguishable. The earlier judge evaluation applies only to the earlier backend.
+
+## Amendment (2026-12-21) on evidence for current demand
+
+A correct sequence of events can still leave the rise in listening unexplained. For `why-charting` cards, the judge now checks whether the lead and its sources connect the cause to current demand for the same recording at the time of drafting. The judge receives the track key and generation date alongside the separate lead, detail and tag. This check applies when evaluating a candidate. It does not reassess cards already in the store.
+
+On 2026-12-21, `pnpm commentary:judge-eval` recorded `requested:gpt-6.2-sol` and matched all 24 expected verdicts with zero invocation errors. The 20 baseline cases retained their previous prompts. In the four new cases the judge rejected chronology alone, a different recording and a historical peak, and accepted an older event explicitly tied to continuing demand. This measures the fixed cases only.
