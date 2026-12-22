@@ -3,7 +3,7 @@ import { expect, test } from 'vitest';
 
 import { createSnowfall } from './snow';
 import { createSnowCap } from './snow-cap';
-import { createSnowLedge, ledgeCapacity } from './snow-ledges';
+import { createLedgeSnow } from './snow-ledges';
 
 test('the cap covers the combined projected area of the remaining flakes', () => {
   const cap = createSnowCap();
@@ -37,56 +37,103 @@ test('the cap covers the combined projected area of the remaining flakes', () =>
   }
 });
 
-function surface(name: Parameters<typeof createSnowLedge>[0]) {
+function ledgeScene() {
   const camera = new PerspectiveCamera(55, 1);
   camera.position.z = 3.5;
-  const snow = createSnowfall(ledgeCapacity);
-  snow.flakes.length = 0;
-  const bank = createSnowLedge(name);
+  const snow = createSnowfall();
+  snow.flakes.length = 1;
+  const flake = snow.flakes[0];
+  const banks = createLedgeSnow();
   const canvas = { left: 0, top: -100, width: 800, height: 800 };
-  const bounds = { left: 0, top: 500, width: 800, height: 300 };
-  const frame = () => bank.update(snow, 0, canvas, bounds, camera, 1 / 30);
-  return { snow, bank, frame, bounds, canvas, camera };
+  const focal = (canvas.height * camera.projectionMatrix.elements[5]) / 2;
+  const sheet = { left: 0, top: 400, width: 800, height: 300 };
+  const bounds = new Map([['sheet', sheet]]);
+  function frame() {
+    for (const edge of banks.surfaces) {
+      const b = bounds.get(edge.name);
+      banks.measure(edge, b && { ...b }, 1 / 30);
+    }
+    banks.update(snow, canvas, camera, 1 / 30);
+  }
+  function land(y: number, size = 4) {
+    flake.position.set(0, ((300 - y - 1) * 2.3) / focal, 1.2);
+    flake.size = (size * 2.3) / focal;
+    flake.previousY = (300 - y + 1) / focal;
+    flake.state = 'falling';
+    frame();
+  }
+  return { bounds, banks, sheet, frame, land, flake };
 }
 
-test('snow follows a slow drag in screen space and sheds on a fast drag', () => {
-  const { snow, frame, bounds, canvas, camera } = surface('sheet');
-  const screenY = () =>
-    canvas.top +
-    canvas.height / 2 -
-    (snow.positions[1] * canvas.height * camera.projectionMatrix.elements[5]) /
-      (2 * (camera.position.z - snow.positions[2]));
-  const count = frame();
-  expect(count).toBeGreaterThan(0);
-  const y = screenY();
-  bounds.top += 2;
-  canvas.top += 1;
-  expect(frame()).toBe(count);
-  expect(screenY() - y).toBeCloseTo(2);
-  const diameters = () => snow.details.slice(0, count * 4).filter((_, i) => i % 4 === 0);
-  const resting = diameters();
-  bounds.top += 30;
-  expect(frame()).toBe(count);
-  expect(diameters()).toEqual(resting);
-  const released = screenY();
+test('a moving sheet releases the same grain and can catch it again after a long fall', () => {
+  const { banks, sheet, frame, land, flake } = ledgeScene();
+  land(sheet.top);
+  const [grain] = banks.grains;
+  expect(flake.state).toBe('caught');
+  const start = grain.y;
+  const size = grain.size;
+  sheet.top += 2;
   frame();
-  expect(screenY()).toBeLessThan(released);
+  expect(grain.y - start).toBeCloseTo(2);
+  sheet.top += 200;
+  frame();
+  expect(grain.support).toBeUndefined();
+  expect(grain.y).toBeLessThan(start + 6);
   for (let i = 0; i < 20; i++) frame();
-  expect(frame()).toBe(0);
+  expect(grain.y).toBeGreaterThan(start + 50);
+  expect(banks.grains[0]).toBe(grain);
+  for (let i = 0; i < 20; i++) frame();
+  expect(grain.support?.name).toBe('sheet');
+  expect(grain.size).toBe(size);
 });
 
-test('a button sheds snow on activation and catches fresh flakes crossing the rim', () => {
-  const { snow, bank, frame, bounds, canvas } = surface('shuffle');
-  Object.assign(bounds, { left: 378, width: 44, height: 44, top: 16 });
-  expect(frame()).toBeGreaterThan(0);
-  bank.press();
-  for (let i = 0; i < 22; i++) frame();
-  expect(frame()).toBe(0);
-  const flake = createSnowfall().flakes[0];
-  flake.position.set(0, 0, 1.2);
-  canvas.top = bounds.top - canvas.height / 2 + 0.1;
-  snow.flakes.push(flake);
-  expect(frame()).toBe(1);
-  bounds.top = -10;
-  expect(frame()).toBe(0);
+test('powder that misses the moving rim can land on the handle', () => {
+  const { banks, bounds, sheet, frame, land } = ledgeScene();
+  land(sheet.top, 5.5);
+  sheet.top += 120;
+  bounds.set('grip', { top: sheet.top + 12, left: 376, width: 48, height: 6 });
+  frame();
+  const [grain] = banks.grains;
+  grain.vx = 0;
+  grain.x = 400;
+  for (let i = 0; i < 35; i++) frame();
+  expect(grain.support?.name).toBe('grip');
+});
+
+test('closing the map drops its snow onto the sheet without losing grains', () => {
+  const { banks, bounds, frame, land } = ledgeScene();
+  bounds.set('map', { top: 65, left: 200, width: 400, height: 300 });
+  land(65);
+  const [grain] = banks.grains;
+  expect(grain.support?.name).toBe('map');
+  bounds.delete('map');
+  for (let i = 0; i < 24; i++) frame();
+  expect(grain.y).toBeGreaterThan(120);
+  expect(grain.support).toBeUndefined();
+  for (let i = 0; i < 20; i++) frame();
+  expect(grain.support?.name).toBe('sheet');
+  expect(banks.grains).toHaveLength(1);
+});
+
+test('a pressed control releases snow until it falls out of the viewport', () => {
+  const { banks, bounds, frame, land } = ledgeScene();
+  bounds.clear();
+  bounds.set('shuffle', { top: 16, left: 378, width: 44, height: 44 });
+  land(16);
+  const [grain] = banks.grains;
+  const button = banks.surfaces.find((s) => s.name === 'shuffle')!;
+  button.pressed = true;
+  for (let i = 0; i < 30; i++) frame();
+  expect(grain.y).toBeGreaterThan(150);
+  expect(banks.grains).toHaveLength(1);
+  for (let i = 0; i < 30; i++) frame();
+  expect(banks.grains).toHaveLength(0);
+});
+
+test('an overloaded patch of the sheet stops catching snow', () => {
+  const { banks, land, sheet, flake } = ledgeScene();
+  for (let i = 0; i < 12; i++) land(sheet.top);
+  expect(banks.grains.length).toBeGreaterThan(1);
+  expect(banks.grains.length).toBeLessThan(12);
+  expect(flake.state).toBe('falling');
 });

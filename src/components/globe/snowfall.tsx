@@ -3,9 +3,7 @@ import { useEffect, useMemo, useRef } from 'react';
 import type { Group, Mesh, Points } from 'three';
 
 import { createSnowfall } from './snow';
-import { createSnowLedge, ledgeCapacity } from './snow-ledges';
-
-const ledgeStretch = 1.8;
+import { createLedgeSnow } from './snow-ledges';
 
 const vertexShader = `
   attribute vec4 flake;
@@ -15,8 +13,6 @@ const vertexShader = `
     vec4 view = modelViewMatrix * vec4(position, 1.);
     gl_Position = projectionMatrix * view;
     gl_PointSize = max(1., flake.x * pixels / -view.z);
-    // Flatten settled grains without changing their area.
-    if (flake.z > 4.5) gl_PointSize *= sqrt(${ledgeStretch});
     detail = flake.yzw;
   }
 `;
@@ -26,7 +22,6 @@ const fragmentShader = `
   uniform float time;
   void main() {
     vec2 p = gl_PointCoord * 2. - 1.;
-    if (detail.y > 4.5) p.y *= ${ledgeStretch};
     float r = length(p);
     vec3 color = vec3(.84, .94, 1.);
     float mask;
@@ -60,21 +55,31 @@ export function Snowfall({ onSheetHeight }: { onSheetHeight: (height: number) =>
   const group = useRef<Group>(null);
   const cap = useRef<Mesh>(null);
   const points = useRef<Points>(null);
-  const snow = useMemo(() => createSnowfall(ledgeCapacity), []);
-  const surfaces = useMemo(
-    () => (['sheet', 'country', 'shuffle'] as const).map(createSnowLedge),
-    [],
-  );
+  const snow = useMemo(() => createSnowfall(), []);
+  const ledges = useMemo(() => createLedgeSnow(), []);
+  const overlay = useRef<{ ctx: CanvasRenderingContext2D; sprite: HTMLCanvasElement } | null>(null);
   useEffect(() => {
+    // The globe canvas moves behind the sheet, but falling powder crosses its front.
+    const layer = document.createElement('canvas');
+    layer.className = 'pointer-events-none fixed inset-0 z-[46] h-full w-full';
+    layer.setAttribute('aria-hidden', 'true');
+    document.body.append(layer);
+    const ctx = layer.getContext('2d');
+    if (ctx) overlay.current = { ctx, sprite: powderSprite() };
     const onClick = (event: MouseEvent) => {
-      for (const surface of surfaces) {
-        if (event.target instanceof Node && surface.element()?.contains(event.target))
-          surface.press();
+      for (const edge of ledges.surfaces) {
+        if (edge.name === 'sheet' || edge.name === 'map') continue;
+        if (event.target instanceof Node && edge.element()?.contains(event.target))
+          edge.pressed = true;
       }
     };
     document.addEventListener('click', onClick, true);
-    return () => document.removeEventListener('click', onClick, true);
-  }, [surfaces]);
+    return () => {
+      document.removeEventListener('click', onClick, true);
+      overlay.current = null;
+      layer.remove();
+    };
+  }, [ledges]);
 
   useFrame(({ camera, gl, size }, delta) => {
     const cloud = points.current;
@@ -84,16 +89,17 @@ export function Snowfall({ onSheetHeight }: { onSheetHeight: (height: number) =>
     cap.current.geometry.attributes.position.needsUpdate = true;
     snow.update(camera, gl.domElement.height, delta);
     const canvas = gl.domElement.getBoundingClientRect();
-    let count = snow.flakes.length;
-    for (const surface of surfaces) {
+    for (const surface of ledges.surfaces) {
       const bounds = surface.element()?.getBoundingClientRect();
       if (surface.name === 'sheet' && bounds && bounds.height !== sheetHeight.current) {
         sheetHeight.current = bounds.height;
         onSheetHeight(bounds.height);
       }
-      count = surface.update(snow, count, canvas, bounds, camera, delta);
+      ledges.measure(surface, bounds, delta);
     }
-    cloud.geometry.setDrawRange(0, count);
+    ledges.update(snow, canvas, camera, delta);
+    if (overlay.current)
+      drawPowder(overlay.current.ctx, overlay.current.sprite, ledges, canvas.width, canvas.height);
     cloud.geometry.attributes.position.needsUpdate = true;
     cloud.geometry.attributes.flake.needsUpdate = true;
   });
@@ -123,4 +129,59 @@ export function Snowfall({ onSheetHeight }: { onSheetHeight: (height: number) =>
       </points>
     </group>
   );
+}
+
+// Reuse one tuft for the entire bank instead of rebuilding paths for every grain each frame.
+function powderSprite() {
+  const sprite = document.createElement('canvas');
+  sprite.width = sprite.height = 24;
+  const ctx = sprite.getContext('2d')!;
+  const tint = ctx.createLinearGradient(0, 6, 0, 23);
+  tint.addColorStop(0, '#fff');
+  tint.addColorStop(0.55, '#e2efff');
+  tint.addColorStop(1, '#91bcdc');
+  ctx.fillStyle = tint;
+  for (let i = 0; i < 32; i++) {
+    const angle = (i * Math.PI) / 16;
+    const radius = 10.7 + 0.8 * Math.cos(5 * angle) + 0.5 * Math.sin(9 * angle);
+    ctx.lineTo(12 + radius * Math.cos(angle), 12 + radius * Math.sin(angle));
+  }
+  ctx.fill();
+  return sprite;
+}
+
+function drawPowder(
+  ctx: CanvasRenderingContext2D,
+  sprite: HTMLCanvasElement,
+  ledges: ReturnType<typeof createLedgeSnow>,
+  width: number,
+  height: number,
+) {
+  const scale = Math.min(2, window.devicePixelRatio);
+  if (
+    ctx.canvas.width !== Math.round(width * scale) ||
+    ctx.canvas.height !== Math.round(height * scale)
+  ) {
+    ctx.canvas.width = Math.round(width * scale);
+    ctx.canvas.height = Math.round(height * scale);
+    ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  }
+  ctx.clearRect(0, 0, width, height);
+  const map = ledges.surfaces.find((e) => e.name === 'map')?.bounds;
+  for (const grain of ledges.grains) {
+    const { x, y, size, support } = grain;
+    if (
+      map &&
+      (support?.name === 'sheet' || support?.name === 'grip') &&
+      x >= map.left &&
+      x < map.left + map.width &&
+      y > map.top &&
+      y < map.top + map.height
+    )
+      continue;
+    const stretch = support ? 1.28 : 1;
+    const rx = (size * stretch) / 2;
+    const ry = size / (2 * stretch);
+    ctx.drawImage(sprite, x - rx, y - ry, rx * 2, ry * 2);
+  }
 }

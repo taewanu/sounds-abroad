@@ -15,6 +15,7 @@ const profile = [
 
 export function createSnowCap() {
   const areas = new Float32Array(sections + 1);
+  const heights = new Float32Array(sections + 1);
   const positions = new Float32Array((sections + 1) * profile.length * 3);
   const colors = new Float32Array(positions.length);
   const indices: number[] = [];
@@ -39,6 +40,11 @@ export function createSnowCap() {
     }
   }
 
+  // Read the last complete surface so flakes landing together see the same slope.
+  function heightAt(angle: number) {
+    return heights[Math.round((angle + arc) / step)] ?? 0;
+  }
+
   function update(distance: number) {
     const tangent = 1 / distance;
     const projection = Math.sqrt(distance * distance - 1);
@@ -48,6 +54,7 @@ export function createSnowCap() {
       const thickness = areas[i] / Math.sin(step);
       const inner = Math.max(0, 1 - thickness / 2);
       const outer = Math.sqrt(inner * inner + 2 * thickness);
+      heights[i] = outer - 1;
       const chord = Math.sqrt(1 - inner * inner);
       const surface = (1 + distance * chord) / (distance + chord);
       for (let j = 0; j < profile.length; j++) {
@@ -62,5 +69,5 @@ export function createSnowCap() {
     }
     areas.fill(0);
   }
-  return { add, update, positions, colors, indices: new Uint16Array(indices) };
+  return { add, update, heightAt, positions, colors, indices: new Uint16Array(indices) };
 }

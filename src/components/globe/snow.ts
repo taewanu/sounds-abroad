@@ -17,8 +17,9 @@ const layers = [
 interface Flake {
   position: Vector3;
   velocity: Vector3;
-  state: 'falling' | 'resting' | 'loose';
+  state: 'falling' | 'resting' | 'loose' | 'caught';
   meltAt: number;
+  previousY: number;
   depth: number;
   wind: number;
   speed: number;
@@ -41,6 +42,7 @@ function makeSnow() {
         velocity: new Vector3(),
         state: 'falling',
         meltAt: Infinity,
+        previousY: 0,
         depth,
         wind: layer.wind,
         speed: layer.speed * (0.7 + Math.random() * 0.6),
@@ -62,6 +64,7 @@ function advanceSnow(
   time: number,
   dt: number,
   elapsed: number,
+  cap: ReturnType<typeof createSnowCap>,
 ) {
   const { position: p, velocity, grip } = flake;
   if (flake.state === 'resting') {
@@ -81,9 +84,14 @@ function advanceSnow(
   if (flake.state === 'loose') {
     velocity.y -= 2.8 * dt;
     p.addScaledVector(velocity, dt);
-    if (p.lengthSq() < 1) {
+    const support = 1 + cap.heightAt(Math.atan2(p.x, p.y)) + flake.size / 2;
+    if (p.lengthSq() < support * support) {
       p.normalize();
-      velocity.addScaledVector(p, -1.28 * Math.min(0, velocity.dot(p)));
+      // Soft impacts roll along the pile while faster ones bounce.
+      const impact = Math.max(0, -velocity.dot(p));
+      velocity.addScaledVector(p, impact * (impact > 0.35 ? 1.28 : 1));
+      if (impact > 0) velocity.multiplyScalar(Math.exp(-0.65 * dt));
+      p.multiplyScalar(support);
     }
     return;
   }
@@ -91,23 +99,36 @@ function advanceSnow(
   const flutter = Math.sin(time * (1.4 + grip) + flake.phase);
   p.x += (flake.wind + 0.075 * flutter) * dt;
   p.y -= flake.speed * dt;
-  if (p.lengthSq() > 1) return;
+  if (p.lengthSq() > 1.25) return;
 
+  const angle = Math.atan2(p.x, p.y);
+  const height = cap.heightAt(angle);
+  if (p.lengthSq() > (1 + height + flake.size / 2) ** 2) return;
+
+  // A steeper or deeper drift needs more friction to hold fresh powder.
+  const gradient = (cap.heightAt(angle + 0.035) - cap.heightAt(angle - 0.035)) / 0.07;
+  const downhill = Math.sin(angle) - gradient * Math.cos(angle);
   p.normalize();
-  if (p.y > 0.72 + grip * 0.16 && spin < 0.35) {
+  if (p.y > 0.71 && spin < 0.35 && Math.abs(downhill) + height * 16 < 0.48 + grip * 0.43) {
     flake.state = 'resting';
     // Return settled flakes to the snowfall so the middle layer never empties.
     flake.meltAt = time + 16 + 18 * grip;
   } else {
     velocity.set(flake.wind, -flake.speed, 0);
+    if (p.y > 0 && height > 0) {
+      const slide = downhill * 0.45;
+      velocity.x += p.y * slide;
+      velocity.y -= p.x * slide;
+      p.multiplyScalar(1 + height);
+    }
     flake.state = 'loose';
   }
 }
 
-export function createSnowfall(extraPoints = 0) {
+export function createSnowfall() {
   const flakes = makeSnow();
   const cap = createSnowCap();
-  const capacity = flakes.length + extraPoints;
+  const capacity = flakes.length;
   const positions = new Float32Array(capacity * 3);
   const details = new Float32Array(capacity * 4);
   flakes.forEach((f, i) => {
@@ -150,7 +171,7 @@ export function createSnowfall(extraPoints = 0) {
       const f = flakes[i];
       const p = f.position;
       const belowView = p.y < -(distance - p.z) / scale - 0.08;
-      if (first || belowView || time >= f.meltAt || p.z > distance - 0.5) {
+      if (first || f.state === 'caught' || belowView || time >= f.meltAt || p.z > distance - 0.5) {
         const h = (distance - f.depth) / scale + 0.08;
         const w = h * aspect + 0.08;
         // Stagger re-entry after a spin releases many flakes together.
@@ -161,8 +182,10 @@ export function createSnowfall(extraPoints = 0) {
         f.meltAt = Infinity;
         if (first && p.lengthSq() < 1) p.y = Math.sqrt(1 - p.x * p.x - p.z * p.z);
       }
+      f.previousY = p.y / (distance - p.z);
       if (f.state !== 'resting' && swirl > 0.005) {
-        const coupling = Math.max(0, 1 - (p.length() - 1) / 1.25);
+        const gap = Math.max(0, p.length() - 1);
+        const coupling = 1 / (1 + 1.6 * gap + gap * gap);
         const drift = f.state === 'loose' ? 0.45 : 0.65 + 0.7 * f.grip;
         p.applyAxisAngle(axis, swirl * dt * coupling * drift);
         if (f.state === 'falling' && f.grip < 0.4) {
@@ -173,7 +196,7 @@ export function createSnowfall(extraPoints = 0) {
         const edge = ((distance - p.z) / scale + 0.08) * aspect + 0.08;
         if (Math.abs(p.x) > edge) p.x = -Math.sign(p.x) * edge;
       }
-      advanceSnow(f, rotation, spin, time, dt, delta);
+      advanceSnow(f, rotation, spin, time, dt, delta, cap);
       p.toArray(positions, 3 * i);
       const settled = f.state === 'resting';
       if (settled) {
@@ -186,5 +209,5 @@ export function createSnowfall(extraPoints = 0) {
     }
     cap.update(distance);
   }
-  return { cap, positions, details, material: { uniforms }, update, flakes };
+  return { cap, airflow, positions, details, material: { uniforms }, update, flakes };
 }

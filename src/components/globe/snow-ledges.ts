@@ -4,140 +4,155 @@ import type { createSnowfall } from './snow';
 
 type Snow = ReturnType<typeof createSnowfall>;
 type Bounds = Pick<DOMRect, 'left' | 'top' | 'width' | 'height'>;
+const names = ['country', 'shuffle', 'map', 'sheet', 'grip'] as const;
+type Name = (typeof names)[number];
 
 interface Grain {
+  support?: Surface;
+  skip?: Name;
   fraction: number;
   size: number;
-  height: number;
   x: number;
   y: number;
   vx: number;
   vy: number;
-  flight: number;
 }
 
-const ledges = { sheet: 640, country: 110, shuffle: 24 };
-export const ledgeCapacity = ledges.sheet + ledges.country + ledges.shuffle;
-
-export function createSnowLedge(name: keyof typeof ledges) {
-  const grains: Grain[] = [];
-  const sheet = name === 'sheet';
-  let lastTop = 0;
-  let visible = false;
-  let pressed = false;
+function surface(name: Name) {
   let node: Element | null = null;
-  function element() {
-    if (!node?.isConnected) node = document.querySelector('[data-snow-ledge="' + name + '"]');
-    return node;
+  return {
+    name,
+    bounds: undefined as Bounds | undefined,
+    lastTop: 0,
+    speed: 0,
+    pressed: false,
+    heights: new Float32Array(0),
+    element() {
+      if (!node?.isConnected) node = document.querySelector('[data-snow-ledge="' + name + '"]');
+      return node;
+    },
+  };
+}
+
+type Surface = ReturnType<typeof surface>;
+
+function place(grain: Grain, edge: Surface) {
+  const bounds = edge.bounds;
+  if (!bounds?.width || !bounds.height) return false;
+  const { width, height, left, top } = bounds;
+  const radius = Math.min(
+    width / 2,
+    height / 2,
+    edge.name === 'sheet' || edge.name === 'map' ? 16 : 22,
+  );
+  const x = grain.fraction * width;
+  const corner = Math.max(0, radius - Math.min(x, width - x));
+  const column = Math.floor(grain.fraction * edge.heights.length);
+  const depth = edge.heights[column];
+  const limit = edge.name === 'sheet' ? 5 : 3;
+  if (corner > radius * 0.7 || depth >= limit) return false;
+  grain.x = left + x;
+  grain.y = top + radius - Math.sqrt(radius * radius - corner * corner) - depth - grain.size * 0.23;
+  edge.heights[column] += grain.size * 0.52;
+  grain.support = edge;
+  return true;
+}
+
+export function createLedgeSnow() {
+  const surfaces = names.map(surface);
+  const grains: Grain[] = [];
+
+  function measure(edge: Surface, bounds: Bounds | undefined, delta: number) {
+    edge.lastTop = edge.bounds?.top ?? bounds?.top ?? 0;
+    edge.bounds = bounds;
+    edge.speed = bounds ? (bounds.top - edge.lastTop) / delta : 0;
+    const columns = Math.ceil((bounds?.width ?? 0) / 4);
+    if (edge.heights.length !== columns) edge.heights = new Float32Array(columns);
+    else edge.heights.fill(0);
   }
 
-  function update(
-    snow: Snow,
-    offset: number,
-    canvas: Bounds,
-    bounds: Bounds | undefined,
-    camera: Camera,
-    delta: number,
-  ) {
-    if (!bounds || !bounds.width || bounds.top <= 0 || bounds.top >= canvas.height) {
-      grains.length = 0;
-      pressed = false;
-      visible = false;
-      return offset;
+  function catchAt(x: number, from: number, y: number, size: number, returning?: Grain) {
+    for (const edge of surfaces) {
+      const b = edge.bounds;
+      if (
+        edge.name === returning?.skip ||
+        !b ||
+        b.top <= 0 ||
+        edge.pressed ||
+        Math.abs(edge.speed) > 90
+      )
+        continue;
+      if (from > edge.lastTop || y < b.top || x < b.left || x >= b.left + b.width) continue;
+      // Only powder that spills over the sheet can reach the handle.
+      if (!returning && edge.name === 'grip') continue;
+      const grain = returning ?? { x, y, vx: 0, vy: 0, size, fraction: 0 };
+      grain.fraction = (x - b.left) / b.width;
+      if (!place(grain, edge)) continue;
+      if (!returning) grains.push(grain);
+      return true;
     }
-    const { left, top, width, height } = bounds;
-    const radius = Math.min(width / 2, sheet ? 16 : height / 2);
-    const span = width - radius;
-    const limit = Math.min(ledges[name], Math.ceil(span / 1.7));
-    const speed = visible ? (top - lastTop) / delta : 0;
-    const dt = Math.min(0.05, delta);
+    return false;
+  }
 
-    function deposit(fraction: number) {
-      const depth = 0.35 + 0.65 * Math.sin(fraction * 17 + Math.sin(fraction * 30)) ** 2;
-      grains.push({
-        fraction,
-        size: 3.2 + Math.random() * 3.2,
-        height: Math.random() * depth * (sheet ? 2.8 : 1.8),
-        x: 0,
-        y: 0,
-        vx: 0,
-        vy: 0,
-        flight: 0,
-      });
+  function update(snow: Snow, canvas: Bounds, camera: Camera, delta: number) {
+    for (const edge of surfaces) {
+      if (edge.bounds && edge.bounds.top >= canvas.height) edge.bounds = undefined;
     }
-
-    if (grains.length > limit) grains.length = limit;
-    if (!visible) {
-      for (let i = 0; i < limit / 3; i++) deposit(Math.random());
-    }
-    visible = true;
-    lastTop = top;
-
+    const dt = Math.min(delta, 0.05);
     const focal = (canvas.height * camera.projectionMatrix.elements[5]) / 2;
     const distance = camera.position.length();
     const cx = canvas.left + canvas.width / 2;
     const cy = canvas.top + canvas.height / 2;
-    const start = left + radius / 2;
-    if (grains.length < limit && Math.abs(speed) < 30) {
-      // Project the last step of each falling flake onto the moving canvas.
-      for (let i = 0; i < snow.flakes.length; i++) {
-        const f = snow.flakes[i];
-        if (f.state !== 'falling') continue;
-        const scale = focal / (distance - f.position.z);
-        const y = cy - f.position.y * scale;
-        if (y < top || y - f.speed * dt * scale >= top) continue;
-        const fraction = (cx + f.position.x * scale - start) / span;
-        if (fraction < 0 || fraction > 1) continue;
-        deposit(fraction);
-        if (grains.length >= limit) break;
-      }
+    for (const g of grains) {
+      const edge = g.support;
+      if (!edge) continue;
+      if (
+        edge.bounds &&
+        edge.bounds.top > 0 &&
+        edge.bounds.top < canvas.height &&
+        !edge.pressed &&
+        Math.abs(edge.speed) < 55 + g.size * 58 &&
+        place(g, edge)
+      )
+        continue;
+
+      // A descending edge leaves powder behind. A rising edge kicks it upward.
+      g.skip = edge.name === 'sheet' && g.size < 5 ? undefined : edge.name;
+      g.support = undefined;
+      g.vx = (Math.random() - 0.5) * 145;
+      g.vy = Math.max(-160, Math.min(0, edge.speed * 0.32)) - Math.random() * 70;
     }
 
-    // Place deposits in front of the globe but behind the DOM controls.
-    const unit = (distance - 2) / focal;
     for (let i = grains.length - 1; i >= 0; i--) {
       const g = grains[i];
-      if (!g.flight) {
-        const x = radius / 2 + g.fraction * span;
-        const corner = Math.max(0, radius - Math.min(x, width - x));
-        g.x = left + x;
-        g.y = top + radius - Math.sqrt(radius * radius - corner * corner) - g.height;
-        if (pressed || Math.abs(speed) > 45 + g.size * 44) {
-          g.vx = (Math.random() - 0.5) * 210;
-          g.vy = Math.max(-650, Math.min(0, speed)) - 45 - Math.random() * 115;
-          g.flight = dt;
-        }
-      } else {
-        g.flight += dt;
-        g.vy += 680 * dt;
-        g.x += g.vx * dt;
-        g.y += g.vy * dt;
-        if (g.flight > 0.62) {
-          grains.splice(i, 1);
-          continue;
-        }
-      }
-      const pos = offset * 3;
-      const attr = offset * 4;
-      snow.positions[pos] = (g.x - cx) * unit;
-      snow.positions[pos + 1] = (cy - g.y) * unit;
-      snow.positions[pos + 2] = 2;
-      snow.details[attr] = g.size * unit;
-      snow.details[attr + 1] = Math.min(1, (0.62 - g.flight) * 4);
-      snow.details[attr + 2] = g.flight ? 4 : 5;
-      snow.details[attr + 3] = g.fraction * 100;
-      offset++;
+      if (g.support) continue;
+      const from = g.y;
+      g.vy += 590 * dt;
+      const dx = g.x - cx;
+      const dy = g.y - cy;
+      const turn =
+        (snow.airflow.z * dt) / (1 + (dx * dx + dy * dy) / (canvas.height * canvas.height * 0.12));
+      g.x += g.vx * dt + dy * turn;
+      g.y += g.vy * dt - dx * turn;
+      if (g.y > from && catchAt(g.x, from, g.y, g.size, g)) continue;
+      if (g.y - g.size > canvas.height || g.x + g.size < 0 || g.x - g.size > canvas.width)
+        grains.splice(i, 1);
     }
-    pressed = false;
-    return offset;
-  }
 
-  return {
-    name,
-    element,
-    update,
-    press: () => {
-      if (!sheet) pressed = true;
-    },
-  };
+    for (let i = 0; i < snow.flakes.length; i++) {
+      const f = snow.flakes[i];
+      if (f.state !== 'falling' && f.state !== 'loose') continue;
+      const scale = focal / (distance - f.position.z);
+      const size = f.size * scale;
+      if (size < 1.6 || size > 6.4) continue;
+      const y = cy - f.position.y * scale;
+      const x = cx + f.position.x * scale;
+      if (catchAt(x, cy - f.previousY * focal, y, size)) {
+        f.state = 'caught';
+        snow.details[i * 4 + 1] = 0;
+      }
+    }
+    for (const edge of surfaces) edge.pressed = false;
+  }
+  return { surfaces, grains, measure, update };
 }

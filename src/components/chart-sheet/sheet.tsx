@@ -876,6 +876,7 @@ export function ChartSheet({
             the strip between the sheet's top edge and the title. */}
         <PillButton
           ref={gripRef}
+          data-snow-ledge="grip"
           onClick={handleToggle}
           aria-label={snap === 'full' ? 'Collapse chart' : 'Expand chart'}
           aria-expanded={snap === 'full'}

@@ -126,3 +126,39 @@ test.each([-1, 1])(
     expect(sample()).toBeCloseTo(0, 5);
   },
 );
+
+test('fresh powder slips downhill when the underlying drift is too deep', () => {
+  const { flake, frame, snow } = landing(0.3);
+  snow.flakes.length = 0;
+  snow.flakes.push(flake);
+  flake.state = 'falling';
+  flake.position.set(0.35, Math.sqrt(1 - 0.35 ** 2 - 0.3 ** 2), 0.3);
+  flake.wind = 0;
+  frame();
+  expect(flake.state).toBe('resting');
+  const start = flake.position.clone();
+  for (let i = 0; i < 55; i++) snow.cap.add(start, 0.017, 3.5);
+  snow.cap.update(3.5);
+  flake.state = 'falling';
+  frame();
+  expect(flake.state).toBe('loose');
+  for (let i = 0; i < 10; i++) frame();
+  expect(flake.position.x).toBeGreaterThan(start.x);
+  expect(flake.position.y).toBeLessThan(start.y);
+});
+
+test('the spin reaches the outer snowfall and weakens with distance', () => {
+  const { camera, frame, snow } = landing();
+  const [near, far] = snow.flakes;
+  for (const f of [near, far]) {
+    f.state = 'falling';
+    f.phase = 0;
+    f.wind = 0;
+    f.grip = 0.5;
+    f.position.set(0, f === near ? 1.12 : 2.4, -0.15);
+  }
+  camera.rotation.y = -0.35;
+  frame();
+  expect(far.position.x).toBeGreaterThan(0.005);
+  expect(near.position.x).toBeGreaterThan(far.position.x);
+});

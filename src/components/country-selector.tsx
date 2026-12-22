@@ -159,6 +159,7 @@ export function CountrySelector() {
           className="z-[45] w-[calc(100vw-2rem)] md:w-[min(27rem,44vw)]"
         >
           <Popover.Popup
+            data-snow-ledge="map"
             render={<nav aria-label="Countries" />}
             role={undefined}
             finalFocus={() => returnFocusRef.current}
