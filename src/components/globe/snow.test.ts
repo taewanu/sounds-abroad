@@ -130,6 +130,7 @@ test.each([-1, 1])(
 test('fresh powder slips downhill when the underlying drift is too deep', () => {
   const { flake, frame, snow } = landing(0.3);
   snow.flakes.length = 0;
+  frame();
   snow.flakes.push(flake);
   flake.state = 'falling';
   flake.position.set(0.35, Math.sqrt(1 - 0.35 ** 2 - 0.3 ** 2), 0.3);
