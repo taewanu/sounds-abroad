@@ -7,12 +7,19 @@ export type MotionSample = {
   acceleration: Vector | null;
 };
 
-export type MotionReading = { ready: boolean; tilt: number; pitch: number; flick: -1 | 0 | 1 };
+export type MotionReading = {
+  ready: boolean;
+  tilt: number;
+  pitch: number;
+  flick: -1 | 0 | 1;
+  quiet: boolean;
+};
 
 const HOLD_MS = 240;
 export const STALE_MS = 250;
 const DEAD_ZONE = 4;
 const FULL_TILT = 14;
+const MIN_SECONDARY_RATIO = 0.4;
 const STILL_ACCELERATION = 1.5;
 const FLICK_ACCELERATION = 3.5;
 const PUSH_MS = 16;
@@ -86,18 +93,20 @@ function createFlickDetector() {
   };
 }
 
-const waiting: MotionReading = { ready: false, tilt: 0, pitch: 0, flick: 0 };
+const waiting: MotionReading = { ready: false, quiet: false, tilt: 0, pitch: 0, flick: 0 };
 
-function calibrate(values: number[]) {
+function calibrate(values: number[], start: number, stop: number) {
   values.sort((a, b) => a - b);
   const low = values[0],
     high = values[values.length - 1];
   const radius = Math.max(2.5, (high - low) / 2);
   const median = values[Math.floor(values.length / 2)];
   const centre = Math.max(high - radius, Math.min(low + radius, median));
-  return (degrees: number) => {
+  return (degrees: number, previous: number) => {
     if (degrees >= low && degrees <= high) return 0;
     const delta = degrees - centre;
+    const threshold = delta * previous > 0 ? stop : start;
+    if (Math.abs(delta) <= threshold) return 0;
     const amount = (Math.abs(delta) - radius) / (FULL_TILT - radius);
     return amount <= 0 ? 0 : Math.sign(delta) * Math.min(1, amount);
   };
@@ -114,6 +123,8 @@ export function createMotionDetector(): (sample: MotionSample) => MotionReading 
   let polarity = 1;
   let grip:
     | {
+        tilt: number;
+        pitch: number;
         horizontal: ReturnType<typeof calibrate>;
         vertical: ReturnType<typeof calibrate>;
         flick: ReturnType<typeof createFlickDetector>;
@@ -131,7 +142,8 @@ export function createMotionDetector(): (sample: MotionSample) => MotionReading 
     if (!gravity) {
       if (!grip) return waiting;
       grip.flick(time, 0, null, 0, 0);
-      return { ready: true, tilt: 0, pitch: 0, flick: 0 };
+      grip.tilt = grip.pitch = 0;
+      return { ready: true, tilt: 0, pitch: 0, flick: 0, quiet: false };
     }
     previousTime = time;
     previousAngle = angle;
@@ -163,8 +175,10 @@ export function createMotionDetector(): (sample: MotionSample) => MotionReading 
       }
       if (time - hold.start < HOLD_MS || hold.rolls.length < 3) return waiting;
       grip = {
-        horizontal: calibrate(hold.rolls),
-        vertical: calibrate(hold.pitches),
+        tilt: 0,
+        pitch: 0,
+        horizontal: calibrate(hold.rolls, 4.5, 3.5),
+        vertical: calibrate(hold.pitches, 8, 5),
         flick: createFlickDetector(),
       };
       hold = undefined;
@@ -176,6 +190,16 @@ export function createMotionDetector(): (sample: MotionSample) => MotionReading 
       roll,
       pitch,
     );
-    return { ready: true, tilt: grip.horizontal(roll), pitch: grip.vertical(pitch), flick };
+    grip.tilt = grip.horizontal(roll, grip.tilt);
+    grip.pitch = grip.vertical(pitch, grip.pitch);
+    if (Math.abs(grip.tilt) < MIN_SECONDARY_RATIO * Math.abs(grip.pitch)) grip.tilt = 0;
+    else if (Math.abs(grip.pitch) < MIN_SECONDARY_RATIO * Math.abs(grip.tilt)) grip.pitch = 0;
+    return {
+      ready: true,
+      tilt: grip.tilt,
+      pitch: grip.pitch,
+      flick,
+      quiet: force <= STILL_ACCELERATION,
+    };
   };
 }

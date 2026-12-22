@@ -2,8 +2,8 @@ import { expect, test } from 'vitest';
 
 import { createMotionDetector, type MotionSample } from './motion-detector';
 
-const rest = { ready: true, tilt: 0, pitch: 0, flick: 0 };
-const waiting = { ...rest, ready: false };
+const rest = { ready: true, tilt: 0, pitch: 0, flick: 0, quiet: true };
+const waiting = { ...rest, ready: false, quiet: false };
 
 function phone(angle = 0, rightX = 1, rightY = 0, polarity = 1) {
   const detect = createMotionDetector();
@@ -100,12 +100,27 @@ test.each([null, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }])(
       detect({ time, gravity, angle: 0, acceleration: null });
     for (let time = 0; time <= 400; time += 20) read(time, time % 180 === 160 ? null : flat);
     expect(read(420, tilted).tilt).toBeGreaterThan(0);
-    read(440, invalid);
+    expect(read(440, invalid)).toEqual({ ...rest, quiet: false });
     for (let time = 460; time <= 1100; time += 20)
       expect(read(time, tilted).tilt).toBeGreaterThan(0);
     expect(read(1120, flat)).toEqual(rest);
   },
 );
+
+test('an invalid reading stops steering without confirming a neutral grip', () => {
+  const detect = createMotionDetector();
+  const read = (time: number, x: number | null) =>
+    detect({
+      time,
+      angle: 0,
+      acceleration: null,
+      gravity: x === null ? null : { x, y: 0, z: 9.8 },
+    });
+  for (let time = 0; time <= 400; time += 20) read(time, 0);
+  expect(read(420, -1.6).tilt).toBeGreaterThan(0);
+  expect(read(440, null)).toEqual({ ...rest, quiet: false });
+  expect(read(460, -0.7)).toEqual(rest);
+});
 
 test('continuous rotation between a push and the return stroke cannot launch a second spin', () => {
   const { read, hold } = phone();
@@ -139,30 +154,61 @@ test.each([
   }
 });
 
+function calibratedPhone(angle = 0, polarity = 1) {
+  const detect = createMotionDetector();
+  let time = 0;
+  const read = (pitch: number, roll = 0) => {
+    const p = (pitch * Math.PI) / 180;
+    const r = (roll * Math.PI) / 180;
+    const a = (angle * Math.PI) / 180;
+    const x = -Math.sin(r),
+      y = Math.cos(r) * Math.sin(p);
+    const scale = 9.8 * polarity;
+    time += 20;
+    return detect({
+      time,
+      angle,
+      acceleration: null,
+      gravity: {
+        x: scale * (x * Math.cos(a) + y * Math.sin(a)),
+        y: scale * (y * Math.cos(a) - x * Math.sin(a)),
+        z: scale * Math.cos(r) * Math.cos(p),
+      },
+    });
+  };
+  for (let i = 0; i < 20; i++) read(55);
+  return read;
+}
+
+test.each([-1, 1])('steering starts deliberately and stops closer to the grip (%i)', (sign) => {
+  const read = calibratedPhone();
+  const move = (roll: number, pitch: number) => read(55 + sign * pitch, sign * roll);
+
+  expect(move(4.3, 7.5)).toEqual(rest);
+  expect(move(8, 0).tilt).toBeCloseTo(sign * (5.5 / 11.5));
+  expect(move(4, 0).tilt * sign).toBeGreaterThan(0);
+  expect(move(3.4, 0)).toEqual(rest);
+  expect(move(4, 0)).toEqual(rest);
+  expect(move(0, 8.5).pitch * sign).toBeGreaterThan(0);
+  expect(move(0, 6).pitch * sign).toBeGreaterThan(0);
+  expect(move(0, 4.9)).toEqual(rest);
+  expect(move(0, 6)).toEqual(rest);
+  move(10, 10);
+  expect(move(-4, -6)).toEqual(rest);
+});
+
+test('a weak secondary tilt neither deflects steering nor persists after a turn', () => {
+  const read = calibratedPhone();
+  expect(read(69, 5).tilt).toBe(0);
+  expect(read(55, 4)).toEqual(rest);
+  expect(read(69, 8).tilt).toBeGreaterThan(0.4);
+  expect(read(61, 14).pitch).toBe(0);
+  expect(read(61)).toEqual(rest);
+});
+
 test.each([0, 90, 180, 270])('pitch and roll are relative to the grip at %i degrees', (angle) => {
   for (const polarity of [1, -1]) {
-    const detect = createMotionDetector();
-    let time = 0;
-    const read = (pitch: number, roll = 0) => {
-      const p = (pitch * Math.PI) / 180;
-      const r = (roll * Math.PI) / 180;
-      const a = (angle * Math.PI) / 180;
-      const x = -Math.sin(r),
-        y = Math.cos(r) * Math.sin(p);
-      const scale = 9.8 * polarity;
-      time += 20;
-      return detect({
-        time,
-        angle,
-        acceleration: null,
-        gravity: {
-          x: scale * (x * Math.cos(a) + y * Math.sin(a)),
-          y: scale * (y * Math.cos(a) - x * Math.sin(a)),
-          z: scale * Math.cos(r) * Math.cos(p),
-        },
-      });
-    };
-    for (let i = 0; i < 20; i++) read(55);
+    const read = calibratedPhone(angle, polarity);
     expect(read(56, 2)).toEqual(rest);
     expect(read(44).pitch).toBeLessThan(-0.5);
     expect(read(65).pitch).toBeGreaterThan(0.5);
@@ -194,25 +240,25 @@ test('one push launches once and suppresses the stronger brake until the phone i
 test('a weak start, isolated jolt, vertical motion and diagonal noise cannot launch', () => {
   const { hold, read } = phone();
   hold();
-  for (const x of [2, 3, 4, 9, 0, -7, -9, -9]) expect(read(0, x)).toEqual(rest);
+  for (const x of [2, 3, 4, 9, 0, -7, -9, -9]) expect(read(0, x).flick).toBe(0);
   hold();
-  for (const x of [0, 0, 0, 7, 7, 7]) expect(read(0, x, 8)).toEqual(rest);
+  for (const x of [0, 0, 0, 7, 7, 7]) expect(read(0, x, 8).flick).toBe(0);
 });
 
 test('separated spikes cannot count as a sustained push', () => {
   const { hold, read } = phone();
   hold();
-  expect(read(0, 6)).toEqual(rest);
-  expect(read(0, 6, 0, 160)).toEqual(rest);
-  for (const x of [-9, -10, -10]) expect(read(0, x)).toEqual(rest);
+  expect(read(0, 6).flick).toBe(0);
+  expect(read(0, 6, 0, 160).flick).toBe(0);
+  for (const x of [-9, -10, -10]) expect(read(0, x).flick).toBe(0);
 });
 
 test('missing readings cannot join two spikes or rearm a flick', () => {
   const { hold, read } = phone();
   hold();
-  for (const x of [7, null, 7, null, -8]) expect(read(0, x)).toEqual(rest);
+  for (const x of [7, null, 7, null, -8]) expect(read(0, x).flick).toBe(0);
   hold(0, null);
-  for (const x of [-9, -9, -9]) expect(read(0, x)).toEqual(rest);
+  for (const x of [-9, -9, -9]) expect(read(0, x).flick).toBe(0);
 });
 
 test.each([{ time: 800 }, { time: 440, angle: 90 }, { time: 390 }])(

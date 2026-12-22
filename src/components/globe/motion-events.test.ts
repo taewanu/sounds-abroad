@@ -177,7 +177,7 @@ test('a missing gravity reading breaks a sideways push before it can launch', ()
     vi.advanceTimersByTime(20);
     emit(gravity, still);
   }
-  expect(read).toHaveLastReturnedWith({ ready: true, tilt: 0, pitch: 0, flick: 0 });
+  expect(read).toHaveLastReturnedWith({ ready: true, tilt: 0, pitch: 0, flick: 0, quiet: true });
 
   const push = { ...still, y: -7 };
   const moving = { ...gravity, y: gravity.y + push.y };
@@ -185,7 +185,7 @@ test('a missing gravity reading breaks a sideways push before it can launch', ()
     vi.advanceTimersByTime(20);
     emit(value, push);
   }
-  expect(read).toHaveLastReturnedWith({ ready: true, tilt: 0, pitch: 0, flick: 0 });
+  expect(read).toHaveLastReturnedWith({ ready: true, tilt: 0, pitch: 0, flick: 0, quiet: false });
   expect(onStop).not.toHaveBeenCalled();
 });
 

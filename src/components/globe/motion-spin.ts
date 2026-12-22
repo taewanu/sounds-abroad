@@ -28,7 +28,7 @@ function rollTo(from: View, to: Destination, direction: number) {
 }
 
 function approach(speed: number, target: number, dt: number) {
-  const step = (target === 0 ? 16 : ACCELERATION) * dt;
+  const step = ACCELERATION * dt;
   return speed + Math.max(-step, Math.min(step, target - speed));
 }
 
@@ -44,19 +44,40 @@ export function createMotionSpin(draw: (previous: string | null) => Destination)
   let result: string | null = null;
   let flicks = 0;
 
+  const touches = new Set<number>();
+  let awaitingNeutral = false;
+
+  function brake() {
+    if (spin) result = null;
+    spin = undefined;
+    pending = speed = verticalSpeed = horizontal = vertical = 0;
+  }
+
   return {
-    steer({ ready, tilt, pitch, flick }: MotionReading) {
+    touch(id: number, down: boolean) {
+      if (down) {
+        touches.add(id);
+        brake();
+        awaitingNeutral = true;
+      } else touches.delete(id);
+    },
+    steer({ ready, tilt, pitch, flick, quiet }: MotionReading) {
       if (!ready) {
-        spin = undefined;
-        pending = pause = speed = verticalSpeed = horizontal = vertical = 0;
-        result = null;
+        brake();
+        return;
+      }
+      if (touches.size || pause > 0) return;
+      if (awaitingNeutral) {
+        if (quiet && !tilt && !pitch && !flick) awaitingNeutral = false;
         return;
       }
       if (flick) pending = flick;
-      if (spin || pending || pause > 0) return;
+      if (spin || pending) return;
+      if (!tilt) speed = 0;
+      if (!pitch) verticalSpeed = 0;
       const gain = MAX_STEER_SPEED / Math.max(1, Math.hypot(tilt, pitch));
       horizontal = tilt * gain;
-      vertical = pitch * gain;
+      vertical = pitch * gain * 0.5;
     },
     advance(seconds: number, origin: View) {
       const dt = Math.min(seconds, STALE_MS / 1000);
@@ -75,6 +96,7 @@ export function createMotionSpin(draw: (previous: string | null) => Destination)
         if (next.done) {
           spin = undefined;
           pause = LANDING_SECONDS;
+          awaitingNeutral = true;
         }
       } else if (pause > 0) {
         pause = Math.max(0, pause - dt);
@@ -91,6 +113,7 @@ export function createMotionSpin(draw: (previous: string | null) => Destination)
         speed,
         verticalSpeed,
         spinning: !!spin,
+        paused: awaitingNeutral && pause === 0,
         landed: spin ? null : result,
         flicks,
       };

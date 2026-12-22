@@ -13,7 +13,7 @@ const directions = [
 ];
 
 interface MotionPanelProps {
-  phase: 'off' | 'starting' | 'calibrating' | 'active';
+  phase: 'off' | 'starting' | 'calibrating' | 'active' | 'paused';
   speed: number;
   verticalSpeed: number;
   spinning: boolean;
@@ -44,13 +44,15 @@ export function MotionPanel({
     off: 'Motion preview',
     starting: 'Starting',
     calibrating: 'Calibrating',
+    paused: 'Paused',
     active: magnitude === 0 ? 'Neutral' : directions.at(octant),
   };
   const guidance = {
     off: 'Tilt in any direction. Flick sideways to spin.',
     starting: 'Allow motion access if prompted.',
     calibrating: 'Hold still until Neutral appears.',
-    active: canFlick ? `Sideways flicks · ${flicks}` : 'Tilt only. No acceleration data.',
+    paused: 'Return to your starting angle to resume.',
+    active: canFlick ? `Sideways flicks · ${flicks} · Tap to pause` : 'Tilt only. Tap to pause.',
   };
 
   return (

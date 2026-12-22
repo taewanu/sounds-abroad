@@ -1,11 +1,12 @@
 import { expect, test } from 'vitest';
 
+import { createMotionDetector } from './motion-detector';
 import { createMotionSpin } from './motion-spin';
 import { EL_LIMIT } from './spin-feel';
 
 const origin = { az: 0.3, el: 0.2 };
 const destination = { az: -2, el: -0.4, code: 'target' };
-const rest = { ready: true, tilt: 0, pitch: 0, flick: 0 } as const;
+const rest = { ready: true, tilt: 0, pitch: 0, flick: 0, quiet: true } as const;
 const draw = () => destination;
 
 test.each([10, 30, 60, 120])(
@@ -24,8 +25,9 @@ test.each([10, 30, 60, 120])(
     expect((steady.az - next.az) * fps).toBeCloseTo(steady.speed);
     expect(steady.az).toBeLessThan(origin.az);
     spin.steer(rest);
-    for (let i = 0; i < fps; i++) step();
-    expect(step().speed).toBe(0);
+    const stopped = step();
+    expect(stopped.az).toBe(next.az);
+    expect(stopped.speed).toBe(0);
     expect(step().az).toBe(step().az);
   },
 );
@@ -66,11 +68,25 @@ test.each([30, 60, 120])(
       expect((origin.az - frame.az) * flick).toBeGreaterThan(4 * Math.PI);
       expect(Math.cos(frame.az - destination.az)).toBeCloseTo(1);
       expect(frame.el).toBeCloseTo(destination.el);
-      for (let i = 0; i < fps / 2; i++) {
-        spin.steer(tilt);
+      expect(frame.paused).toBe(false);
+      for (let i = 0; i < fps / 2 - 1; i++) {
+        spin.steer(rest);
         expect(step()).toEqual(frame);
       }
-      for (let i = 0; i < 4; i++) expect(step()).toEqual(frame);
+      for (let i = 0; i < fps; i++) {
+        spin.steer(tilt);
+        expect(step()).toMatchObject({
+          az: frame.az,
+          el: frame.el,
+          speed: 0,
+          landed: destination.code,
+        });
+      }
+      spin.steer({ ...rest, quiet: false });
+      spin.steer(tilt);
+      expect(step()).toEqual({ ...frame, paused: true });
+      spin.steer(rest);
+      step();
       spin.steer(tilt);
       const moving = step();
       expect(moving.speed).toBeGreaterThan(0);
@@ -80,6 +96,83 @@ test.each([30, 60, 120])(
     }
   },
 );
+
+test('vertical steering is slower and stops as soon as the phone returns to neutral', () => {
+  const spin = createMotionSpin(draw);
+  const step = () => spin.advance(0.02, origin);
+  spin.steer({ ...rest, pitch: 1 });
+  for (let i = 0; i < 20; i++) step();
+  const held = step();
+  spin.steer(rest);
+  const stopped = step();
+  expect(stopped.el).toBe(held.el);
+  expect(stopped.verticalSpeed).toBe(0);
+  spin.steer({ ...rest, tilt: 1 });
+  for (let i = 0; i < 20; i++) step();
+  expect(held.verticalSpeed).toBeCloseTo(step().speed / 2);
+});
+
+test('a touch cancels a pending launch and every finger must lift before steering resumes', () => {
+  const spin = createMotionSpin(draw);
+  const step = () => spin.advance(0.02, origin);
+  spin.steer({ ...rest, tilt: -1 });
+  const view = step();
+  spin.steer({ ...rest, flick: 1 });
+  spin.touch(1, true);
+  spin.touch(2, true);
+  spin.touch(1, false);
+  spin.steer(rest);
+  spin.steer({ ...rest, flick: -1 });
+  expect(step()).toMatchObject({ az: view.az, el: view.el, speed: 0, spinning: false, flicks: 0 });
+  spin.touch(2, false);
+  spin.steer({ ...rest, tilt: -1 });
+  expect(step().az).toBe(view.az);
+  spin.steer(rest);
+  spin.steer({ ...rest, tilt: -1 });
+  expect(step().az).toBeGreaterThan(view.az);
+});
+
+test('neutral cancels momentum even when the next reading precedes the next frame', () => {
+  const spin = createMotionSpin(draw);
+  spin.steer({ ...rest, tilt: 1, pitch: 1 });
+  const held = spin.advance(0.25, origin);
+  spin.steer(rest);
+  spin.steer({ ...rest, tilt: -1, pitch: -1 });
+  const reversed = spin.advance(1 / 30, origin);
+  expect(reversed.az).toBeGreaterThan(held.az);
+  expect(reversed.el).toBeLessThan(held.el);
+});
+
+test('a sideways push spanning touch release cannot restart the globe', () => {
+  const spin = createMotionSpin(draw);
+  const detect = createMotionDetector();
+  let time = 0;
+  function sample(x: number) {
+    time += 10;
+    spin.steer(
+      detect({ time, angle: 0, acceleration: { x, y: 0, z: 0 }, gravity: { x, y: 0, z: 9.8 } }),
+    );
+    return spin.advance(0.01, origin);
+  }
+  for (let i = 0; i < 50; i++) sample(0);
+  spin.touch(1, true);
+  sample(4);
+  spin.touch(1, false);
+  sample(4);
+  expect(sample(4)).toMatchObject({ ...origin, paused: true, flicks: 0 });
+  expect(sample(0).paused).toBe(false);
+});
+
+test('a tap during landing preserves the minimum pause', () => {
+  const spin = createMotionSpin(draw);
+  spin.steer({ ...rest, flick: 1 });
+  for (let i = 0; i < 14; i++) spin.advance(0.25, origin);
+  spin.touch(1, true);
+  spin.touch(1, false);
+  spin.steer(rest);
+  spin.steer({ ...rest, tilt: 1 });
+  expect(spin.advance(0.05, origin)).toMatchObject({ speed: 0, landed: destination.code });
+});
 
 test('a new deliberate flick can reverse a slowing spin', () => {
   const spin = createMotionSpin(draw);

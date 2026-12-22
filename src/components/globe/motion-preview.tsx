@@ -13,7 +13,7 @@ import { listenForMotion } from './motion-events';
 import { MotionPanel } from './motion-panel';
 import { createMotionSpin, motionPreview } from './motion-spin';
 
-type Phase = 'off' | 'starting' | 'calibrating' | 'active';
+type Phase = 'off' | 'starting' | 'calibrating' | 'active' | 'paused';
 
 const initial = {
   phase: 'off' as Phase,
@@ -28,10 +28,12 @@ const initial = {
 export function MotionPreview({ onDismiss }: { onDismiss: () => void }) {
   const [display, setDisplay] = useState(initial);
   const cancel = useRef<(() => void) | null>(null);
+  const controller = useRef<ReturnType<typeof createMotionSpin> | null>(null);
   const running = display.phase !== 'off';
 
   function stop(message = '') {
     motionPreview.frame = null;
+    controller.current = null;
     cancel.current?.();
     cancel.current = null;
     setDisplay({ ...initial, message });
@@ -68,6 +70,7 @@ export function MotionPreview({ onDismiss }: { onDismiss: () => void }) {
       const country = countryByCode(code)!;
       return { code, az: (country.lon * Math.PI) / 180, el: (country.lat * Math.PI) / 180 };
     });
+    controller.current = spin;
     let phase: Phase = 'starting';
     let canFlick = false;
     let elapsed = 0;
@@ -79,13 +82,13 @@ export function MotionPreview({ onDismiss }: { onDismiss: () => void }) {
         elapsed = 0;
         const { speed, verticalSpeed, spinning, flicks, landed } = frame;
         setDisplay({
-          phase,
+          phase: phase === 'active' && frame.paused ? 'paused' : phase,
           canFlick,
           speed,
           verticalSpeed,
           spinning,
           flicks,
-          message: landed ? 'Landed in ' + countryByCode(landed)?.name : '',
+          message: landed && !frame.paused ? 'Landed in ' + countryByCode(landed)?.name : '',
         });
       }
       return frame;
@@ -116,6 +119,15 @@ export function MotionPreview({ onDismiss }: { onDismiss: () => void }) {
       ref={(node) => {
         if (node && !node.open) node.showModal();
       }}
+      onPointerDown={(event) => {
+        if (event.button !== 0) return;
+        if (event.target === event.currentTarget && event.isTrusted)
+          event.currentTarget.setPointerCapture(event.pointerId);
+        controller.current?.touch(event.pointerId, true);
+      }}
+      onPointerUp={(event) => controller.current?.touch(event.pointerId, false)}
+      onPointerCancel={(event) => controller.current?.touch(event.pointerId, false)}
+      onLostPointerCapture={(event) => controller.current?.touch(event.pointerId, false)}
       onCancel={() => stop()}
       className="fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none touch-none bg-transparent text-fg-1 backdrop:bg-transparent"
     >
