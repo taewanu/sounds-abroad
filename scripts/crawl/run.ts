@@ -12,11 +12,12 @@ import { bakeSpread, bakeGem } from '../../src/lib/chart-spread';
 import {
   DEFAULT_LANG,
   commentaryForTrack,
-  isBakeable,
+  commentaryKey,
   type CommentaryStore,
 } from '../../src/lib/commentary-store';
 import { BASE_COUNTRIES, type CountryEntry } from '../../src/lib/countries';
 import { spotifySearchUrl } from '../../src/lib/spotify-search-url';
+import { isActiveCard } from '../commentary/active-card';
 import { ApplePlaylistsError, type ApplePlaylist } from './apple-playlists';
 import { AppleRssError, type AppleRssTrack } from './apple-rss';
 import {
@@ -249,7 +250,10 @@ export function bakeCommentary(
       const commentary = store
         ? commentaryForTrack(store, lang, track.artist, track.name)
         : track.commentary;
-      if (commentary && isBakeable(commentary, now)) {
+      if (
+        commentary &&
+        isActiveCard(commentaryKey(lang, track.artist, track.name), commentary, now)
+      ) {
         track.commentary = commentary;
         bakedRows++;
       } else {
