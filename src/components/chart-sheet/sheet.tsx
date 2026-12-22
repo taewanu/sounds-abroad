@@ -855,6 +855,7 @@ export function ChartSheet({
     <section
       ref={sheetRef}
       aria-labelledby="chart-sheet-title"
+      data-snow-ledge="sheet"
       data-snap={snap}
       data-testid="chart-sheet"
       inert={snap === 'hidden'}

@@ -1,15 +1,17 @@
 import { type Camera, Quaternion, Vector3 } from 'three';
 
+import { createSnowCap } from './snow-cap';
+
 export function isSnowSeason(month: number) {
   return month === 11 || month === 0 || month === 1;
 }
 
 // Depth is measured from the globe's centre toward the camera, in globe radii.
 const layers = [
-  { count: 640, z: -3, spread: 1.8, speed: 0.15, wind: -0.04, size: 0.011, opacity: 0.6 },
+  { count: 640, z: -3, spread: 1.8, speed: 0.11, wind: -0.028, size: 0.011, opacity: 0.44 },
   { count: 780, z: 0.205, spread: 0.3, speed: 0.235, wind: 0.052, size: 0.016, opacity: 0.93 },
   { count: 156, z: 1.1, spread: 0.65, speed: 0.18, wind: -0.065, size: 0.023, opacity: 0.83 },
-  { count: 32, z: 2, spread: 0.65, speed: 0.21, wind: 0.072, size: 0.034, opacity: 0.36 },
+  { count: 26, z: 2.04, spread: 0.72, speed: 0.25, wind: 0.095, size: 0.046, opacity: 0.33 },
 ];
 
 interface Flake {
@@ -81,7 +83,7 @@ function advanceSnow(flake: Flake, rotation: Quaternion, spin: number, time: num
   p.y -= flake.speed * dt;
   if (p.lengthSq() > 1) return;
 
-  p.setLength(1 + 0.021 * grip);
+  p.normalize();
   if (p.y > 0.72 + grip * 0.16 && spin < 0.35) {
     flake.state = 'resting';
     // Return settled flakes to the snowfall so the middle layer never empties.
@@ -92,10 +94,13 @@ function advanceSnow(flake: Flake, rotation: Quaternion, spin: number, time: num
   }
 }
 
-export function createSnowfall() {
+export function createSnowfall(extraPoints = 0) {
   const flakes = makeSnow();
-  const positions = new Float32Array(flakes.length * 3);
-  const details = new Float32Array(flakes.flatMap((f) => [f.size, f.opacity, f.shape, f.phase]));
+  const cap = createSnowCap();
+  const capacity = flakes.length + extraPoints;
+  const positions = new Float32Array(capacity * 3);
+  const details = new Float32Array(capacity * 4);
+  flakes.forEach((f, i) => details.set([f.size, f.opacity, f.shape, f.phase], 4 * i));
   const uniforms = { time: { value: 0 }, pixels: { value: 0 } };
   const rotation = new Quaternion();
   const previous = new Quaternion();
@@ -107,7 +112,7 @@ export function createSnowfall() {
     const scale = camera.projectionMatrix.elements[5];
     const aspect = scale / camera.projectionMatrix.elements[0];
     const dt = Math.min(delta, 0.05);
-    const sizeBlend = 1 - Math.exp(-7 * dt);
+
     const first = uniforms.time.value === 0;
     const time = (uniforms.time.value += dt);
     uniforms.pixels.value = (pixels * scale) / 2;
@@ -158,11 +163,11 @@ export function createSnowfall() {
       advanceSnow(f, rotation, spin, time, dt);
       p.toArray(positions, 3 * i);
       const settled = f.state === 'resting';
-      const targetSize = settled ? f.size * 2.35 : f.size;
-      details[4 * i] += (targetSize - details[4 * i]) * sizeBlend;
-      details[4 * i + 1] = (settled ? 1 : f.opacity) * Math.min(1, f.meltAt - time);
+      if (settled) cap.add(p, Math.min(1, f.meltAt - time));
+      details[4 * i + 1] = settled ? 0 : f.opacity;
       details[4 * i + 2] = f.state === 'falling' ? f.shape : 4;
     }
+    cap.update();
   }
-  return { positions, details, material: { uniforms }, update, flakes };
+  return { cap, positions, details, material: { uniforms }, update, flakes };
 }

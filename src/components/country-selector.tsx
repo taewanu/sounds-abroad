@@ -128,6 +128,7 @@ export function CountrySelector() {
         }`}
       >
         <Popover.Trigger
+          data-snow-ledge="country"
           aria-haspopup={undefined}
           aria-label={
             current ? `Choose a country, currently showing ${current.name}` : 'Choose a country'

@@ -1,8 +1,9 @@
 import { useFrame } from '@react-three/fiber';
-import { useMemo, useRef } from 'react';
-import type { Points } from 'three';
+import { useEffect, useMemo, useRef } from 'react';
+import type { Group, Mesh, Points } from 'three';
 
 import { createSnowfall } from './snow';
+import { createSnowLedge, ledgeCapacity } from './snow-ledges';
 
 const vertexShader = `
   attribute vec4 flake;
@@ -26,6 +27,10 @@ const fragmentShader = `
     float mask;
     if (detail.y < .5) {
       mask = 1. - smoothstep(.18, 1., length(vec2(1.65 * p.x + .38 * p.y, p.y)));
+    } else if (detail.y > 4.5) {
+      float slope = length(vec2(p.x, p.y * 1.8)) + .045 * sin(11. * p.x + detail.z);
+      mask = 1. - smoothstep(.74, .94, slope);
+      color = mix(vec3(.97, .99, 1.), vec3(.48, .71, .91), smoothstep(-.2, .47, p.y));
     } else if (detail.y > 3.5 || detail.y < 1.5) {
       // Overlapping tufts keep the core dense while softening only the outer fibres.
       float a = atan(p.y, p.x) + detail.z;
@@ -50,31 +55,72 @@ const fragmentShader = `
 `;
 
 export function Snowfall() {
+  const group = useRef<Group>(null);
+  const cap = useRef<Mesh>(null);
   const points = useRef<Points>(null);
-  const snow = useMemo(() => createSnowfall(), []);
+  const snow = useMemo(() => createSnowfall(ledgeCapacity), []);
+  const surfaces = useMemo(
+    () => (['sheet', 'country', 'shuffle'] as const).map(createSnowLedge),
+    [],
+  );
+  useEffect(() => {
+    const onClick = (event: MouseEvent) => {
+      for (const surface of surfaces) {
+        if (event.target instanceof Node && surface.element()?.contains(event.target))
+          surface.press();
+      }
+    };
+    document.addEventListener('click', onClick, true);
+    return () => document.removeEventListener('click', onClick, true);
+  }, [surfaces]);
 
   useFrame(({ camera, gl, size }, delta) => {
     const cloud = points.current;
-    if (!cloud || delta <= 0 || !size.width || !size.height) return;
-    cloud.quaternion.copy(camera.quaternion);
+    if (!cloud || !group.current || !cap.current || delta <= 0 || !size.width || !size.height)
+      return;
+    group.current.quaternion.copy(camera.quaternion);
+    cap.current.geometry.attributes.position.needsUpdate = true;
     snow.update(camera, gl.domElement.height, delta);
+    const canvas = gl.domElement.getBoundingClientRect();
+    let count = snow.flakes.length;
+    for (const surface of surfaces) {
+      count = surface.update(
+        snow,
+        count,
+        canvas,
+        surface.element()?.getBoundingClientRect(),
+        camera,
+        delta,
+      );
+    }
+    cloud.geometry.setDrawRange(0, count);
     cloud.geometry.attributes.position.needsUpdate = true;
     cloud.geometry.attributes.flake.needsUpdate = true;
   });
 
   return (
-    <points ref={points} frustumCulled={false} renderOrder={1}>
-      <bufferGeometry>
-        <bufferAttribute attach="attributes-position" args={[snow.positions, 3]} />
-        <bufferAttribute attach="attributes-flake" args={[snow.details, 4]} />
-      </bufferGeometry>
-      <shaderMaterial
-        transparent
-        depthWrite={false}
-        args={[snow.material]}
-        vertexShader={vertexShader}
-        fragmentShader={fragmentShader}
-      />
-    </points>
+    <group ref={group}>
+      <mesh ref={cap} frustumCulled={false}>
+        <bufferGeometry>
+          <bufferAttribute attach="index" args={[snow.cap.indices, 1]} />
+          <bufferAttribute attach="attributes-position" args={[snow.cap.positions, 3]} />
+          <bufferAttribute attach="attributes-color" args={[snow.cap.colors, 3]} />
+        </bufferGeometry>
+        <meshBasicMaterial vertexColors />
+      </mesh>
+      <points ref={points} frustumCulled={false} renderOrder={1}>
+        <bufferGeometry>
+          <bufferAttribute attach="attributes-position" args={[snow.positions, 3]} />
+          <bufferAttribute attach="attributes-flake" args={[snow.details, 4]} />
+        </bufferGeometry>
+        <shaderMaterial
+          transparent
+          depthWrite={false}
+          args={[snow.material]}
+          vertexShader={vertexShader}
+          fragmentShader={fragmentShader}
+        />
+      </points>
+    </group>
   );
 }
