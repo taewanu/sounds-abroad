@@ -5,6 +5,8 @@ import type { Group, Mesh, Points } from 'three';
 import { createSnowfall } from './snow';
 import { createSnowLedge, ledgeCapacity } from './snow-ledges';
 
+const ledgeStretch = 1.8;
+
 const vertexShader = `
   attribute vec4 flake;
   uniform float pixels;
@@ -12,7 +14,9 @@ const vertexShader = `
   void main() {
     vec4 view = modelViewMatrix * vec4(position, 1.);
     gl_Position = projectionMatrix * view;
-    gl_PointSize = max(1.5, flake.x * pixels / -view.z);
+    gl_PointSize = max(1., flake.x * pixels / -view.z);
+    // Flatten settled grains without changing their area.
+    if (flake.z > 4.5) gl_PointSize *= sqrt(${ledgeStretch});
     detail = flake.yzw;
   }
 `;
@@ -22,15 +26,12 @@ const fragmentShader = `
   uniform float time;
   void main() {
     vec2 p = gl_PointCoord * 2. - 1.;
+    if (detail.y > 4.5) p.y *= ${ledgeStretch};
     float r = length(p);
     vec3 color = vec3(.84, .94, 1.);
     float mask;
     if (detail.y < .5) {
       mask = 1. - smoothstep(.18, 1., length(vec2(1.65 * p.x + .38 * p.y, p.y)));
-    } else if (detail.y > 4.5) {
-      float slope = length(vec2(p.x, p.y * 1.8)) + .045 * sin(11. * p.x + detail.z);
-      mask = 1. - smoothstep(.74, .94, slope);
-      color = mix(vec3(.97, .99, 1.), vec3(.48, .71, .91), smoothstep(-.2, .47, p.y));
     } else if (detail.y > 3.5 || detail.y < 1.5) {
       // Overlapping tufts keep the core dense while softening only the outer fibres.
       float a = atan(p.y, p.x) + detail.z;

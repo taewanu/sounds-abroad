@@ -23,6 +23,7 @@ interface Flake {
   wind: number;
   speed: number;
   size: number;
+  baseSize: number;
   opacity: number;
   shape: number;
   phase: number;
@@ -34,6 +35,7 @@ function makeSnow() {
     Array.from({ length: layer.count }, (): Flake => {
       const depth = layer.z + Math.random() * layer.spread;
       const seed = Math.random();
+      const size = layer.size * (0.55 + seed * 0.9) * 0.8;
       return {
         position: new Vector3(),
         velocity: new Vector3(),
@@ -42,7 +44,8 @@ function makeSnow() {
         depth,
         wind: layer.wind,
         speed: layer.speed * (0.7 + Math.random() * 0.6),
-        size: layer.size * (0.55 + seed * 0.9),
+        size,
+        baseSize: size,
         opacity: layer.opacity * (0.6 + Math.random() * 0.4),
         shape: band === 2 && seed < 0.5 ? 1 : band,
         phase: Math.random() * 2 * Math.PI,
@@ -100,7 +103,9 @@ export function createSnowfall(extraPoints = 0) {
   const capacity = flakes.length + extraPoints;
   const positions = new Float32Array(capacity * 3);
   const details = new Float32Array(capacity * 4);
-  flakes.forEach((f, i) => details.set([f.size, f.opacity, f.shape, f.phase], 4 * i));
+  flakes.forEach((f, i) => {
+    details[4 * i + 3] = f.phase;
+  });
   const uniforms = { time: { value: 0 }, pixels: { value: 0 } };
   const rotation = new Quaternion();
   const previous = new Quaternion();
@@ -144,6 +149,7 @@ export function createSnowfall(extraPoints = 0) {
         // Stagger re-entry after a spin releases many flakes together.
         const y = first ? (Math.random() * 2 - 1) * h : h + Math.random() * 0.9;
         p.set((Math.random() * 2 - 1) * w, y, f.depth);
+        f.size = f.baseSize;
         f.state = 'falling';
         f.meltAt = Infinity;
         if (first && p.lengthSq() < 1) p.y = Math.sqrt(1 - p.x * p.x - p.z * p.z);
@@ -163,11 +169,15 @@ export function createSnowfall(extraPoints = 0) {
       advanceSnow(f, rotation, spin, time, dt);
       p.toArray(positions, 3 * i);
       const settled = f.state === 'resting';
-      if (settled) cap.add(p, Math.min(1, f.meltAt - time));
+      if (settled) {
+        f.size = f.baseSize * Math.sqrt(Math.min(1, f.meltAt - time));
+        cap.add(p, f.size, distance);
+      }
+      details[4 * i] = f.size;
       details[4 * i + 1] = settled ? 0 : f.opacity;
       details[4 * i + 2] = f.state === 'falling' ? f.shape : 4;
     }
-    cap.update();
+    cap.update(distance);
   }
   return { cap, positions, details, material: { uniforms }, update, flakes };
 }

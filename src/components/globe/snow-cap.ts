@@ -2,19 +2,19 @@ import type { Vector3 } from 'three';
 
 const sections = 160;
 const arc = 0.92;
-// Each row sweeps the rim at a given angle, relative height and linear RGB tint.
+const step = (2 * arc) / sections;
+// Frontward depth, fraction across the band, and linear RGB tint.
 const profile = [
-  [0.09, -0.005, 0.86, 0.94, 1],
-  [0.21, 0.8, 0.95, 0.98, 1],
-  [0.31, 1, 1, 1, 1],
-  [0.4, 0.89, 0.79, 0.92, 1],
-  [0.49, 0.72, 0.48, 0.7, 0.98],
-  [0.54, 0.38, 0.19, 0.39, 0.65],
-  [0.56, -0.005, 0.06, 0.15, 0.27],
+  [0, 0, 1, 1, 1],
+  [0.4, 0.12, 0.95, 0.98, 1],
+  [0.7, 0.38, 0.79, 0.92, 1],
+  [0.9, 0.7, 0.48, 0.7, 0.98],
+  [1, 0.9, 0.19, 0.39, 0.65],
+  [1, 1, 0.06, 0.15, 0.27],
 ];
 
 export function createSnowCap() {
-  const heights = new Float32Array(sections + 1);
+  const areas = new Float32Array(sections + 1);
   const positions = new Float32Array((sections + 1) * profile.length * 3);
   const colors = new Float32Array(positions.length);
   const indices: number[] = [];
@@ -28,34 +28,39 @@ export function createSnowCap() {
     }
   }
 
-  // Spread each deposit across neighbouring sections so isolated flakes form rounded mounds.
-  function add(position: Vector3, weight: number) {
-    const centre = ((Math.atan2(position.x, position.y) / arc + 1) * sections) / 2;
-    const visible = Math.max(0, 1 - Math.abs(position.z - 0.3) / 0.36);
-    for (let i = Math.max(0, Math.ceil(centre - 5)); i <= Math.min(sections, centre + 5); i++) {
-      const t = (i - centre) / 5;
-      heights[i] += weight * visible * (1 - t * t) ** 2;
+  // Spread a flake's disc area over the rim with weights that sum to one.
+  function add(position: Vector3, diameter: number, distance: number) {
+    const centre = (Math.atan2(position.x, position.y) + arc) / step;
+    const radius = (diameter * Math.sqrt(distance * distance - 1)) / (2 * (distance - position.z));
+    const area = Math.PI * radius * radius;
+    const start = Math.floor(centre) - 4;
+    for (let i = start; i < start + 10; i++) {
+      areas[i] += (area * (1 + Math.cos(((i - centre) * Math.PI) / 5))) / 10;
     }
   }
 
-  function update() {
+  function update(distance: number) {
+    const tangent = 1 / distance;
+    const projection = Math.sqrt(distance * distance - 1);
     for (let i = 0; i <= sections; i++) {
-      const angle = arc * ((2 * i) / sections - 1);
-      const coverage = 1 - Math.exp(-heights[i] * 0.24);
-      const thickness =
-        coverage * (0.049 + 0.006 * Math.sin(angle * 32) + 0.002 * Math.cos(i * 2.4));
+      const angle = i * step - arc;
+      // The projected annular sector has the same area as its deposited flakes.
+      const thickness = areas[i] / Math.sin(step);
+      const inner = Math.max(0, 1 - thickness / 2);
+      const outer = Math.sqrt(inner * inner + 2 * thickness);
+      const chord = Math.sqrt(1 - inner * inner);
+      const surface = (1 + distance * chord) / (distance + chord);
       for (let j = 0; j < profile.length; j++) {
-        const [latitude, rise] = profile[j];
-        const tilt = 0.29 + (latitude - 0.29) * coverage * (1 + 0.14 * Math.sin(angle * 28));
-        const radius = 0.994 + rise * thickness;
-        const r = Math.cos(tilt) * radius;
+        const [depth, fraction] = profile[j];
+        const z = tangent + depth * (surface - tangent);
+        const r = ((outer + (inner - outer) * fraction) * (distance - z)) / projection;
         const k = (i * profile.length + j) * 3;
         positions[k] = r * Math.sin(angle);
         positions[k + 1] = r * Math.cos(angle);
-        positions[k + 2] = radius * Math.sin(tilt);
+        positions[k + 2] = z;
       }
     }
-    heights.fill(0);
+    areas.fill(0);
   }
   return { add, update, positions, colors, indices: new Uint16Array(indices) };
 }

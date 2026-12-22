@@ -56,8 +56,8 @@ export function createSnowLedge(name: keyof typeof ledges) {
       const depth = 0.35 + 0.65 * Math.sin(fraction * 17 + Math.sin(fraction * 30)) ** 2;
       grains.push({
         fraction,
-        size: 4 + Math.random() * 4,
-        height: Math.random() * depth * (sheet ? 5 : 2.5),
+        size: 3.2 + Math.random() * 3.2,
+        height: Math.random() * depth * (sheet ? 2.8 : 1.8),
         x: 0,
         y: 0,
         vx: 0,
@@ -102,7 +102,7 @@ export function createSnowLedge(name: keyof typeof ledges) {
         const corner = Math.max(0, radius - Math.min(x, width - x));
         g.x = left + x;
         g.y = top + radius - Math.sqrt(radius * radius - corner * corner) - g.height;
-        if (pressed || Math.abs(speed) > 45 + g.size * 35) {
+        if (pressed || Math.abs(speed) > 45 + g.size * 44) {
           g.vx = (Math.random() - 0.5) * 210;
           g.vy = Math.max(-650, Math.min(0, speed)) - 45 - Math.random() * 115;
           g.flight = dt;
@@ -122,7 +122,7 @@ export function createSnowLedge(name: keyof typeof ledges) {
       snow.positions[pos] = (g.x - cx) * unit;
       snow.positions[pos + 1] = (cy - g.y) * unit;
       snow.positions[pos + 2] = 2;
-      snow.details[attr] = g.size * unit * (g.flight ? 1 - g.flight : 2.2);
+      snow.details[attr] = g.size * unit;
       snow.details[attr + 1] = Math.min(1, (0.62 - g.flight) * 4);
       snow.details[attr + 2] = g.flight ? 4 : 5;
       snow.details[attr + 3] = g.fraction * 100;

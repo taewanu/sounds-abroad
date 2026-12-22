@@ -19,7 +19,7 @@ function landing(grip = 0.8) {
   flake.grip = grip;
   frame();
   expect(flake.state).toBe('resting');
-  return { camera, flake, frame };
+  return { camera, flake, frame, snow };
 }
 
 test('snow moves with a slow turn and breaks loose under a fast spin', () => {
@@ -41,6 +41,18 @@ test('snow moves with a slow turn and breaks loose under a fast spin', () => {
     expect(flake.position.length()).toBeGreaterThanOrEqual(1 - 1e-6);
   }
   expect(flake.position.y).toBeLessThan(start.y);
+});
+
+test('only the remaining snow breaks loose during a thaw', () => {
+  const { camera, flake, frame, snow } = landing();
+  const diameter = flake.size;
+  flake.meltAt = snow.material.uniforms.time.value + 1 / 30 + 0.25;
+  frame();
+  expect(flake.size).toBeCloseTo(diameter / 2, 7);
+  camera.rotation.y = 0.15;
+  frame();
+  expect(flake.state).toBe('loose');
+  expect(flake.size).toBeCloseTo(diameter / 2, 7);
 });
 
 test('a fast spin lifts loose powder above the crown before it falls back', () => {

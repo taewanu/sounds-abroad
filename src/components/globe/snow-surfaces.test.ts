@@ -5,26 +5,36 @@ import { createSnowfall } from './snow';
 import { createSnowCap } from './snow-cap';
 import { createSnowLedge, ledgeCapacity } from './snow-ledges';
 
-test('nearby deposits build one raised surface that clears when the snow breaks loose', () => {
+test('the cap covers the combined projected area of the remaining flakes', () => {
   const cap = createSnowCap();
-  const peak = () => {
-    cap.update();
-    let highest = 0;
-    const point = new Vector3();
+  const distance = 3.5;
+  function projectedArea() {
+    cap.update(distance);
+    const points = [];
     for (let i = 0; i < cap.positions.length; i += 3) {
-      highest = Math.max(highest, point.fromArray(cap.positions, i).length());
+      const p = new Vector3().fromArray(cap.positions, i);
+      points.push(p.divideScalar(distance - p.z));
     }
-    return highest;
-  };
-  expect(peak()).toBeLessThan(1);
-  const centre = new Vector3(0, 0.95, 0.3);
-  cap.add(centre, 1);
-  const first = peak();
-  expect(first).toBeGreaterThan(1);
-  cap.add(centre, 1);
-  cap.add(new Vector3(0.015, 0.95, 0.3), 1);
-  expect(peak()).toBeGreaterThan(first);
-  expect(peak()).toBeLessThan(1);
+    let area = 0;
+    for (let i = 0; i < cap.indices.length; i += 3) {
+      const a = points[cap.indices[i]];
+      const b = points[cap.indices[i + 1]];
+      const c = points[cap.indices[i + 2]];
+      area += Math.abs((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) / 2;
+    }
+    return area;
+  }
+  for (const count of [1, 100]) {
+    let expected = 0;
+    for (let i = 0; i < count; i++) {
+      const position = new Vector3(0.01 * (i % 7), 0.95, 0.2 + 0.1 * (i % 3)).normalize();
+      const diameter = i % 2 ? 0.01 : 0.018;
+      cap.add(position, diameter, distance);
+      expected += Math.PI * (diameter / (2 * (distance - position.z))) ** 2;
+    }
+    expect(projectedArea() / expected).toBeCloseTo(1, 3);
+    expect(projectedArea()).toBe(0);
+  }
 });
 
 function surface(name: Parameters<typeof createSnowLedge>[0]) {
@@ -53,8 +63,11 @@ test('snow follows a slow drag in screen space and sheds on a fast drag', () => 
   canvas.top += 1;
   expect(frame()).toBe(count);
   expect(screenY() - y).toBeCloseTo(2);
+  const diameters = () => snow.details.slice(0, count * 4).filter((_, i) => i % 4 === 0);
+  const resting = diameters();
   bounds.top += 30;
-  frame();
+  expect(frame()).toBe(count);
+  expect(diameters()).toEqual(resting);
   const released = screenY();
   frame();
   expect(screenY()).toBeLessThan(released);
