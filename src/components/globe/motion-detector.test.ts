@@ -239,6 +239,52 @@ test('gravity alone steers without launching a flick', () => {
   expect(hold(-30, null)).toEqual({ ...rest, tilt: -1 });
 });
 
+test.each([60, 120])('a short sideways flick launches without changing the grip at %i Hz', (hz) => {
+  for (const sign of [1, -1]) {
+    const { read, hold } = phone();
+    hold();
+    const values = hz === 60 ? [3.46, 3.46, 0, -3.46, -3.46] : [4, 2, 0, -6, -6];
+    const readings = values.map((x) => read(0, x * sign, 0, 1000 / hz));
+    expect(readings.map((r) => r.flick)).toEqual([0, sign, 0, 0, 0]);
+    expect(readings[1].continuous).toBeUndefined();
+    expect(readings.every((r) => !r.tilt && !r.pitch)).toBe(true);
+  }
+});
+
+test.each([30, 60, 120])(
+  'an opposite flick after a brief rest starts a second spin at %i Hz',
+  (hz) => {
+    for (const sign of [1, -1]) {
+      const { read, hold } = phone();
+      hold();
+      const turns: [number, boolean | undefined][] = [];
+      const step = (x: number) => {
+        const r = read(0, x, 0, 1000 / hz);
+        if (r.flick) turns.push([r.flick, r.continuous]);
+      };
+      for (const side of [sign, -sign]) {
+        for (let i = 0; i < hz / 5; i++) step(side * 6 * Math.sin((10 * Math.PI * i) / hz));
+        for (let i = 0; i < Math.max(2, hz / 20); i++) step(0);
+      }
+      expect(turns).toEqual([
+        [sign, undefined],
+        [-sign, undefined],
+      ]);
+    }
+  },
+);
+
+test('a brief tremor or an isolated impact cannot start a spin', () => {
+  const { read, hold } = phone();
+  for (const values of [
+    [3.25, 1.8, -3.25, -1.8],
+    [12, 4],
+  ]) {
+    hold();
+    for (const x of values) expect(read(0, x, 0, 1000 / 120).flick).toBe(0);
+  }
+});
+
 test('one push launches once and suppresses the stronger brake until the phone is still', () => {
   const { hold, read } = phone();
   hold();
