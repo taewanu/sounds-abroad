@@ -23,9 +23,11 @@ const fragmentShader = `
     vec2 p = gl_PointCoord * 2. - 1.;
     float r = length(p);
     float mask = 1. - smoothstep(.2, 1., r);
-    if (detail.y > 1.5) {
+    if (detail.y < .5) {
+      mask = 1. - smoothstep(.18, 1., length(vec2(1.65 * p.x + .38 * p.y, p.y)));
+    } else if (detail.y > 2.5) {
       mask = exp(-3.5 * r * r) * (1. - smoothstep(.75, 1., r));
-    } else if (detail.y > .5) {
+    } else if (detail.y > 1.5) {
       // Fold the crystal into six arms, each with a pair of branches.
       float angle = atan(p.y, p.x) + detail.z + .7 * time * sin(detail.z);
       float a = abs(mod(angle + .523599, 1.047198) - .523599);

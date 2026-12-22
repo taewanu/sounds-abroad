@@ -60,3 +60,12 @@ test('cameraForViewport stays finite for a degenerate Infinity aspect', () => {
   expect(fov).toBeLessThanOrEqual(BASE_FOV);
   expect(distance).toBe(BASE_DISTANCE);
 });
+
+test.each([0.46, 1, 2])('the snowy rim fits above the initial sheet at aspect %s', (aspect) => {
+  const { fov, distance } = cameraForViewport(aspect, true);
+  const snowyRadius = 1.05;
+  const diameterFraction =
+    Math.tan(Math.asin(snowyRadius / distance)) / Math.tan((fov * Math.PI) / 360);
+  expect(diameterFraction).toBeLessThan(0.65);
+  expect(diameterFraction).toBeGreaterThan(0.55);
+});

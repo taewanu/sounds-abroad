@@ -18,7 +18,9 @@ export interface CameraFit {
  * vertically, so wide/short viewports narrow it to fill TARGET_FILL of the height;
  * tall viewports clamp to the base FOV so the portrait globe never shrinks.
  */
-export function cameraForViewport(aspect: number): CameraFit {
+export function cameraForViewport(aspect: number, snowing = false): CameraFit {
+  // Keep the snowy rim in view above the chart sheet without zooming during a drag.
+  if (snowing) return { fov: 55, distance: BASE_DISTANCE };
   if (!(aspect > 0)) return { fov: BASE_FOV_DEG, distance: BASE_DISTANCE };
 
   const shorter = Math.min(1, aspect);

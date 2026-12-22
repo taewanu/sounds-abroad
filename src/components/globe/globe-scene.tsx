@@ -87,7 +87,18 @@ function SceneContent() {
   const selectedCode = useGlobeChart((s) => s.selectedCountry);
   const previewCode = useGlobeChart((s) => s.previewCountry);
   const reducedMotion = usePrefersReducedMotion();
-  const [winter] = useState(() => isSnowSeason(new Date().getMonth()));
+  const [winter, setWinter] = useState(() => isSnowSeason(new Date().getMonth()));
+  useEffect(() => {
+    let timer: number;
+    function checkSeason() {
+      const now = new Date();
+      setWinter(isSnowSeason(now.getMonth()));
+      const midnight = new Date(now).setHours(24, 0, 0, 0);
+      timer = window.setTimeout(checkSeason, midnight - now.getTime());
+    }
+    checkSeason();
+    return () => window.clearTimeout(timer);
+  }, []);
   const snowing = winter && !reducedMotion;
   const readMode = useGlobeChart((s) => s.readMode);
   const shuffleSignal = useGlobeChart((s) => s.shuffleSignal);
@@ -209,8 +220,7 @@ function AspectCameraFit({ snowing }: { snowing: boolean }) {
   useEffect(() => {
     const camera = get().camera;
     if (!(camera instanceof PerspectiveCamera)) return;
-    // Leave room for the crown above the chart sheet at its initial height.
-    camera.fov = snowing ? 55 : cameraForViewport(width / height).fov;
+    camera.fov = cameraForViewport(width / height, snowing).fov;
     camera.updateProjectionMatrix();
   }, [get, width, height, snowing]);
 

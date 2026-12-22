@@ -42,7 +42,7 @@ function makeSnow() {
         speed: layer.speed * (0.7 + Math.random() * 0.6),
         size: layer.size * (0.55 + seed * 0.9),
         opacity: layer.opacity * (0.6 + Math.random() * 0.4),
-        shape: band === 3 ? 2 : band === 2 && seed > 0.5 ? 1 : 0,
+        shape: band === 2 && seed < 0.5 ? 1 : band,
         phase: Math.random() * 2 * Math.PI,
         grip: Math.random(),
       };
@@ -104,6 +104,7 @@ export function createSnowfall() {
     const scale = camera.projectionMatrix.elements[5];
     const aspect = scale / camera.projectionMatrix.elements[0];
     const dt = Math.min(delta, 0.05);
+    const sizeBlend = 1 - Math.exp(-7 * dt);
     const first = uniforms.time.value === 0;
     const time = (uniforms.time.value += dt);
     uniforms.pixels.value = (pixels * scale) / 2;
@@ -130,7 +131,8 @@ export function createSnowfall() {
       advanceSnow(f, rotation, spin, time, dt);
       p.toArray(positions, 3 * i);
       const settled = f.state === 'resting';
-      details[4 * i] = settled ? f.size * 2.4 : f.size;
+      const targetSize = settled ? f.size * 2.4 : f.size;
+      details[4 * i] += (targetSize - details[4 * i]) * sizeBlend;
       details[4 * i + 1] = f.opacity * Math.min(1, f.meltAt - time);
     }
   }
