@@ -23,19 +23,21 @@ const fragmentShader = `
     vec2 p = gl_PointCoord * 2. - 1.;
     float r = length(p);
     vec3 color = vec3(.84, .94, 1.);
-    float mask = 1. - smoothstep(.2, 1., r);
+    float mask;
     if (detail.y < .5) {
       mask = 1. - smoothstep(.18, 1., length(vec2(1.65 * p.x + .38 * p.y, p.y)));
-    } else if (detail.y > 3.5) {
-      // A crisp, irregular crust with a cool shadow under the sunlit edge.
+    } else if (detail.y > 3.5 || detail.y < 1.5) {
+      // Overlapping tufts keep the core dense while softening only the outer fibres.
       float a = atan(p.y, p.x) + detail.z;
-      float edge = r + .09 * sin(5. * a) + .05 * sin(9. * a);
-      float aa = max(.025, .5 * fwidth(edge));
-      mask = 1. - smoothstep(.83 - aa, .83 + aa, edge);
-      color = mix(vec3(.58, .76, .91), vec3(.9, .96, 1.), 1. - smoothstep(-.1, .85, p.y));
+      float edge = r + .065 * sin(3. * a) + .045 * cos(7. * a);
+      float grain = fract(sin(dot(floor(p * 13.), vec2(41.7, 23.1)) + detail.z) * 4375.);
+      float core = detail.y > 3.5 ? .54 : .28;
+      mask = 1. - smoothstep(core, .97, edge + .13 * (grain - .5));
+      float shade = smoothstep(-.24, .96, p.y + .22 * (grain - .5));
+      color = mix(vec3(.97, .99, 1.), vec3(.63, .8, .94), shade);
     } else if (detail.y > 2.5) {
       mask = exp(-3.5 * r * r) * (1. - smoothstep(.75, 1., r));
-    } else if (detail.y > 1.5) {
+    } else {
       // Fold the crystal into six arms, each with a pair of branches.
       float angle = atan(p.y, p.x) + detail.z + .7 * time * sin(detail.z);
       float a = abs(mod(angle + .523599, 1.047198) - .523599);

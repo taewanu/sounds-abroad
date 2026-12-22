@@ -6,10 +6,10 @@ export function isSnowSeason(month: number) {
 
 // Depth is measured from the globe's centre toward the camera, in globe radii.
 const layers = [
-  { count: 380, z: -3, spread: 1.8, speed: 0.27, wind: -0.07, size: 0.014, opacity: 0.56 },
-  { count: 425, z: 0.205, spread: 0.33, speed: 0.39, wind: 0.09, size: 0.023, opacity: 0.93 },
-  { count: 78, z: 1.1, spread: 0.65, speed: 0.32, wind: -0.11, size: 0.033, opacity: 0.78 },
-  { count: 18, z: 2, spread: 0.65, speed: 0.38, wind: 0.13, size: 0.055, opacity: 0.32 },
+  { count: 640, z: -3, spread: 1.8, speed: 0.15, wind: -0.04, size: 0.011, opacity: 0.6 },
+  { count: 780, z: 0.205, spread: 0.3, speed: 0.235, wind: 0.052, size: 0.016, opacity: 0.93 },
+  { count: 156, z: 1.1, spread: 0.65, speed: 0.18, wind: -0.065, size: 0.023, opacity: 0.83 },
+  { count: 32, z: 2, spread: 0.65, speed: 0.21, wind: 0.072, size: 0.034, opacity: 0.36 },
 ];
 
 interface Flake {
@@ -57,30 +57,31 @@ function advanceSnow(flake: Flake, rotation: Quaternion, spin: number, time: num
     p.applyQuaternion(rotation);
     if (p.y > 0.68 && spin < 0.35 + grip * 1.9) return;
     flake.meltAt = Infinity;
-    // Carry the surface velocity into the fall, with a small outward kick.
+    // Loose powder lifts above the rim while heavier clumps follow the surface.
     velocity
       .add(p)
       .divideScalar(dt)
       .clampLength(0, 2)
-      .addScaledVector(p, 0.15 + grip * 0.4);
+      .addScaledVector(p, 0.12 + grip * 0.24);
+    velocity.y += Math.min(1.15, spin * 0.8) * (1 - grip) ** 2;
     flake.state = 'loose';
   }
   if (flake.state === 'loose') {
-    velocity.y -= 3.2 * dt;
+    velocity.y -= 2.8 * dt;
     p.addScaledVector(velocity, dt);
     if (p.lengthSq() < 1) {
       p.normalize();
-      velocity.addScaledVector(p, -velocity.dot(p));
+      velocity.addScaledVector(p, -1.28 * Math.min(0, velocity.dot(p)));
     }
     return;
   }
 
   const flutter = Math.sin(time * (1.4 + grip) + flake.phase);
-  p.x += (flake.wind + 0.12 * flutter) * dt;
+  p.x += (flake.wind + 0.075 * flutter) * dt;
   p.y -= flake.speed * dt;
   if (p.lengthSq() > 1) return;
 
-  p.setLength(1 + 0.014 * grip);
+  p.setLength(1 + 0.021 * grip);
   if (p.y > 0.72 + grip * 0.16 && spin < 0.35) {
     flake.state = 'resting';
     // Return settled flakes to the snowfall so the middle layer never empties.
@@ -146,6 +147,9 @@ export function createSnowfall() {
         const coupling = Math.max(0, 1 - (p.length() - 1) / 1.25);
         const drift = f.state === 'loose' ? 0.45 : 0.65 + 0.7 * f.grip;
         p.applyAxisAngle(axis, swirl * dt * coupling * drift);
+        if (f.state === 'falling' && f.grip < 0.4) {
+          p.y += swirl * dt * coupling * (0.4 - f.grip);
+        }
       }
       if (f.state === 'falling') {
         const edge = ((distance - p.z) / scale + 0.08) * aspect + 0.08;
@@ -154,10 +158,10 @@ export function createSnowfall() {
       advanceSnow(f, rotation, spin, time, dt);
       p.toArray(positions, 3 * i);
       const settled = f.state === 'resting';
-      const targetSize = settled ? f.size * 1.85 : f.size;
+      const targetSize = settled ? f.size * 2.35 : f.size;
       details[4 * i] += (targetSize - details[4 * i]) * sizeBlend;
       details[4 * i + 1] = (settled ? 1 : f.opacity) * Math.min(1, f.meltAt - time);
-      details[4 * i + 2] = settled ? 4 : f.shape;
+      details[4 * i + 2] = f.state === 'falling' ? f.shape : 4;
     }
   }
   return { positions, details, material: { uniforms }, update, flakes };

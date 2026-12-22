@@ -7,7 +7,7 @@ test('snow runs from December through February in local time', () => {
   expect(Array.from({ length: 12 }, (_, month) => month).filter(isSnowSeason)).toEqual([0, 1, 11]);
 });
 
-function landing() {
+function landing(grip = 0.8) {
   const camera = new PerspectiveCamera(55, 1);
   camera.position.z = 3.5;
   const snow = createSnowfall();
@@ -16,6 +16,7 @@ function landing() {
   const flake = snow.flakes.find((f) => f.depth > 0 && f.depth < 1)!;
   flake.position.set(0, Math.sqrt(1 - 0.3 ** 2), 0.3);
   flake.state = 'falling';
+  flake.grip = grip;
   frame();
   expect(flake.state).toBe('resting');
   return { camera, flake, frame };
@@ -40,6 +41,27 @@ test('snow moves with a slow turn and breaks loose under a fast spin', () => {
     expect(flake.position.length()).toBeGreaterThanOrEqual(1 - 1e-6);
   }
   expect(flake.position.y).toBeLessThan(start.y);
+});
+
+test('a fast spin lifts loose powder above the crown before it falls back', () => {
+  const { camera, flake, frame } = landing(0);
+  camera.rotation.y = 0.15;
+  frame();
+  for (let i = 0; i < 7; i++) frame();
+  expect(flake.position.y).toBeGreaterThan(1.04);
+  for (let i = 0; i < 24; i++) frame();
+  expect(flake.position.y).toBeLessThan(1);
+});
+
+test('a detached clump rebounds outward when it hits the globe', () => {
+  const { flake, frame } = landing();
+  flake.state = 'loose';
+  flake.position.set(0, 1.01, 0);
+  flake.velocity.set(0.4, -1, 0);
+  frame();
+  expect(flake.velocity.y).toBeGreaterThan(0);
+  expect(flake.velocity.y).toBeLessThan(1);
+  expect(flake.velocity.x).toBeGreaterThan(0);
 });
 
 test('settled flakes return above the globe even when it stays still', () => {
