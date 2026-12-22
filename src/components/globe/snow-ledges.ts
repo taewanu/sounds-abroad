@@ -9,7 +9,7 @@ type Name = (typeof names)[number];
 
 interface Grain {
   support?: Surface;
-  skip?: Name;
+  skip?: Name | 'lift';
   fraction: number;
   size: number;
   x: number;
@@ -22,6 +22,9 @@ function surface(name: Name) {
   let node: Element | null = null;
   return {
     name,
+    movesWithSheet: name === 'sheet' || name === 'grip',
+    lift: 0,
+    still: 0,
     bounds: undefined as Bounds | undefined,
     lastTop: 0,
     speed: 0,
@@ -68,6 +71,11 @@ export function createLedgeSnow() {
     edge.lastTop = edge.bounds?.top ?? bounds?.top ?? 0;
     edge.bounds = bounds;
     edge.speed = bounds ? (bounds.top - edge.lastTop) / delta : 0;
+    if (edge.movesWithSheet) {
+      edge.still = edge.speed === 0 ? edge.still + delta : 0;
+      if (!bounds || edge.speed > 0) edge.lift = 0;
+      else edge.lift += edge.lastTop - bounds.top;
+    }
     const columns = Math.ceil((bounds?.width ?? 0) / 4);
     if (edge.heights.length !== columns) edge.heights = new Float32Array(columns);
     else edge.heights.fill(0);
@@ -78,6 +86,7 @@ export function createLedgeSnow() {
       const b = edge.bounds;
       if (
         edge.name === returning?.skip ||
+        (edge.movesWithSheet && returning?.skip === 'lift') ||
         !b ||
         b.top <= 0 ||
         edge.pressed ||
@@ -108,21 +117,29 @@ export function createLedgeSnow() {
     for (const g of grains) {
       const edge = g.support;
       if (!edge) continue;
-      if (
-        edge.bounds &&
-        edge.bounds.top > 0 &&
-        edge.bounds.top < canvas.height &&
-        !edge.pressed &&
-        Math.abs(edge.speed) < 55 + g.size * 58 &&
-        place(g, edge)
-      )
-        continue;
-
-      // A descending edge leaves powder behind. A rising edge kicks it upward.
-      g.skip = edge.name === 'sheet' && g.size < 5 ? undefined : edge.name;
+      if (edge.lift > 0 && edge.bounds) {
+        // The rising rim pushes snow up before inertia carries it over the front.
+        const carried = place(g, edge);
+        const hold = canvas.height * (0.04 + 0.02 * g.size) + Math.min(120, -edge.speed * 0.05);
+        const stopped = edge.still >= 0.06 && edge.lift > canvas.height * 0.05;
+        if (carried && edge.bounds.top > 0 && !stopped && (edge.speed === 0 || edge.lift < hold))
+          continue;
+        g.skip = 'lift';
+        g.vy = Math.max(-700, edge.speed) * (0.12 + Math.random() * 0.24) - Math.random() * 40;
+      } else {
+        if (
+          edge.bounds &&
+          edge.bounds.top > 0 &&
+          !edge.pressed &&
+          Math.abs(edge.speed) < 55 + g.size * 58 &&
+          place(g, edge)
+        )
+          continue;
+        g.skip = edge.name === 'sheet' && g.size < 5 ? undefined : edge.name;
+        g.vy = Math.max(-160, Math.min(0, edge.speed * 0.32)) - Math.random() * 70;
+      }
       g.support = undefined;
       g.vx = (Math.random() - 0.5) * 145;
-      g.vy = Math.max(-160, Math.min(0, edge.speed * 0.32)) - Math.random() * 70;
     }
 
     for (let i = grains.length - 1; i >= 0; i--) {
@@ -158,7 +175,10 @@ export function createLedgeSnow() {
     }
     previousCentreY = cy;
     previousFocal = focal;
-    for (const edge of surfaces) edge.pressed = false;
+    for (const edge of surfaces) {
+      edge.pressed = false;
+      if (edge.still >= 0.06) edge.lift = 0;
+    }
   }
   return { surfaces, grains, measure, update };
 }

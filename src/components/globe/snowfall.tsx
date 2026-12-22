@@ -68,7 +68,7 @@ export function Snowfall({ onSheetHeight }: { onSheetHeight: (height: number) =>
     if (ctx) overlay.current = { ctx, sprite: powderSprite() };
     const onClick = (event: MouseEvent) => {
       for (const edge of ledges.surfaces) {
-        if (edge.name === 'sheet' || edge.name === 'map') continue;
+        if (edge.movesWithSheet || edge.name === 'map') continue;
         if (event.target instanceof Node && edge.element()?.contains(event.target))
           edge.pressed = true;
       }
@@ -172,7 +172,7 @@ function drawPowder(
     const { x, y, size, support } = grain;
     if (
       map &&
-      (support?.name === 'sheet' || support?.name === 'grip') &&
+      support?.movesWithSheet &&
       x >= map.left &&
       x < map.left + map.width &&
       y > map.top &&

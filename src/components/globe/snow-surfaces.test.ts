@@ -146,3 +146,70 @@ test('lifting the canvas past a stationary button does not create a downward cro
   land(26);
   expect(banks.grains).toHaveLength(0);
 });
+
+test('an upward drag carries the pile before shedding it in stages over the sheet', () => {
+  const { banks, bounds, sheet, frame, land } = ledgeScene();
+  for (const size of [2, 4, 6]) land(sheet.top, size);
+  const grains = [...banks.grains];
+  const starts = grains.map((g) => g.y);
+  const grip = { top: sheet.top + 12, left: 376, width: 48, height: 6 };
+  bounds.set('grip', grip);
+  function lift() {
+    sheet.top -= 30;
+    grip.top -= 30;
+    frame();
+  }
+  lift();
+  for (const [i, g] of grains.entries()) {
+    expect(g.support?.name).toBe('sheet');
+    expect(starts[i] - g.y).toBeCloseTo(30);
+  }
+  for (let i = 0; i < 3; i++) lift();
+  expect(grains.some((g) => !g.support && g.vy < 0)).toBe(true);
+  expect(grains.some((g) => g.support)).toBe(true);
+  for (let i = 0; i < 3; i++) lift();
+  frame();
+  expect(grains.every((g) => !g.support)).toBe(true);
+  expect(grains.every((g) => g.y < starts[0] - 90)).toBe(true);
+  for (let i = 0; i < 36; i++) frame();
+  expect(grains.every((g) => g.y > sheet.top + 20 && !g.support)).toBe(true);
+  for (let i = 0; i < 40; i++) frame();
+  expect(banks.grains).toHaveLength(0);
+});
+
+test('a snap to the top releases powder at the new rim even in a single frame', () => {
+  const { banks, sheet, frame, land } = ledgeScene();
+  land(sheet.top);
+  const [grain] = banks.grains;
+  sheet.top = 0;
+  frame();
+  expect(grain.support).toBeUndefined();
+  expect(grain.y).toBeLessThan(1);
+  for (let i = 0; i < 36; i++) frame();
+  expect(grain.y).toBeGreaterThan(1);
+});
+
+test('a gap between drag events keeps the grip snow riding until the sheet stops', () => {
+  const { banks, sheet, bounds, frame, land } = ledgeScene();
+  land(sheet.top, 5.5);
+  sheet.top += 100;
+  const grip = { top: sheet.top + 12, left: 376, width: 48, height: 6 };
+  bounds.set('grip', grip);
+  frame();
+  const [grain] = banks.grains;
+  grain.vx = 0;
+  grain.x = 400;
+  for (let i = 0; i < 35; i++) frame();
+  expect(grain.support?.name).toBe('grip');
+  grip.top -= 50;
+  sheet.top -= 50;
+  frame();
+  frame();
+  expect(grain.support?.name).toBe('grip');
+  grip.top -= 25;
+  sheet.top -= 25;
+  frame();
+  expect(grain.y).toBeCloseTo(grip.top - grain.size * 0.23);
+  for (let i = 0; i < 3; i++) frame();
+  expect(grain.support).toBeUndefined();
+});
