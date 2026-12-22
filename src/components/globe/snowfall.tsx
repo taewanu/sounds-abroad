@@ -51,7 +51,7 @@ const fragmentShader = `
 `;
 
 export function Snowfall({ onSheetHeight }: { onSheetHeight: (height: number) => void }) {
-  const sheetHeight = useRef(0);
+  const sheetHeight = useRef<number | null>(null);
   const group = useRef<Group>(null);
   const cap = useRef<Mesh>(null);
   const points = useRef<Points>(null);
@@ -91,9 +91,9 @@ export function Snowfall({ onSheetHeight }: { onSheetHeight: (height: number) =>
     const canvas = gl.domElement.getBoundingClientRect();
     for (const surface of ledges.surfaces) {
       const bounds = surface.element()?.getBoundingClientRect();
-      if (surface.name === 'sheet' && bounds && bounds.height !== sheetHeight.current) {
-        sheetHeight.current = bounds.height;
-        onSheetHeight(bounds.height);
+      if (surface.name === 'sheet' && (bounds?.height ?? 0) !== sheetHeight.current) {
+        sheetHeight.current = bounds?.height ?? 0;
+        onSheetHeight(sheetHeight.current);
       }
       ledges.measure(surface, bounds, delta);
     }
