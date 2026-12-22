@@ -33,7 +33,7 @@ export function MotionPanel({
   const guidance = {
     off: 'Tilt to steer. Flick sideways to spin.',
     starting: 'Allow motion access if prompted.',
-    calibrating: 'Hold still to set your neutral position.',
+    calibrating: 'Hold still until Neutral appears.',
     active: canFlick ? `Sideways flicks · ${flicks}` : 'Tilt only. No acceleration data.',
   };
 

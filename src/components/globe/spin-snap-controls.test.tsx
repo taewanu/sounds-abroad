@@ -110,11 +110,18 @@ test('motion waits for touch, moves only the camera and restores it on Stop', ()
       }
     });
   }
-  samples(30);
+  samples(5);
+  expect(screen.getByText('Calibrating')).toBeTruthy();
+  samples(10);
   expect(screen.getByText('Neutral')).toBeTruthy();
   samples(20, -3);
   expect(screen.getByText('Right')).toBeTruthy();
   expect(scene.camera.position.equals(before)).toBe(false);
+  const duringTilt = scene.camera.position.clone();
+  window.dispatchEvent(new Event('devicemotion'));
+  samples(30, -3);
+  expect(screen.getByText('Right')).toBeTruthy();
+  expect(scene.camera.position.equals(duringTilt)).toBe(false);
   samples(5, 0, -7);
   samples(5, 0, 7);
   expect(screen.getByText('Left')).toBeTruthy();

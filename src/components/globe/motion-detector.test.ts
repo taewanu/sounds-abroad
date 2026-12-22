@@ -45,6 +45,67 @@ test('calibration requires a steady grip and uses that grip as neutral', () => {
   expect(read(8)).toEqual(rest);
 });
 
+test('a steady grip calibrates when readings arrive in batches', () => {
+  const { read } = phone();
+  for (let i = 0; i < 40; i++) {
+    read(0, 0, 0, 33);
+    read(0, 0, 0, 0);
+  }
+  expect(read(16).tilt).toBeGreaterThan(0);
+});
+
+test.each([-1, 1])(
+  'a grip settling at the edge of the calibration range starts at rest (%i)',
+  (direction) => {
+    const { read } = phone();
+    for (let i = 0; i < 7; i++) read();
+    for (let i = 1; i < 6; i++) read(direction * i * 1.2);
+    expect(read(direction * 7.2)).toEqual(rest);
+    expect(read(direction * 7.2)).toEqual(rest);
+  },
+);
+
+test('small oscillations around neutral do not prevent calibration', () => {
+  const { read } = phone();
+  for (let i = 0; i < 60; i++) read(3.3 * Math.sin((i * Math.PI) / 7));
+  expect(read(0)).toEqual(rest);
+  expect(read(-15).tilt).toBeLessThan(0);
+});
+
+test.each([null, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }])(
+  'an invalid reading cannot redefine the original grip (%j)',
+  (invalid) => {
+    const detect = createMotionDetector();
+    const flat = { x: 0, y: 0, z: 9.8 };
+    const tilted = { x: -3, y: 0, z: 9.3 };
+    const read = (time: number, gravity: MotionSample['gravity']) =>
+      detect({ time, gravity, angle: 0, acceleration: null });
+    for (let time = 0; time <= 400; time += 20) read(time, time % 180 === 160 ? null : flat);
+    expect(read(420, tilted).tilt).toBeGreaterThan(0);
+    read(440, invalid);
+    for (let time = 460; time <= 1100; time += 20)
+      expect(read(time, tilted).tilt).toBeGreaterThan(0);
+    expect(read(1120, flat)).toEqual(rest);
+  },
+);
+
+test('continuous rotation between a push and the return stroke cannot launch a second spin', () => {
+  const { read, hold } = phone();
+  hold();
+  expect([0, 1, 2].map((roll) => read(roll, 7).flick)).toEqual([0, 0, 1]);
+  for (let roll = 3; roll < 20; roll++) read(roll);
+  expect([20, 19, 18].map((roll) => read(roll, -7).flick)).toEqual([0, 0, 0]);
+});
+
+test('a changed grip after a flick can steer and flick again', () => {
+  const { read, hold } = phone();
+  hold();
+  for (let i = 0; i < 3; i++) read(0, 7);
+  for (let i = 0; i < 5; i++) hold(6);
+  expect(read(16).tilt).toBeGreaterThan(0);
+  expect([7, 7, 7].map((a) => read(6, -a).flick)).toEqual([0, 0, -1]);
+});
+
 test.each([
   [0, 1, 0],
   [90, 0, -1],
@@ -69,14 +130,13 @@ test('gravity alone steers without launching a flick', () => {
   expect(hold(-30, null)).toEqual({ ...rest, tilt: -1 });
 });
 
-test('one push launches once and suppresses the stronger brake until steady at neutral', () => {
+test('one push launches once and suppresses the stronger brake until the phone is still', () => {
   const { hold, read } = phone();
   hold();
   const sequence = [-2, -6, -7, -8, 0, 14, 15, 13, 0, -8, -9, -8];
   expect(sequence.map((x) => read(0, x).flick).filter(Boolean)).toEqual([-1]);
-  expect(hold(15, null)).toEqual(rest);
-  expect(hold(15)).toEqual(rest);
-  for (const x of [7, 8, 7]) expect(read(15, x)).toEqual(rest);
+  expect(hold(15, null)?.flick).toBe(0);
+  for (const x of [7, 8, 7]) expect(read(15, x).flick).toBe(0);
   hold();
   expect([6, 6, 6].map((x) => read(0, x).flick)).toEqual([0, 0, 1]);
 });
@@ -105,22 +165,18 @@ test('missing readings cannot join two spikes or rearm a flick', () => {
   for (const x of [-9, -9, -9]) expect(read(0, x)).toEqual(rest);
 });
 
-test.each([
-  { time: 800 },
-  { time: 440, angle: 90 },
-  { time: 440, gravity: null },
-  { time: 440, gravity: { x: 0, y: 0, z: 0 } },
-  { time: 440, gravity: { x: 0, y: 0, z: 1 } },
-  { time: 400 },
-])('an interrupted stream discards the old grip with %j', (change) => {
-  const detect = createMotionDetector();
-  const sample: MotionSample = {
-    time: 0,
-    angle: 0,
-    gravity: { x: 0, y: 0, z: -9.8 },
-    acceleration: null,
-  };
-  for (let time = 0; time <= 400; time += 100) detect({ ...sample, time });
-  expect(detect({ ...sample, time: 420, gravity: { x: 5, y: 0, z: -9 } }).tilt).toBe(1);
-  expect(detect({ ...sample, ...change })).toEqual(waiting);
-});
+test.each([{ time: 800 }, { time: 440, angle: 90 }, { time: 390 }])(
+  'an interrupted stream discards the old grip with %j',
+  (change) => {
+    const detect = createMotionDetector();
+    const sample: MotionSample = {
+      time: 0,
+      angle: 0,
+      gravity: { x: 0, y: 0, z: -9.8 },
+      acceleration: null,
+    };
+    for (let time = 0; time <= 400; time += 100) detect({ ...sample, time });
+    expect(detect({ ...sample, time: 420, gravity: { x: 5, y: 0, z: -9 } }).tilt).toBe(1);
+    expect(detect({ ...sample, ...change })).toEqual(waiting);
+  },
+);

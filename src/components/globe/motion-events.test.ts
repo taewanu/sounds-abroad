@@ -185,7 +185,7 @@ test('a missing gravity reading breaks a sideways push before it can launch', ()
     vi.advanceTimersByTime(20);
     emit(value, push);
   }
-  expect(read).toHaveLastReturnedWith({ ready: false, tilt: 0, flick: 0 });
+  expect(read).toHaveLastReturnedWith({ ready: true, tilt: 0, flick: 0 });
   expect(onStop).not.toHaveBeenCalled();
 });
 
