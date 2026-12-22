@@ -41,26 +41,19 @@ export async function readSongsTail(
     const source = await songSource(chartsUrl, cc);
     if (!source) return json({ error: 'no deeper chart' }, 404, CHART_LIFETIME);
     const file = await cachedSongsTail(chartsUrl, cc, source.version, source.publishedAt);
-    if (source.spread === null)
-      return json(
-        { ...file, tracks: file.tracks.map((track) => ({ ...track, spread: undefined })) },
-        200,
-        NEVER_STORE,
-      );
-    if (source.spread) {
-      const counts = source.spread;
-      if (counts.length !== file.tracks.length) {
-        return json({ error: 'inconsistent chart' }, 502, NEVER_STORE);
-      }
-      return json(
-        { ...file, tracks: file.tracks.map((track, i) => ({ ...track, spread: counts[i] })) },
-        200,
-        CHART_LIFETIME,
-      );
+    const counts = source.spread;
+    if (counts && counts.length !== file.tracks.length) {
+      return json({ error: 'inconsistent chart' }, 502, NEVER_STORE);
     }
-    // Recovered and staged rankings above can combine publications, so only mark a direct match.
-    const response = json(file, 200, CHART_LIFETIME);
-    response.headers.set(CHART_PUBLISHED_AT, String(source.publishedAt));
+    const body =
+      counts === undefined
+        ? file
+        : {
+            ...file,
+            tracks: file.tracks.map((track, i) => ({ ...track, spread: counts?.[i] })),
+          };
+    const response = json(body, 200, counts === null ? NEVER_STORE : CHART_LIFETIME);
+    if (source.fromLiveChart) response.headers.set(CHART_PUBLISHED_AT, String(source.publishedAt));
     return response;
   } catch (err) {
     if (err instanceof UnpublishedTail) return json({ error: 'no deeper chart' }, 404, NEVER_STORE);

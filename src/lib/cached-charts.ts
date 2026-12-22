@@ -18,6 +18,7 @@ import { matchesPublication, releasePath, songSnapshot, type SongVersions } from
 import { sameTrack } from './track-identity';
 
 interface SongSource {
+  fromLiveChart: boolean;
   publishedAt: number;
   version?: string;
   spread?: number[] | null;
@@ -131,7 +132,11 @@ const fillCatalogue = unstable_cache(
     for (const [code, time] of Object.entries(publishedAt)) {
       const version = versions[code];
       if (typeof version === 'object') recovering.push(code);
-      sources[code] = songSnapshot(version, time);
+      const country = live.countries[code];
+      sources[code] = {
+        ...songSnapshot(version, time),
+        fromLiveChart: typeof version !== 'object' && !!country?.valid && country.tracks.length > 0,
+      };
     }
     if (staged || recovering.length) return combineRankings(url, chart, sources, recovering);
     return { packed: packChart(JSON.stringify(chart)), sources };

@@ -73,6 +73,41 @@ test('the response identifies the publication even when the deeper file predates
   expect(fetchSongsTailMock).toHaveBeenCalledWith(CHARTS_URL, COUNTRY, undefined);
 });
 
+test('only live rankings identify the publication when another market recovers', async () => {
+  const recovered = EXPANSION_COUNTRIES[0].code;
+  const country = {
+    ...CHARTS.countries[COUNTRY],
+    tracks: Array.from({ length: 25 }, (_, i) => ({
+      ...CHARTS.countries[COUNTRY].tracks[0],
+      rank: i + 1,
+    })),
+  };
+  const chart = {
+    lastUpdated: songsTailFile.lastUpdated,
+    countries: { [COUNTRY]: country, [recovered]: country },
+  };
+  const versions = {
+    [COUNTRY]: '00000000-0000-4000-8000-000000000001',
+    [recovered]: { recover: null, publishedAt: Date.parse(chart.lastUpdated) - 1000 },
+  };
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (address: string) => Response.json(address === CHARTS_URL ? chart : versions)),
+  );
+  fetchSongsTailMock.mockImplementation(async (_, code) =>
+    code === COUNTRY
+      ? songsTailFile
+      : { code, lastUpdated: '2026-07-20T00:00:00.000Z', tracks: [] },
+  );
+
+  const live = await readSongsTail(makeReq(), params(COUNTRY));
+  const fallback = await readSongsTail(makeReq(), params(recovered));
+  expect(live.status).toBe(200);
+  expect(fallback.status).toBe(200);
+  expect(live.headers.get('x-chart-published-at')).toBe(String(Date.parse(chart.lastUpdated)));
+  expect(fallback.headers.has('x-chart-published-at')).toBe(false);
+});
+
 test('an invalid summary hides an older file even when deeper rows remain in storage', async () => {
   const country = { ...CHARTS.countries[COUNTRY], valid: false };
   vi.stubGlobal(
