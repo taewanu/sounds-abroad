@@ -372,30 +372,17 @@ export function ChartSheet({
     setFocusedRank(null);
   }
 
-  // Apply an outside focus ask during render (the same idiom as the reset
-  // above, placed after it so it wins on the same pass). Ranks repeat across
-  // charts, so the intent targets its row only once the chart on screen is the
-  // playing one; until then the nonce stays unconsumed, so the focus lands
-  // after the change instead of being clobbered by its reset. The badge
-  // toggles: a fresh ask for the row already focused closes it, so the
-  // mini-player button both opens and dismisses its own card.
+  // Wait for the playing row to mount so even a missing card can reveal its song.
   const [consumedFocusNonce, setConsumedFocusNonce] = useState(0);
-  if (
-    focusIntent !== null &&
-    focusIntent.nonce !== consumedFocusNonce &&
-    !otherChartPlaying &&
-    displayRows.some(
-      ({ track, transition }) =>
-        transition === 'stable' &&
-        track.rank === focusIntent.track.rank &&
-        track.commentary &&
-        rows.includes(track) &&
-        sameTrack(track, focusIntent.track),
-    )
-  ) {
+  if (focusIntent !== null && focusIntent.nonce !== consumedFocusNonce && !otherChartPlaying) {
     const { rank } = focusIntent.track;
-    setConsumedFocusNonce(focusIntent.nonce);
-    setFocusedRank((cur) => (cur === rank ? null : rank));
+    const row = displayRows.find(
+      ({ track, transition }) => transition === 'stable' && track.rank === rank,
+    );
+    if (row && rows.includes(row.track) && sameTrack(row.track, focusIntent.track)) {
+      setConsumedFocusNonce(focusIntent.nonce);
+      setFocusedRank((cur) => (row.track.commentary && cur !== rank ? rank : null));
+    }
   }
 
   useEscapeLayer(focusedRank !== null, ESCAPE_LAYER.card, () => setFocusedRank(null));

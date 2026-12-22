@@ -1,6 +1,12 @@
 import * as Sentry from '@sentry/nextjs';
 
-import { CHART_LIFETIME, MISCONFIGURED_MESSAGE, NEVER_STORE, json } from '@/lib/api-response';
+import {
+  CHART_PUBLISHED_AT,
+  CHART_LIFETIME,
+  MISCONFIGURED_MESSAGE,
+  NEVER_STORE,
+  json,
+} from '@/lib/api-response';
 import { MUSIC_CHARTS_TAG } from '@/lib/cache-tags';
 import { cachedSongsTail, songSource, UnpublishedTail } from '@/lib/cached-charts';
 import { ChartPartFetchError, ChartPartValidationError } from '@/lib/chart-parts';
@@ -52,7 +58,10 @@ export async function readSongsTail(
         CHART_LIFETIME,
       );
     }
-    return json(file, 200, CHART_LIFETIME);
+    // Recovered and staged rankings above can combine publications, so only mark a direct match.
+    const response = json(file, 200, CHART_LIFETIME);
+    response.headers.set(CHART_PUBLISHED_AT, String(source.publishedAt));
+    return response;
   } catch (err) {
     if (err instanceof UnpublishedTail) return json({ error: 'no deeper chart' }, 404, NEVER_STORE);
     if (err instanceof ChartPartFetchError && err.part === cc && err.status === 404) {

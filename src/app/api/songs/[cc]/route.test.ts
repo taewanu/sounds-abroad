@@ -59,13 +59,17 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-test('returns the chart tail for a country that resolves', async () => {
-  fetchSongsTailMock.mockResolvedValue(songsTailFile);
+test('the response identifies the publication even when the deeper file predates it', async () => {
+  const olderFile = { ...songsTailFile, lastUpdated: '2026-07-20T00:00:00.000Z' };
+  fetchSongsTailMock.mockResolvedValue(olderFile);
 
   const res = await readSongsTail(makeReq(), params(COUNTRY));
 
   expect(res.status).toBe(200);
-  await expect(res.json()).resolves.toEqual(songsTailFile);
+  expect(res.headers.get('x-chart-published-at')).toBe(
+    String(Date.parse(songsTailFile.lastUpdated)),
+  );
+  await expect(res.json()).resolves.toEqual(olderFile);
   expect(fetchSongsTailMock).toHaveBeenCalledWith(CHARTS_URL, COUNTRY, undefined);
 });
 

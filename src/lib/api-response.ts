@@ -1,3 +1,4 @@
+export const CHART_PUBLISHED_AT = 'x-chart-published-at';
 export const MISCONFIGURED_MESSAGE = 'CHARTS_BLOB_URL is not configured';
 
 // One lifetime for every answer that holds at least until the next crawl:

@@ -45,19 +45,28 @@ export function isBakeable(card: Commentary, now: Date): boolean {
   );
 }
 
-export function publishedCommentary(charts: ChartFile): CommentaryStore {
-  const cards: CommentaryStore = {};
+function publishedTrackKey(artist: string, name: string) {
+  return JSON.stringify([normalizeForKey(artist), normalizeForKey(name)]);
+}
+
+export function publishedCommentary(charts: ChartFile) {
+  const cards = new Map<string, Commentary>();
   const publishedAt = new Date(charts.lastUpdated);
   for (const { valid, tracks, localGem } of Object.values(charts.countries)) {
     if (!valid) continue;
     for (const track of localGem ? [...tracks, localGem] : tracks) {
       const { commentary, artist, name } = track;
       if (!commentary || !isBakeable(commentary, publishedAt)) continue;
-      cards[commentaryKey(DEFAULT_LANG, artist, name)] = commentary;
+      cards.set(publishedTrackKey(artist, name), commentary);
     }
   }
-  return cards;
+  return {
+    publishedAt: String(publishedAt.getTime()),
+    get: (artist: string, name: string) => cards.get(publishedTrackKey(artist, name)),
+  };
 }
+
+export type PublishedCommentary = ReturnType<typeof publishedCommentary>;
 
 /** The stored blurb for a track, or null when none is on file. */
 export function commentaryForTrack(

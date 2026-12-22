@@ -3,10 +3,11 @@
 import { startTransition, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { track as trackEvent } from '@/lib/analytics';
+import { CHART_PUBLISHED_AT } from '@/lib/api-response';
 import { SONGS_CHART, isPlaylistRef, type ChartRef } from '@/lib/chart-ref';
 import type { ChartTrack, Country } from '@/lib/chart-schema';
 import { PlaylistFileSchema, SongsTailFileSchema } from '@/lib/chart-schema';
-import { commentaryForTrack, DEFAULT_LANG, type CommentaryStore } from '@/lib/commentary-store';
+import type { PublishedCommentary } from '@/lib/commentary-store';
 
 export interface ChartTracksState {
   /** The songs chart beyond the eager rows, once read. */
@@ -53,7 +54,10 @@ const NO_READ_AHEAD: readonly string[] = [];
  */
 const READ_AHEAD_FLUSH_MS = 80;
 
-async function readSongsTail(countryCode: string, cards?: CommentaryStore): Promise<ChartTrack[]> {
+async function readSongsTail(
+  countryCode: string,
+  cards?: PublishedCommentary,
+): Promise<ChartTrack[]> {
   const res = await fetch(`/api/songs/${encodeURIComponent(countryCode)}`, {
     signal: AbortSignal.timeout(READ_TIMEOUT_MS),
   });
@@ -62,9 +66,9 @@ async function readSongsTail(countryCode: string, cards?: CommentaryStore): Prom
   if (res.status === 404) return [];
   if (!res.ok) throw new Error(`songs tail ${countryCode}: ${res.status}`);
   const { tracks } = SongsTailFileSchema.parse(await res.json());
-  if (cards) {
+  if (cards && res.headers.get(CHART_PUBLISHED_AT) === cards.publishedAt) {
     for (const track of tracks) {
-      const card = commentaryForTrack(cards, DEFAULT_LANG, track.artist, track.name);
+      const card = cards.get(track.artist, track.name);
       if (card && !track.commentary) track.commentary = card;
     }
   }
@@ -100,7 +104,7 @@ export function useChartTracks(
   initialChart: ChartRef = SONGS_CHART,
   /** Countries whose deeper rows to read in the background, each once per mount. */
   readAhead: readonly string[] = NO_READ_AHEAD,
-  cards?: CommentaryStore,
+  cards?: PublishedCommentary,
 ): ChartTracksState {
   const [ref, setRef] = useState<ChartRef>(SONGS_CHART);
   const [pending, setPending] = useState<ChartRef | null>(
