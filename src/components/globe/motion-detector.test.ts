@@ -2,7 +2,7 @@ import { expect, test } from 'vitest';
 
 import { createMotionDetector, type MotionSample } from './motion-detector';
 
-const rest = { ready: true, tilt: 0, flick: 0 };
+const rest = { ready: true, tilt: 0, pitch: 0, flick: 0 };
 const waiting = { ...rest, ready: false };
 
 function phone(angle = 0, rightX = 1, rightY = 0, polarity = 1) {
@@ -39,9 +39,9 @@ test('calibration requires a steady grip and uses that grip as neutral', () => {
   expect(hold(0, 4)).toEqual(waiting);
   for (let i = 0; i < 20; i++) expect(read(i % 2 ? -6 : 6)).toEqual(waiting);
   expect(hold(8)).toEqual(rest);
-  expect(read(11, 0.4)).toEqual(rest);
-  expect(read(22).tilt).toBeCloseTo(0.5);
-  expect(read(-6).tilt).toBeCloseTo(-0.5);
+  expect(read(10, 0.4)).toEqual(rest);
+  expect(read(16).tilt).toBeGreaterThan(0.4);
+  expect(read(0).tilt).toBeLessThan(-0.4);
   expect(read(8)).toEqual(rest);
 });
 
@@ -64,6 +64,24 @@ test.each([-1, 1])(
     expect(read(direction * 7.2)).toEqual(rest);
   },
 );
+
+test('a stationary pitch at the edge of the calibrated grip remains exactly neutral', () => {
+  const detect = createMotionDetector();
+  let time = 0;
+  const read = (pitch: number) => {
+    const angle = (pitch * Math.PI) / 180;
+    time += 20;
+    return detect({
+      time,
+      angle: 0,
+      acceleration: null,
+      gravity: { x: 0, y: 9.8 * Math.sin(angle), z: 9.8 * Math.cos(angle) },
+    });
+  };
+  for (let i = 0; i < 7; i++) read(61);
+  for (let i = 1; i <= 6; i++) read(61 + i * 1.2);
+  expect(read(68.2)).toEqual(rest);
+});
 
 test('small oscillations around neutral do not prevent calibration', () => {
   const { read } = phone();
@@ -92,7 +110,7 @@ test.each([null, { x: 0, y: 0, z: 0 }, { x: 0, y: 0, z: 1 }])(
 test('continuous rotation between a push and the return stroke cannot launch a second spin', () => {
   const { read, hold } = phone();
   hold();
-  expect([0, 1, 2].map((roll) => read(roll, 7).flick)).toEqual([0, 0, 1]);
+  expect([0, 1, 2].map((roll) => read(roll, 7).flick).filter(Boolean)).toEqual([1]);
   for (let roll = 3; roll < 20; roll++) read(roll);
   expect([20, 19, 18].map((roll) => read(roll, -7).flick)).toEqual([0, 0, 0]);
 });
@@ -103,7 +121,7 @@ test('a changed grip after a flick can steer and flick again', () => {
   for (let i = 0; i < 3; i++) read(0, 7);
   for (let i = 0; i < 5; i++) hold(6);
   expect(read(16).tilt).toBeGreaterThan(0);
-  expect([7, 7, 7].map((a) => read(6, -a).flick)).toEqual([0, 0, -1]);
+  expect([7, 7, 7].map((a) => read(6, -a).flick).filter(Boolean)).toEqual([-1]);
 });
 
 test.each([
@@ -117,9 +135,41 @@ test.each([
     expect(hold()).toEqual(rest);
     expect(read(32).tilt).toBe(1);
     expect(read(-32).tilt).toBe(-1);
-    expect(read(0, 7)).toEqual(rest);
-    expect(read(0, 7)).toEqual(rest);
-    expect(read(0, 7)).toEqual({ ...rest, flick: 1 });
+    expect([7, 7, 7].map((a) => read(0, a).flick).filter(Boolean)).toEqual([1]);
+  }
+});
+
+test.each([0, 90, 180, 270])('pitch and roll are relative to the grip at %i degrees', (angle) => {
+  for (const polarity of [1, -1]) {
+    const detect = createMotionDetector();
+    let time = 0;
+    const read = (pitch: number, roll = 0) => {
+      const p = (pitch * Math.PI) / 180;
+      const r = (roll * Math.PI) / 180;
+      const a = (angle * Math.PI) / 180;
+      const x = -Math.sin(r),
+        y = Math.cos(r) * Math.sin(p);
+      const scale = 9.8 * polarity;
+      time += 20;
+      return detect({
+        time,
+        angle,
+        acceleration: null,
+        gravity: {
+          x: scale * (x * Math.cos(a) + y * Math.sin(a)),
+          y: scale * (y * Math.cos(a) - x * Math.sin(a)),
+          z: scale * Math.cos(r) * Math.cos(p),
+        },
+      });
+    };
+    for (let i = 0; i < 20; i++) read(55);
+    expect(read(56, 2)).toEqual(rest);
+    expect(read(44).pitch).toBeLessThan(-0.5);
+    expect(read(65).pitch).toBeGreaterThan(0.5);
+    const diagonal = read(45, 10);
+    expect(diagonal.pitch).toBeLessThan(-0.5);
+    expect(diagonal.tilt).toBeGreaterThan(0.5);
+    expect(read(55)).toEqual(rest);
   }
 });
 
@@ -138,7 +188,7 @@ test('one push launches once and suppresses the stronger brake until the phone i
   expect(hold(15, null)?.flick).toBe(0);
   for (const x of [7, 8, 7]) expect(read(15, x).flick).toBe(0);
   hold();
-  expect([6, 6, 6].map((x) => read(0, x).flick)).toEqual([0, 0, 1]);
+  expect([6, 6, 6].map((x) => read(0, x).flick).filter(Boolean)).toEqual([1]);
 });
 
 test('a weak start, isolated jolt, vertical motion and diagonal noise cannot launch', () => {

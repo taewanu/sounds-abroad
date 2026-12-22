@@ -8,13 +8,12 @@ import {
   moveHover,
   NO_HOVER_POINTER,
 } from './hover-pointer';
-import { flickToSpin, mouseDrag, type MouseMove } from './spin-feel';
+import { EL_LIMIT, flickToSpin, mouseDrag, type MouseMove } from './spin-feel';
 import { pickSnapCountry, pickStep, rankNearest } from './spin-select';
 import { isTap } from './tap-detect';
 
 const DEG = Math.PI / 180;
 const DRAG_RAD_PER_PX = 0.005;
-const EL_LIMIT = 75 * DEG; // stop short of the poles so the view never flips
 const SETTLE_VEL = 2; // rad/s under which a fling hands off to the snap spring
 const SNAP_OMEGA = 17;
 // Limit peak speed so long jumps do not flash past the destination.
@@ -175,7 +174,7 @@ export function centredAt(
 
 export type Emphasis =
   | { kind: 'rest'; atCentre?: true }
-  | { kind: 'promise' | 'preview'; code: string }
+  | { kind: 'promise' | 'preview' | 'motion'; code: string }
   | { kind: 'off' };
 
 export const REST: Emphasis = { kind: 'rest' };

@@ -183,9 +183,11 @@ function SceneContent() {
           index={countryIndex}
           emphasisedCode={emphasisedCode}
           emphasisedIsoNum={emphasisedIsoNum}
-          hoverable={emphasis.kind !== 'off'}
+          hoverable={emphasis.kind !== 'off' && emphasis.kind !== 'motion'}
           allowCentreLabel={
-            emphasis.kind === 'promise' || (emphasis.kind === 'rest' && emphasis.atCentre === true)
+            emphasis.kind === 'motion' ||
+            emphasis.kind === 'promise' ||
+            (emphasis.kind === 'rest' && emphasis.atCentre === true)
           }
           pickRef={pickRef}
           hoverRef={hoverRef}

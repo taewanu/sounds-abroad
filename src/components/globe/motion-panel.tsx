@@ -1,9 +1,22 @@
 import { IconButton } from '@/components/ui/icon-button';
 import { PillButton } from '@/components/ui/pill-button';
 
+const directions = [
+  'Right',
+  'Down right',
+  'Down',
+  'Down left',
+  'Left',
+  'Up left',
+  'Up',
+  'Up right',
+];
+
 interface MotionPanelProps {
   phase: 'off' | 'starting' | 'calibrating' | 'active';
   speed: number;
+  verticalSpeed: number;
+  spinning: boolean;
   flicks: number;
   canFlick: boolean;
   message: string;
@@ -15,6 +28,8 @@ interface MotionPanelProps {
 export function MotionPanel({
   phase,
   speed,
+  verticalSpeed,
+  spinning,
   flicks,
   canFlick,
   message,
@@ -23,15 +38,16 @@ export function MotionPanel({
   onDismiss,
 }: MotionPanelProps) {
   const off = phase === 'off';
-  const direction = speed > 0 ? 'Right' : speed < 0 ? 'Left' : 'Neutral';
+  const magnitude = Math.hypot(speed, verticalSpeed);
+  const octant = Math.round(Math.atan2(verticalSpeed, speed) / (Math.PI / 4));
   const heading = {
     off: 'Motion preview',
     starting: 'Starting',
     calibrating: 'Calibrating',
-    active: direction,
+    active: magnitude === 0 ? 'Neutral' : directions.at(octant),
   };
   const guidance = {
-    off: 'Tilt to steer. Flick sideways to spin.',
+    off: 'Tilt in any direction. Flick sideways to spin.',
     starting: 'Allow motion access if prompted.',
     calibrating: 'Hold still until Neutral appears.',
     active: canFlick ? `Sideways flicks · ${flicks}` : 'Tilt only. No acceleration data.',
@@ -46,9 +62,10 @@ export function MotionPanel({
         <div className="flex flex-wrap items-baseline gap-x-3">
           <h2 aria-live="polite" className="text-body font-semibold text-aurora">
             {heading[phase]}
+            {phase === 'active' && spinning && <span> · Fast spin</span>}
           </h2>
           {phase === 'active' && (
-            <span className="font-mono text-small">{Math.abs(speed).toFixed(2)} rad/s</span>
+            <span className="font-mono text-small">{magnitude.toFixed(2)} rad/s</span>
           )}
         </div>
         <p role="status" className="text-small text-fg-2 tabular-nums">

@@ -209,17 +209,19 @@ export function SpinSnapControls({
   useFrame((_, dt) => {
     const s = sim.current;
     if (motionPreview.frame && s.mode === 'idle' && !configRef.current.reducedMotion) {
-      const { offset, spinning } = motionPreview.frame(dt, configRef.current.friction);
-      if (offset !== 0) {
-        const view = { ...s, az: s.az + offset };
-        showEmphasis(
-          spinning
-            ? { kind: 'off' }
-            : { kind: 'promise', code: centredAt(view, configRef.current).code },
-        );
-        applyCamera(view);
-        return;
-      }
+      const { az, el, spinning, landed } = motionPreview.frame(dt, s);
+      const view = { ...s, az, el };
+      const atOrigin = az === s.az && el === s.el;
+      showEmphasis(
+        spinning
+          ? { kind: 'off' }
+          : {
+              kind: 'motion',
+              code: landed ?? (atOrigin ? s.settledCode : centredAt(view, configRef.current).code),
+            },
+      );
+      applyCamera(view);
+      return;
     }
     dispatch({ type: 'frame', dt, rng: Math.random });
     if (configRef.current.readMode) return;

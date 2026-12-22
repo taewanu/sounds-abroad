@@ -7,15 +7,15 @@ export type MotionSample = {
   acceleration: Vector | null;
 };
 
-export type MotionReading = { ready: boolean; tilt: number; flick: -1 | 0 | 1 };
+export type MotionReading = { ready: boolean; tilt: number; pitch: number; flick: -1 | 0 | 1 };
 
 const HOLD_MS = 240;
 export const STALE_MS = 250;
 const DEAD_ZONE = 4;
-const FULL_TILT = 24;
+const FULL_TILT = 14;
 const STILL_ACCELERATION = 1.5;
-const FLICK_ACCELERATION = 5;
-const PUSH_MS = 24;
+const FLICK_ACCELERATION = 3.5;
+const PUSH_MS = 16;
 const MAX_PUSH_GAP_MS = 80;
 const REARM_MS = 300;
 
@@ -30,58 +30,95 @@ export function measuredGravity({ gravity, acceleration }: MotionSample): Vector
 
 function createFlickDetector() {
   let direction: number | undefined;
-  let strongSince: number | undefined;
-  let quiet: { time: number; roll: number } | undefined;
-  let launched = false;
+  let push: { time: number; strength: number } | undefined;
+  let quiet: { time: number; roll: number; pitch: number } | undefined;
+  let offAxisSince: number | undefined;
 
-  return (time: number, x: number, force: number | null, roll: number): MotionReading['flick'] => {
-    let flick: MotionReading['flick'] = 0;
+  return (
+    time: number,
+    x: number,
+    force: number | null,
+    roll: number,
+    pitch: number,
+  ): MotionReading['flick'] => {
     if (force === null) {
       direction = 0;
       quiet = undefined;
-      strongSince = undefined;
+      push = undefined;
       return 0;
     }
 
     if (force <= STILL_ACCELERATION) {
-      if (!quiet || Math.abs(roll - quiet.roll) > DEAD_ZONE) quiet = { time, roll };
-      if (time - quiet.time >= REARM_MS) {
-        direction = undefined;
-        launched = false;
-      }
-    } else {
-      quiet = undefined;
+      push = undefined;
+      offAxisSince = undefined;
+      if (!quiet || Math.hypot(roll - quiet.roll, pitch - quiet.pitch) > DEAD_ZONE)
+        quiet = { time, roll, pitch };
+      if (time - quiet.time >= REARM_MS) direction = undefined;
+      return 0;
+    }
+
+    quiet = undefined;
+    const strength = Math.abs(x);
+    if (strength < 0.75 * force) {
+      push = undefined;
+      offAxisSince ??= time;
+      if (force >= FLICK_ACCELERATION || time - offAxisSince >= 50) direction = 0;
+      return 0;
     }
 
     // Only the first sideways push can launch, even when braking is stronger.
-    const sideways = Math.abs(x) >= 0.8 * force;
-    if (force > STILL_ACCELERATION) {
-      direction ??= sideways ? Math.sign(x) : 0;
-      if (direction * x < 0) direction = 0;
+    offAxisSince = undefined;
+    direction ??= Math.sign(x);
+    if (direction * x < 0) direction = 0;
+    const minimum = push ? Math.max(2.5, push.strength / 2) : FLICK_ACCELERATION;
+    if (!direction || strength < minimum) {
+      push = undefined;
+      return 0;
     }
-    if (direction && direction * x >= FLICK_ACCELERATION && sideways && !launched) {
-      strongSince ??= time;
-      if (time - strongSince > MAX_PUSH_GAP_MS) direction = 0;
-      else if (time - strongSince >= PUSH_MS) {
-        flick = x > 0 ? 1 : -1;
-        launched = true;
-      }
-    } else {
-      strongSince = undefined;
-    }
-    return flick;
+
+    // A sudden spike needs another reading to distinguish it from a single jolt.
+    if (!push || strength > 2 * push.strength) push = { time, strength };
+    const duration = time - push.time;
+    if (duration < PUSH_MS) return 0;
+    direction = 0;
+    if (duration > MAX_PUSH_GAP_MS) return 0;
+    return x > 0 ? 1 : -1;
   };
 }
 
-const waiting: MotionReading = { ready: false, tilt: 0, flick: 0 };
+const waiting: MotionReading = { ready: false, tilt: 0, pitch: 0, flick: 0 };
+
+function calibrate(values: number[]) {
+  values.sort((a, b) => a - b);
+  const low = values[0],
+    high = values[values.length - 1];
+  const radius = Math.max(2.5, (high - low) / 2);
+  const median = values[Math.floor(values.length / 2)];
+  const centre = Math.max(high - radius, Math.min(low + radius, median));
+  return (degrees: number) => {
+    if (degrees >= low && degrees <= high) return 0;
+    const delta = degrees - centre;
+    const amount = (Math.abs(delta) - radius) / (FULL_TILT - radius);
+    return amount <= 0 ? 0 : Math.sign(delta) * Math.min(1, amount);
+  };
+}
+
+function steady(values: number[]) {
+  return Math.max(...values) - Math.min(...values) <= 2 * DEAD_ZONE;
+}
 
 export function createMotionDetector(): (sample: MotionSample) => MotionReading {
   let previousTime = 0;
   let previousAngle = 0;
-  let hold: { start: number; low: number; high: number; rolls: number[] } | undefined;
-  let neutral = 0;
+  let hold: { start: number; rolls: number[]; pitches: number[] } | undefined;
   let polarity = 1;
-  let detectFlick: ReturnType<typeof createFlickDetector> | undefined;
+  let grip:
+    | {
+        horizontal: ReturnType<typeof calibrate>;
+        vertical: ReturnType<typeof calibrate>;
+        flick: ReturnType<typeof createFlickDetector>;
+      }
+    | undefined;
 
   return (sample) => {
     const { time, angle, acceleration } = sample;
@@ -89,12 +126,12 @@ export function createMotionDetector(): (sample: MotionSample) => MotionReading 
     const elapsed = time - previousTime;
     if (angle !== previousAngle || elapsed < 0 || elapsed >= STALE_MS) {
       hold = undefined;
-      detectFlick = undefined;
+      grip = undefined;
     }
     if (!gravity) {
-      if (!detectFlick) return waiting;
-      detectFlick(time, 0, null, 0);
-      return { ready: true, tilt: 0, flick: 0 };
+      if (!grip) return waiting;
+      grip.flick(time, 0, null, 0, 0);
+      return { ready: true, tilt: 0, pitch: 0, flick: 0 };
     }
     previousTime = time;
     previousAngle = angle;
@@ -109,38 +146,36 @@ export function createMotionDetector(): (sample: MotionSample) => MotionReading 
     const x = gravity.x * cos - gravity.y * sin;
     const y = gravity.y * cos + gravity.x * sin;
     const z = gravity.z;
-    const roll = (-Math.atan2(x, Math.hypot(y, z)) * 180) / Math.PI;
-    if (!detectFlick) {
+    if (!grip && !hold) polarity = y + z < 0 ? -1 : 1;
+    const roll = (-Math.atan2(polarity * x, Math.hypot(y, z)) * 180) / Math.PI;
+    const pitch = (Math.atan2(polarity * y, polarity * z) * 180) / Math.PI;
+    if (!grip) {
       if (force > STILL_ACCELERATION) {
         hold = undefined;
         return waiting;
       }
-      if (!hold || roll < hold.high - 2 * DEAD_ZONE || roll > hold.low + 2 * DEAD_ZONE) {
-        hold = { start: time, low: roll, high: roll, rolls: [] };
-      }
-      hold.low = Math.min(hold.low, roll);
-      hold.high = Math.max(hold.high, roll);
+      hold ??= { start: time, rolls: [], pitches: [] };
       hold.rolls.push(roll);
+      hold.pitches.push(pitch);
+      if (!steady(hold.rolls) || !steady(hold.pitches)) {
+        hold = { start: time, rolls: [roll], pitches: [pitch] };
+        return waiting;
+      }
       if (time - hold.start < HOLD_MS || hold.rolls.length < 3) return waiting;
-
-      // Infer sensor polarity from a face-up or upright grip.
-      polarity = y + z < 0 ? -1 : 1;
-      hold.rolls.sort((a, b) => a - b);
-      const median = hold.rolls[Math.floor(hold.rolls.length / 2)];
-      neutral = Math.max(hold.high - DEAD_ZONE, Math.min(hold.low + DEAD_ZONE, median));
+      grip = {
+        horizontal: calibrate(hold.rolls),
+        vertical: calibrate(hold.pitches),
+        flick: createFlickDetector(),
+      };
       hold = undefined;
-      detectFlick = createFlickDetector();
     }
-
-    const delta = polarity * (roll - neutral);
-    const amount = (Math.abs(delta) - DEAD_ZONE) / (FULL_TILT - DEAD_ZONE);
-    const tilt = amount <= 0 ? 0 : Math.sign(delta) * Math.min(1, amount);
-    const flick = detectFlick(
+    const flick = grip.flick(
       time,
       polarity * (ax * cos - ay * sin),
       acceleration ? force : null,
       roll,
+      pitch,
     );
-    return { ready: true, tilt, flick };
+    return { ready: true, tilt: grip.horizontal(roll), pitch: grip.vertical(pitch), flick };
   };
 }

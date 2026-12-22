@@ -5,6 +5,8 @@ import { MotionPanel } from './motion-panel';
 
 const idle = {
   speed: 0,
+  verticalSpeed: 0,
+  spinning: false,
   flicks: 0,
   canFlick: false,
   message: '',
@@ -44,4 +46,33 @@ test('shows land direction separately from speed and distinguishes missing accel
   rerender(<MotionPanel {...idle} phase="active" speed={0.75} canFlick flicks={1} />);
   expect(screen.getByText('Right')).toBeTruthy();
   expect(screen.getByRole('status').textContent).toContain('Sideways flicks · 1');
+});
+
+test.each([
+  [0, -1, 'Up'],
+  [0, 1, 'Down'],
+  [0.6, -0.8, 'Up right'],
+  [-0.6, -0.8, 'Up left'],
+  [0.6, 0.8, 'Down right'],
+  [-0.6, 0.8, 'Down left'],
+  [0.999, 0.01, 'Right'],
+  [-0.01, -0.999, 'Up'],
+] as const)(
+  'shows the nearest direction and total speed for (%f, %f)',
+  (speed, verticalSpeed, direction) => {
+    render(<MotionPanel {...idle} phase="active" speed={speed} verticalSpeed={verticalSpeed} />);
+    expect(screen.getByRole('heading', { name: direction })).toBeTruthy();
+    expect(screen.getByText('1.00 rad/s')).toBeTruthy();
+  },
+);
+
+test('keeps the direction visible during a fast spin and clears the label when steering resumes', () => {
+  const { rerender } = render(
+    <MotionPanel {...idle} phase="active" speed={-4} spinning canFlick flicks={1} />,
+  );
+  expect(screen.getByRole('heading', { name: 'Left · Fast spin' })).toBeTruthy();
+  expect(screen.getByText('Left')).toBeTruthy();
+  expect(screen.getByRole('status').textContent).toContain('Sideways flicks · 1');
+  rerender(<MotionPanel {...idle} phase="active" speed={-1} canFlick flicks={1} />);
+  expect(screen.getByRole('heading', { name: 'Left' })).toBeTruthy();
 });

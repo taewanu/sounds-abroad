@@ -1,44 +1,99 @@
 import { type MotionReading, STALE_MS } from './motion-detector';
+import { EL_LIMIT } from './spin-feel';
 
-const MAX_STEER_SPEED = 1.6;
-const ACCELERATION = 4;
-const FLICK_SPEED = 8.4;
+const MAX_STEER_SPEED = 2.4;
+const ACCELERATION = 10;
+const SPIN_SECONDS = 3.4;
+const LANDING_SECONDS = 0.5;
+const TURN = Math.PI * 2;
 
-export function createMotionSpin() {
-  let offset = 0;
+type View = { az: number; el: number };
+type Destination = View & { code: string };
+
+function rollTo(from: View, to: Destination, direction: number) {
+  const distance = (((direction * (from.az - to.az)) % TURN) + TURN) % TURN;
+  const travel = -direction * (2 * TURN + distance);
+  let elapsed = 0;
+  return (dt: number) => {
+    elapsed = Math.min(SPIN_SECONDS, elapsed + dt);
+    const left = 1 - elapsed / SPIN_SECONDS;
+    const progress = 1 - left ** 3;
+    return {
+      az: from.az + travel * progress,
+      el: from.el + (to.el - from.el) * progress,
+      speed: (-travel * 3 * left ** 2) / SPIN_SECONDS,
+      done: left === 0,
+    };
+  };
+}
+
+function approach(speed: number, target: number, dt: number) {
+  const step = (target === 0 ? 16 : ACCELERATION) * dt;
+  return speed + Math.max(-step, Math.min(step, target - speed));
+}
+
+export function createMotionSpin(draw: (previous: string | null) => Destination) {
+  let view: View | undefined;
   let speed = 0;
-  let target = 0;
-  let spinning = false;
+  let verticalSpeed = 0;
+  let horizontal = 0;
+  let vertical = 0;
+  let spin: ReturnType<typeof rollTo> | undefined;
+  let pending = 0;
+  let pause = 0;
+  let result: string | null = null;
   let flicks = 0;
 
   return {
-    steer({ ready, tilt, flick }: MotionReading) {
+    steer({ ready, tilt, pitch, flick }: MotionReading) {
       if (!ready) {
-        spinning = false;
-        speed = target = 0;
+        spin = undefined;
+        pending = pause = speed = verticalSpeed = horizontal = vertical = 0;
+        result = null;
         return;
       }
-      target = tilt * MAX_STEER_SPEED;
-      if (flick) {
-        spinning = true;
-        speed = flick * FLICK_SPEED;
+      if (flick) pending = flick;
+      if (spin || pending || pause > 0) return;
+      const gain = MAX_STEER_SPEED / Math.max(1, Math.hypot(tilt, pitch));
+      horizontal = tilt * gain;
+      vertical = pitch * gain;
+    },
+    advance(seconds: number, origin: View) {
+      const dt = Math.min(seconds, STALE_MS / 1000);
+      view ??= { az: origin.az, el: origin.el };
+      if (pending) {
+        const to = draw(result);
+        spin = rollTo(view, to, pending);
+        result = to.code;
+        horizontal = vertical = verticalSpeed = pending = 0;
         flicks++;
       }
-    },
-    advance(seconds: number, friction: number) {
-      const dt = Math.min(seconds, STALE_MS / 1000);
-      if (spinning) {
-        speed *= Math.exp(-friction * dt);
-        if (Math.abs(speed) < 0.2) {
-          spinning = false;
-          speed = 0;
+      if (spin) {
+        const next = spin(dt);
+        view = { az: next.az, el: next.el };
+        speed = next.done ? 0 : next.speed;
+        if (next.done) {
+          spin = undefined;
+          pause = LANDING_SECONDS;
         }
+      } else if (pause > 0) {
+        pause = Math.max(0, pause - dt);
       } else {
-        const step = ACCELERATION * dt;
-        speed += Math.max(-step, Math.min(step, target - speed));
+        speed = approach(speed, horizontal, dt);
+        verticalSpeed = approach(verticalSpeed, vertical, dt);
+        const el = view.el + verticalSpeed * dt;
+        view = { az: view.az - speed * dt, el: Math.max(-EL_LIMIT, Math.min(EL_LIMIT, el)) };
+        if (el !== view.el) verticalSpeed = 0;
+        if (speed || verticalSpeed) result = null;
       }
-      offset -= speed * dt;
-      return { offset, speed, spinning, flicks };
+      return {
+        ...view,
+        speed,
+        verticalSpeed,
+        spinning: !!spin,
+        landed: spin ? null : result,
+        flicks,
+      };
     },
   };
 }

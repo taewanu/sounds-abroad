@@ -112,11 +112,13 @@ test('motion waits for touch, moves only the camera and restores it on Stop', ()
   }
   samples(5);
   expect(screen.getByText('Calibrating')).toBeTruthy();
+  expect(props.onEmphasisChange).toHaveBeenLastCalledWith({ kind: 'motion', code: initial.code });
   samples(10);
   expect(screen.getByText('Neutral')).toBeTruthy();
   samples(20, -3);
   expect(screen.getByText('Right')).toBeTruthy();
   expect(scene.camera.position.equals(before)).toBe(false);
+  expect(props.onEmphasisChange.mock.lastCall?.[0]).toMatchObject({ kind: 'motion' });
   const duringTilt = scene.camera.position.clone();
   window.dispatchEvent(new Event('devicemotion'));
   samples(30, -3);
@@ -126,9 +128,14 @@ test('motion waits for touch, moves only the camera and restores it on Stop', ()
   samples(5, 0, 7);
   expect(screen.getByText('Left')).toBeTruthy();
   expect(screen.getByRole('status').textContent).toContain('Sideways flicks · 1');
+  expect(props.onEmphasisChange).toHaveBeenLastCalledWith({ kind: 'off' });
+  samples(170);
+  expect(screen.getByRole('status').textContent).toContain('Landed in');
+  expect(props.onEmphasisChange.mock.lastCall?.[0]).toMatchObject({ kind: 'motion' });
   fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
   samples(25, -3);
   expect(scene.camera.position.equals(before)).toBe(true);
+  expect(props.onEmphasisChange).toHaveBeenLastCalledWith({ kind: 'rest', atCentre: true });
   expect(props.onSettle).not.toHaveBeenCalled();
   click(mouse);
   expect(props.onSettle).toHaveBeenCalledOnce();

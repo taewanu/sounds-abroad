@@ -34,8 +34,8 @@ export function LensDriver({ emphasis, reducedMotion }: LensDriverProps) {
       target > current ? LENS_RAMP_IN_MS : LENS_RAMP_OUT_MS,
       dt,
     );
-    // Reduced motion cuts straight to no distortion rather than easing out of it.
-    uLensMagnify.value = reducedMotion || Math.abs(next - target) < LAND_GAP ? target : next;
+    uLensMagnify.value =
+      reducedMotion || emphasis === 'motion' || Math.abs(next - target) < LAND_GAP ? target : next;
     uLensAxis.value.copy(camera.position).normalize();
   });
 

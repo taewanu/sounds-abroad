@@ -2,6 +2,9 @@
 
 import { useEffect, useRef, useState } from 'react';
 
+import { countryByCode } from '@/lib/country-code';
+import { pickShuffleCountry } from '@/lib/fairness-draw';
+import { globeChartStore } from '@/lib/globe-chart-store';
 import { tourBridge } from '@/lib/tour-bridge';
 
 import { prefersReducedMotion } from '../use-prefers-reduced-motion';
@@ -12,7 +15,15 @@ import { createMotionSpin, motionPreview } from './motion-spin';
 
 type Phase = 'off' | 'starting' | 'calibrating' | 'active';
 
-const initial = { phase: 'off' as Phase, speed: 0, flicks: 0, canFlick: false, message: '' };
+const initial = {
+  phase: 'off' as Phase,
+  speed: 0,
+  verticalSpeed: 0,
+  spinning: false,
+  flicks: 0,
+  canFlick: false,
+  message: '',
+};
 
 export function MotionPreview({ onDismiss }: { onDismiss: () => void }) {
   const [display, setDisplay] = useState(initial);
@@ -50,17 +61,32 @@ export function MotionPreview({ onDismiss }: { onDismiss: () => void }) {
     if (!motionPreview.canStart?.())
       return stop('Wait until the map is visible and still, then tap Enable.');
     const detect = createMotionDetector();
-    const spin = createMotionSpin();
+    const spin = createMotionSpin((previous) => {
+      const { visited, drawableCodes, selectedCountry } = globeChartStore.getState();
+      const exclude = previous ?? selectedCountry;
+      const code = pickShuffleCountry(visited, exclude ? [exclude] : [], drawableCodes);
+      const country = countryByCode(code)!;
+      return { code, az: (country.lon * Math.PI) / 180, el: (country.lat * Math.PI) / 180 };
+    });
     let phase: Phase = 'starting';
     let canFlick = false;
     let elapsed = 0;
     setDisplay({ ...initial, phase });
-    motionPreview.frame = (dt, friction) => {
-      const frame = spin.advance(dt, friction);
+    motionPreview.frame = (dt, origin) => {
+      const frame = spin.advance(dt, origin);
       elapsed += dt;
       if (elapsed >= 0.1) {
         elapsed = 0;
-        setDisplay({ phase, canFlick, speed: frame.speed, flicks: frame.flicks, message: '' });
+        const { speed, verticalSpeed, spinning, flicks, landed } = frame;
+        setDisplay({
+          phase,
+          canFlick,
+          speed,
+          verticalSpeed,
+          spinning,
+          flicks,
+          message: landed ? 'Landed in ' + countryByCode(landed)?.name : '',
+        });
       }
       return frame;
     };
