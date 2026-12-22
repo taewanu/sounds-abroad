@@ -360,6 +360,15 @@ describe('TourHost', () => {
     document.body.removeChild(sheet);
   });
 
+  test('a secondary press leaves the drag hint visible', () => {
+    stubMatchMedia(false);
+    const { getByTestId } = renderHost();
+    makeGlobeReady();
+    const globe = render(<canvas />).container.querySelector('canvas')!;
+    fireEvent.pointerDown(globe, { pointerId: 1, button: 2 });
+    expect(getByTestId('tour-flick-hint')).toBeTruthy();
+  });
+
   test('a press on another control cannot block the globe click that restores the hand', () => {
     stubMatchMedia(false);
     const { queryByTestId } = renderHost();

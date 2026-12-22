@@ -161,6 +161,10 @@ export function SpinSnapControls({
       });
     };
 
+    const onContextMenu = (e: MouseEvent) => {
+      if (sim.current.activePointerId !== null) e.preventDefault();
+    };
+
     const onCancel = (e: PointerEvent) => {
       dispatch({ type: 'pointerCancel', id: e.pointerId });
     };
@@ -174,12 +178,14 @@ export function SpinSnapControls({
     el.addEventListener('pointermove', onMove);
     el.addEventListener('pointerup', onUp);
     el.addEventListener('pointercancel', onCancel);
+    el.addEventListener('contextmenu', onContextMenu);
     return () => {
       el.removeEventListener('pointerleave', onLeave);
       el.removeEventListener('pointerdown', onDown);
       el.removeEventListener('pointermove', onMove);
       el.removeEventListener('pointerup', onUp);
       el.removeEventListener('pointercancel', onCancel);
+      el.removeEventListener('contextmenu', onContextMenu);
     };
   }, [gl, dispatch, pickRef]);
 

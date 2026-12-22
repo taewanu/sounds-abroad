@@ -52,6 +52,25 @@ function click(pointer: typeof mouse) {
   fireEvent.pointerUp(canvas, pointer);
 }
 
+test('the canvas blocks a context menu during a drag and restores it after release', () => {
+  const onSettle = renderControls();
+  const menu = () => fireEvent.contextMenu(canvas, { button: 2, cancelable: true });
+  fireEvent.pointerDown(canvas, { ...mouse, button: 2, buttons: 2 });
+  expect(menu()).toBe(true);
+  fireEvent.pointerUp(canvas, { ...mouse, button: 2 });
+  expect(onSettle).not.toHaveBeenCalled();
+
+  fireEvent.pointerDown(canvas, { ...mouse, buttons: 1 });
+  fireEvent.pointerMove(canvas, { ...mouse, clientX: 125, buttons: 1 });
+  expect(menu()).toBe(false);
+  fireEvent.pointerMove(canvas, { ...mouse, buttons: 1 });
+  fireEvent.pointerMove(canvas, { ...mouse, buttons: 1 });
+  expect(onSettle).not.toHaveBeenCalled();
+  fireEvent.pointerUp(canvas, mouse);
+  expect(onSettle).toHaveBeenCalledExactlyOnceWith(initial.code, false, false, 'gesture');
+  expect(menu()).toBe(true);
+});
+
 test('canvas presses follow read mode changes without remounting the globe', () => {
   const props = controlProps();
   const { rerender } = render(<SpinSnapControls {...props} />);
