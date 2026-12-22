@@ -1,6 +1,6 @@
 import { type Material, Vector3 } from 'three';
 
-import { defaults, tuning } from './phone-tuning';
+import { defaults, touchDefaults, tuning } from './phone-tuning';
 import type { Emphasis } from './spin-gesture';
 
 // The magnifying lens over the centre of the globe. It remaps each point's angular
@@ -12,6 +12,7 @@ const DEG = Math.PI / 180;
 // Every value below is provisional until tuned on a device.
 // The linear gain at the lens axis while a drag promises a country.
 export const LENS_DRAG_MAGNIFY = defaults.drag;
+export const LENS_TOUCH_MAGNIFY = touchDefaults.drag;
 // The gain on the selected country at rest, kept clearly weaker than the drag gain so
 // "you are here" never reads as a promise.
 export const LENS_REST_MAGNIFY = defaults.rest;
@@ -24,10 +25,15 @@ export const LENS_RAMP_OUT_MS = defaults.rampOut;
 
 // The gain the lens heads for. Reduced motion asks for no distortion, so the lens
 // stays off while the label and the fill keep naming the country.
-export function lensTarget(emphasis: Emphasis['kind'], reducedMotion: boolean): number {
+export function lensTarget(
+  emphasis: Emphasis['kind'],
+  reducedMotion: boolean,
+  coarsePointer = false,
+): number {
   if (reducedMotion || emphasis === 'off') return 1;
-  const { drag, rest } = tuning.getState().values;
-  return emphasis === 'promise' ? drag : rest;
+  const { active, values } = tuning.getState();
+  if (emphasis === 'rest') return values.rest;
+  return !active && coarsePointer ? LENS_TOUCH_MAGNIFY : values.drag;
 }
 
 // The magnified angular distance for a point `theta` radians off the axis. The

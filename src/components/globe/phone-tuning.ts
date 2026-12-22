@@ -9,6 +9,7 @@ export const defaults = {
   release: 7,
   opacity: 0.16,
 };
+export const touchDefaults = { ...defaults, drag: 2.8 };
 export const controls: {
   key: keyof typeof defaults;
   label: string;

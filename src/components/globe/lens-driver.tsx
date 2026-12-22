@@ -1,5 +1,6 @@
 import { useFrame } from '@react-three/fiber';
 
+import { useCoarsePointer } from '../use-coarse-pointer';
 import { lensTarget, lensUniforms, rampToward } from './country-lens';
 import { tuning } from './phone-tuning';
 import type { Emphasis } from './spin-gesture';
@@ -17,9 +18,10 @@ interface LensDriverProps {
 // centre of the view. Mounted after the spin controls, so it reads this frame's
 // camera rather than the last one's.
 export function LensDriver({ emphasis, reducedMotion }: LensDriverProps) {
+  const coarsePointer = useCoarsePointer();
   useFrame(({ camera }, dt) => {
     const { uLensAxis, uLensMagnify } = lensUniforms;
-    const target = lensTarget(emphasis, reducedMotion);
+    const target = lensTarget(emphasis, reducedMotion, coarsePointer);
     const current = uLensMagnify.value;
     const { rampIn, rampOut } = tuning.getState().values;
     const next = rampToward(current, target, target > current ? rampIn : rampOut, dt);

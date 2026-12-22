@@ -111,14 +111,21 @@ function TourRunner({ beats, snap, currentTrackKey, onDone }: TourRunnerProps) {
       // Engage on a globe grab, not on the other interactive surfaces in view:
       // a tap on the badge, the X, or the peek sheet isn't the user dragging.
       if (target?.closest('[data-testid="tour-badge"], [data-testid="chart-sheet"]')) return;
-      press = { pointerId: e.pointerId, x: e.clientX, y: e.clientY };
+      press = { pointerId: e.pointerId, x: e.clientX, y: e.clientY, dragging: false };
       setEngaged(true);
     };
-    let press: { pointerId: number; x: number; y: number } | null = null;
+    let press: { pointerId: number; x: number; y: number; dragging: boolean } | null = null;
+    const onMove = (e: PointerEvent) => {
+      if (!press || press.pointerId !== e.pointerId || press.dragging) return;
+      press.dragging = !isTap(press, { x: e.clientX, y: e.clientY });
+    };
     const onEnd = (e: PointerEvent) => {
       if (!press || press.pointerId !== e.pointerId) return;
       // Clicking the selected country emits no landing to restore the hand.
-      if (e.type === 'pointercancel' || isTap(press, { x: e.clientX, y: e.clientY }))
+      if (
+        e.type === 'pointercancel' ||
+        (!press.dragging && isTap(press, { x: e.clientX, y: e.clientY }))
+      )
         setEngaged(false);
       press = null;
     };
@@ -126,10 +133,12 @@ function TourRunner({ beats, snap, currentTrackKey, onDone }: TourRunnerProps) {
       capture: true,
       passive: true,
     });
+    window.addEventListener('pointermove', onMove, true);
     window.addEventListener('pointerup', onEnd, true);
     window.addEventListener('pointercancel', onEnd, true);
     return () => {
       window.removeEventListener('pointerdown', onDown, true);
+      window.removeEventListener('pointermove', onMove, true);
       window.removeEventListener('pointerup', onEnd, true);
       window.removeEventListener('pointercancel', onEnd, true);
     };

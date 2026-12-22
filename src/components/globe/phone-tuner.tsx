@@ -5,15 +5,19 @@ import { useStore } from 'zustand';
 
 import { PillButton } from '../ui/pill-button';
 import { usePrefersReducedMotion } from '../use-prefers-reduced-motion';
-import { controls, defaults, tuning } from './phone-tuning';
+import { controls, defaults, touchDefaults, tuning } from './phone-tuning';
 
 const button = 'min-h-10 bg-orbit px-3 text-fg-1';
+
+function initialValues() {
+  return window.matchMedia('(pointer: coarse)').matches ? touchDefaults : defaults;
+}
 
 export function PhoneTuner({ revision }: { revision: string }) {
   const active = useStore(tuning, (s) => s.active);
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('tune') !== '1') return;
-    tuning.setState({ active: true });
+    tuning.setState({ active: true, values: initialValues() });
     return () => tuning.setState(tuning.getInitialState());
   }, []);
   return active ? <Panel revision={revision} /> : null;
@@ -193,7 +197,7 @@ function Panel({ revision }: { revision: string }) {
               className={button}
               onClick={() => {
                 clearReadings();
-                tuning.setState({ values: defaults, probe: false });
+                tuning.setState({ values: initialValues(), probe: false });
                 setCopy('idle');
               }}
             >

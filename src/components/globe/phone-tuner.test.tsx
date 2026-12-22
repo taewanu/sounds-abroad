@@ -24,6 +24,21 @@ test('the panel requires an explicit opt-in', () => {
   expect(screen.queryByRole('complementary')).toBeNull();
 });
 
+test('the touch preset and reset use the same gain as a drag outside the tuner', () => {
+  const match = window.matchMedia.bind(window);
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) =>
+    query === '(pointer: coarse)' ? ({ matches: true } as MediaQueryList) : match(query),
+  );
+  const gain = lensTarget('promise', false, true);
+  openTuner();
+  const slider = screen.getByRole('slider', { name: 'Drag zoom' });
+  expect(tuning.getState().values.drag).toBe(gain);
+  fireEvent.change(slider, { target: { value: '2.5' } });
+  expect(lensTarget('promise', false, true)).toBe(2.5);
+  fireEvent.click(screen.getByText('Reset sliders'));
+  expect(lensTarget('promise', false, true)).toBe(gain);
+});
+
 test('sliders update the lens, hit testing and tap boundary until reset', () => {
   openTuner();
   expect(screen.getAllByRole('slider')).toHaveLength(8);
