@@ -67,6 +67,9 @@ export function createMotionSpin(draw: (previous: string | null) => Destination)
   }
 
   return {
+    get touchPaused() {
+      return awaitingNeutral === 'touch';
+    },
     touch(id: number, down: boolean) {
       if (down) {
         touches.add(id);

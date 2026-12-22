@@ -49,13 +49,50 @@ export function measuredGravity({ gravity, acceleration }: MotionSample): Vector
 
 const noFlick = { flick: 0 } as const;
 
-function createFlickDetector() {
+const REVERSAL_WINDOW_MS = 400;
+const MIN_BRAKING_MS = 50;
+const MIN_REVERSE_SPEED = 0.08;
+
+function trackImpulse(start: number, speed = 0, peak = 0, previousSpeed = 0) {
+  let brakeStart: number | undefined;
+  let brakePeak = 0;
+  let opposite = 0;
+  let braking = 0;
+
+  return (time: number, interval: number, acceleration: number) => {
+    if (time - start > REVERSAL_WINDOW_MS) return;
+    const seconds = interval / 1000;
+    if (acceleration > 0) {
+      speed += acceleration * seconds;
+      peak = Math.max(peak, acceleration);
+      return;
+    }
+
+    brakeStart ??= time;
+    brakePeak = Math.max(brakePeak, -acceleration);
+    opposite -= acceleration * seconds;
+    // A hard stop can spike above the launch peak without pushing the phone back.
+    braking += Math.min(-acceleration, peak) * seconds;
+    // A continuous reversal spends part of its impulse braking the preceding flick.
+    const launchSpeed = Math.max(speed - previousSpeed, speed / 2);
+    if (
+      brakePeak >= LAUNCH_PEAK &&
+      time - brakeStart >= MIN_BRAKING_MS &&
+      braking - launchSpeed >= Math.max(MIN_REVERSE_SPEED, launchSpeed * 0.6)
+    ) {
+      return { opposite, brakePeak, launchSpeed };
+    }
+  };
+}
+
+function createFlickDetector(lastForceTime: number) {
   let direction: -1 | 1 | undefined;
+  let impulse: ReturnType<typeof trackImpulse> | undefined;
+  let previousInterval = 0;
   let blocked = false;
   let stroke: { sign: number; time: number; count: number; launched: boolean } | undefined;
   let push: { sign: number; time: number; strength: number } | undefined;
   let previousX = 0;
-  let lastForceTime = 0;
   let peak: { sign: number; time: number; count: number } | undefined;
   let quiet:
     | {
@@ -71,6 +108,7 @@ function createFlickDetector() {
   let offAxisSince: number | undefined;
 
   function release() {
+    impulse = undefined;
     direction = undefined;
     blocked = false;
     stroke = undefined;
@@ -98,6 +136,14 @@ function createFlickDetector() {
     const roundTrip = tracking && tracking.count >= 3;
     const interval = time - lastForceTime;
     const sparse = interval >= 25 && interval <= 50;
+    if (
+      force === null ||
+      interval > MAX_PUSH_GAP_MS ||
+      interval <= 0 ||
+      interval > 2 * previousInterval
+    )
+      impulse = undefined;
+    previousInterval = interval;
     if (!sparse || force === null) peak = undefined;
     if (force === null) {
       push = undefined;
@@ -112,6 +158,7 @@ function createFlickDetector() {
 
     lastForceTime = time;
     if (force <= STILL_ACCELERATION) {
+      if (!stroke) impulse = undefined;
       push = undefined;
       offAxisSince = undefined;
       if (
@@ -145,6 +192,7 @@ function createFlickDetector() {
     const rhythmic = tracking && tracking.count >= RHYTHM_STROKES;
     const lateralRatio = tracking ? 0.6 : LAUNCH_LATERAL_RATIO;
     if (strength < lateralRatio * force) {
+      impulse = undefined;
       push = undefined;
       offAxisSince ??= time;
       if (!stroke && (force >= FLICK_ACCELERATION || time - offAxisSince >= 50)) blocked = true;
@@ -154,6 +202,22 @@ function createFlickDetector() {
     offAxisSince = undefined;
     const sign = x > 0 ? 1 : -1;
     direction ??= sign;
+    if (
+      strength < LAUNCH_LATERAL_RATIO * force ||
+      roundTrip ||
+      (tracking?.count === 2 && direction === sign)
+    )
+      impulse = undefined;
+    else if (!stroke && !blocked) impulse ??= trackImpulse(time);
+    const reversal = impulse?.(time, interval, direction * x);
+    if (reversal && tracking?.count === 2 && strength >= 1.75) {
+      release();
+      push = undefined;
+      direction = sign;
+      stroke = { sign, time, count: 1, launched: true };
+      impulse = trackImpulse(time, reversal.opposite, reversal.brakePeak, reversal.launchSpeed);
+      return { flick: sign };
+    }
     if (direction !== sign) blocked = true;
     if (push && push.sign !== sign) push = undefined;
     // A slow sensor may capture only one peak per direction during a fast shake.
@@ -190,7 +254,8 @@ function createFlickDetector() {
       if (Math.max(first, strength) < LAUNCH_PEAK || (first + strength) / 2 < LAUNCH_AVERAGE)
         return noFlick;
       stroke = { sign, time, count: 1, launched: !blocked };
-      return blocked ? noFlick : { flick: direction };
+      if (blocked) return noFlick;
+      return { flick: direction };
     }
 
     // Three strokes can be one push, brake and return. The fourth establishes a rhythm.
@@ -224,7 +289,10 @@ function steady(values: number[]) {
   return Math.max(...values) - Math.min(...values) <= 2 * DEAD_ZONE;
 }
 
-export function createMotionDetector(): (sample: MotionSample) => MotionReading {
+export function createMotionDetector(): (
+  sample: MotionSample,
+  touchPaused?: boolean,
+) => MotionReading {
   let previousTime = 0;
   let previousAngle = 0;
   let hold: { start: number; rolls: number[]; pitches: number[] } | undefined;
@@ -235,11 +303,11 @@ export function createMotionDetector(): (sample: MotionSample) => MotionReading 
         pitch: number;
         horizontal: ReturnType<typeof calibrate>;
         vertical: ReturnType<typeof calibrate>;
-        flick: ReturnType<typeof createFlickDetector>;
+        flick?: ReturnType<typeof createFlickDetector>;
       }
     | undefined;
 
-  return (sample) => {
+  return (sample, touchPaused = false) => {
     const { time, angle, acceleration } = sample;
     const gravity = Number.isFinite(time) ? measuredGravity(sample) : null;
     const elapsed = time - previousTime;
@@ -249,7 +317,7 @@ export function createMotionDetector(): (sample: MotionSample) => MotionReading 
     }
     if (!gravity) {
       if (!grip) return waiting;
-      grip.flick(time, 0, null, 0, 0);
+      grip.flick?.(time, 0, null, 0, 0);
       grip.tilt = grip.pitch = 0;
       return { ready: true, tilt: 0, pitch: 0, flick: 0, quiet: false };
     }
@@ -287,17 +355,19 @@ export function createMotionDetector(): (sample: MotionSample) => MotionReading 
         pitch: 0,
         horizontal: calibrate(hold.rolls, 7, 6),
         vertical: calibrate(hold.pitches, 10, 8),
-        flick: createFlickDetector(),
       };
       hold = undefined;
     }
-    const flick = grip.flick(
-      time,
-      polarity * (ax * cos - ay * sin),
-      acceleration ? force : null,
-      roll,
-      pitch,
-    );
+    if (touchPaused) grip.flick = undefined;
+    else grip.flick ??= createFlickDetector(time - elapsed);
+    const flick =
+      grip.flick?.(
+        time,
+        polarity * (ax * cos - ay * sin),
+        acceleration ? force : null,
+        roll,
+        pitch,
+      ) ?? noFlick;
     grip.tilt = grip.horizontal(roll, grip.tilt);
     grip.pitch = grip.vertical(pitch, grip.pitch);
     if (Math.abs(grip.tilt) < MIN_SECONDARY_RATIO * Math.abs(grip.pitch)) grip.tilt = 0;

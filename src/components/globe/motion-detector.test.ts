@@ -285,6 +285,33 @@ test('a brief tremor or an isolated impact cannot start a spin', () => {
   }
 });
 
+test('off-axis motion after a brake cannot start a reverse spin', () => {
+  const { hold, read } = phone();
+  hold();
+  const turns = [];
+  for (const [x, y] of [
+    [6, 0],
+    [-6, 0],
+    [-5, 6],
+  ]) {
+    for (let i = 0; i < 6; i++) turns.push(read(0, x, y, 1000 / 60).flick);
+  }
+  expect(turns.filter(Boolean)).toEqual([1]);
+});
+
+test('a drop in sampling rate cannot turn a stop into a new spin', () => {
+  const { hold, read } = phone();
+  hold();
+  const turns = [];
+  for (let t = 0; t < 180;) {
+    const dt = t < 25 ? 1000 / 120 : 1000 / 30;
+    const x = t < 60 ? 8 * Math.sin((Math.PI * t) / 60) : -4 * Math.sin((Math.PI * (t - 60)) / 120);
+    turns.push(read(0, x, 0, dt).flick);
+    t += dt;
+  }
+  expect(turns.filter(Boolean)).toEqual([1]);
+});
+
 test('one push launches once and suppresses the stronger brake until the phone is still', () => {
   const { hold, read } = phone();
   hold();
@@ -422,7 +449,7 @@ test('a small adjustment after braking cannot reverse the spin', () => {
   hold();
   const launches = [];
   for (const x of [6, -6, 2.5, -2.5]) {
-    for (let i = 0; i < 4; i++) launches.push(read(0, x).flick);
+    for (let i = 0; i < (Math.abs(x) === 6 ? 4 : 6); i++) launches.push(read(0, x).flick);
   }
   expect(launches.filter(Boolean)).toEqual([1]);
 });

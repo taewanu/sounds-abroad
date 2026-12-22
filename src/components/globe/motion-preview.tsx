@@ -97,7 +97,7 @@ export function MotionPreview({ onDismiss }: { onDismiss: () => void }) {
     };
     let calibrationStarted: number | undefined;
     cancel.current = listenForMotion((sample) => {
-      const reading = detect(sample);
+      const reading = detect(sample, spin.touchPaused);
       phase = reading.ready ? 'active' : 'calibrating';
       if (reading.ready) calibrationStarted = undefined;
       else {

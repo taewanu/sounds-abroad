@@ -94,6 +94,69 @@ test.each([30, 60, 120])(
   },
 );
 
+test.each([30, 60, 120])(
+  'opposite flicks reverse the spin during each push without a pause at %i Hz',
+  (hz) => {
+    for (const sign of [1, -1]) {
+      for (const phase of [0, 0.25, 0.5, 0.75]) {
+        const detect = createMotionDetector();
+        const turns = [];
+        for (let i = -hz / 2; i < hz; i++) {
+          const t = ((i + phase) * 1000) / hz;
+          const cycle = Math.floor(t / 200);
+          const x =
+            t < 0 ? 0 : sign * (cycle % 2 ? -1 : 1) * 6 * Math.sin(((t % 200) * Math.PI) / 100);
+          const r = detect({
+            time: t + 500,
+            angle: 0,
+            gravity: { x, y: 9.8, z: 0 },
+            acceleration: { x, y: 0, z: 0 },
+          });
+          if (r.flick) turns.push({ time: t, ...r });
+        }
+        expect(turns.map((turn) => turn.flick)).toEqual([sign, -sign, sign, -sign, sign]);
+        for (const [index, turn] of turns.entries()) {
+          expect(turn.time).toBeGreaterThanOrEqual(index * 200);
+          expect(turn.time).toBeLessThan(index * 200 + 100);
+          expect(turn.continuous).toBeUndefined();
+        }
+      }
+    }
+  },
+);
+
+test('a sustained reverse push can begin without a dip in braking force', () => {
+  const turns = replay(60, (t) => (t < 0 || t >= 400 ? 0 : t < 100 || t >= 300 ? 6 : -6), 0);
+  expect(turns).toEqual([1, -1]);
+});
+
+test.each([
+  [-3, -3, -3, -3, -3, -3, -3, -3, -3, -3, -3, -3],
+  [-12, -12, -12],
+  [-6, -6, -1, -6, -6, -5.5, -5.5],
+])('braking to rest cannot launch a reverse spin (%j)', (...brake) => {
+  const turns = replay(
+    60,
+    (t) => (t < 0 ? 0 : t < 100 ? 6 : (brake[Math.round((t * 60) / 1000) - 6] ?? 0)),
+    0,
+  );
+  expect(turns).toEqual([1]);
+});
+
+test('a stronger reverse flick can stop without spinning back', () => {
+  const turns = replay(
+    60,
+    (t) => pulse(t, 100, 6) - pulse(t - 100, 180, 10) + pulse(t - 280, 150, 8),
+    0,
+  );
+  expect(turns).toEqual([1, -1]);
+});
+
+test('braking also cancels acceleration before launch confirmation', () => {
+  const turns = replay(60, (t) => (t < 0 ? 0 : t < 100 ? 2 : t < 165 ? 4 : t < 282 ? -4 : 0), 0);
+  expect(turns).toEqual([1]);
+});
+
 function shake(hz: number, rates: number[], phase: number, peak: number) {
   const detect = createMotionDetector();
   let time = 0;
@@ -235,23 +298,20 @@ test.each([30, 60, 120])(
   },
 );
 
-test.each([30, 60, 120])(
-  'short rests between round trips do not restart the first spin at %i Hz',
-  (hz) => {
-    const flicks = replay(
-      hz,
-      (ms) => {
-        if (ms < 0) return 0;
-        const t = ms % 440;
-        if (t >= 400) return 0;
-        return t < 100 || t >= 300 ? 6 : -6;
-      },
-      0,
-      2630,
-    );
-    expect(flicks).toEqual([1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1]);
-  },
-);
+test.each([30, 60, 120])('each round trip reverses before a brief rest at %i Hz', (hz) => {
+  const flicks = replay(
+    hz,
+    (ms) => {
+      if (ms < 0) return 0;
+      const t = ms % 440;
+      if (t >= 400) return 0;
+      return t < 100 || t >= 300 ? 6 : -6;
+    },
+    0,
+    2630,
+  );
+  expect(flicks).toEqual([1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1, -1]);
+});
 
 test.each([30, 60, 120])('short rests at both ends preserve alternating motion at %i Hz', (hz) => {
   const flicks = replay(

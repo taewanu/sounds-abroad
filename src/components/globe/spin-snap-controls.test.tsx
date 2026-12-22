@@ -145,8 +145,7 @@ test('motion waits for touch, moves only the camera and restores it on Stop', ()
   expect(screen.getByText('Left')).toBeTruthy();
   expect(screen.getByRole('status').textContent).toContain('Sideways flicks · 1');
   expect(props.onEmphasisChange).toHaveBeenLastCalledWith({ kind: 'motion', code: null });
-  samples(4);
-  samples(6, 0, 7);
+  samples(5, 0, 7);
   expect(screen.getByText('Right')).toBeTruthy();
   expect(screen.getByRole('status').textContent).toContain('Sideways flicks · 2');
   const dialog = screen.getByRole('dialog');
@@ -154,6 +153,14 @@ test('motion waits for touch, moves only the camera and restores it on Stop', ()
   const finger = { pointerId: 9, pointerType: 'touch', button: 0 };
   fireEvent.pointerDown(dialog, finger);
   samples(12);
+  samples(4, 0, 6);
+  samples(4, 0, -6);
+  fireEvent.pointerUp(dialog, finger);
+  samples(1);
+  samples(10, 0, -2);
+  expect(screen.getByRole('status').textContent).toContain('Sideways flicks · 2');
+  expect(scene.camera.position.equals(caught)).toBe(true);
+  fireEvent.pointerDown(dialog, finger);
   samples(12, -3);
   expect(scene.camera.position.equals(caught)).toBe(true);
   fireEvent.pointerUp(dialog, finger);
