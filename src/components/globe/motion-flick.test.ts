@@ -1,11 +1,11 @@
 import { expect, test } from 'vitest';
 
-import { createMotionDetector } from './motion-detector';
+import { createMotionDetector, type MotionReading } from './motion-detector';
 
-function replay(hz: number, push: (ms: number) => number, crossAxis = 0.66) {
+function replay(hz: number, push: (ms: number) => number, crossAxis = 0.66, duration = 1000) {
   const detect = createMotionDetector();
   const flicks: number[] = [];
-  for (let i = -hz / 2; i <= hz; i++) {
+  for (let i = -hz / 2; i <= (duration * hz) / 1000; i++) {
     const ms = (i * 1000) / hz;
     const twitch = ms < 0 && ms >= -40;
     const x = twitch ? -0.9 : push(ms);
@@ -94,23 +94,27 @@ test.each([30, 60, 120])(
   },
 );
 
-function shake(hz: number, rate: number, phase: number, peak: number) {
+function shake(hz: number, rates: number[], phase: number, peak: number) {
   const detect = createMotionDetector();
   let time = 0;
-  const launches: number[] = [];
+  const launches: Pick<MotionReading, 'flick' | 'continuous'>[] = [];
   const read = (x: number) => {
     time += 1000 / hz;
-    const { flick } = detect({
+    const { flick, continuous } = detect({
       time,
       angle: 0,
       gravity: { x, y: 9.8, z: 0 },
       acceleration: { x, y: 0, z: 0 },
     });
-    if (flick) launches.push(flick);
+    if (flick) launches.push({ flick, continuous });
   };
   for (let i = 0; i < hz / 2; i++) read(0);
-  for (let i = 0; i + phase < (8 * hz) / rate; i++) {
-    read(peak * Math.sin((2 * Math.PI * rate * (i + phase)) / hz));
+  let offset = phase;
+  for (const rate of rates) {
+    for (; offset < hz / rate; offset++) {
+      read(peak * Math.sin((2 * Math.PI * rate * offset) / hz));
+    }
+    offset -= hz / rate;
   }
   return launches;
 }
@@ -118,33 +122,43 @@ function shake(hz: number, rate: number, phase: number, peak: number) {
 test.each([
   [5, 0.5, 8],
   [3.5, 0.375, 4],
-])('undersampled shakes cannot reverse the first direction at %i Hz', (rate, phase, peak) => {
-  const launches = shake(30, rate, phase, peak);
-  expect(launches).not.toContain(-1);
+])('undersampling cannot turn the brake into a standalone flick at %i Hz', (rate, phase, peak) => {
+  const launches = shake(30, Array<number>(8).fill(rate), phase, peak);
+  expect(launches.filter((x) => !x.continuous).map((x) => x.flick)).not.toContain(-1);
 });
 
-test.each([30, 60, 120])('continuous shakes keep the first direction at %i Hz', (hz) => {
-  for (const rate of [2.5, 3, 3.5, 4]) {
+test.each([30, 60, 120])('continuous shakes follow each reversal at %i Hz', (hz) => {
+  const runs = [1, 1.25, 2.5, 3, 3.5, 4].map((rate) => Array<number>(8).fill(rate));
+  runs.push([1, 1.25, 1.5, 2, 3, 4, 3, 2, 1.5, 1.25, 1]);
+  for (const rates of runs) {
     for (const phase of [0, 0.25, 0.5, 0.75]) {
       const sign = phase < 0.5 ? 1 : -1;
-      const launches = shake(hz, rate, phase, sign * 6);
-      expect(launches).toEqual(Array<number>(8).fill(sign));
+      const launches = shake(hz, rates, phase, sign * 6);
+      expect(launches[0]).toEqual({ flick: sign });
+      expect(launches.slice(1)).toEqual(
+        Array.from({ length: 2 * rates.length - 3 }, (_, i) => ({
+          flick: i % 2 ? sign : -sign,
+          continuous: true,
+        })),
+      );
     }
   }
 });
 
-test('separated strokes can run into continuous shaking without losing the next cycle', () => {
+test('a pause separates standalone flicks from a run of alternating strokes', () => {
   const launches = replay(
     60,
     (ms) => {
       if (ms < 0) return 0;
-      if (ms < 500) {
-        const t = ms % 250;
+      if (ms < 600) {
+        const t = ms % 300;
         return pulse(t, 100, 6) - pulse(t - 100, 100, 6);
       }
-      return -6 * Math.sin((2 * Math.PI * (ms - 500)) / 250);
+      if (ms < 1100) return -6 * Math.sin((2 * Math.PI * (ms - 600)) / 250);
+      return pulse(ms - 1200, 100, 6) - pulse(ms - 1300, 100, 6);
     },
     0,
+    1500,
   );
-  expect(launches).toEqual([1, 1, -1, -1]);
+  expect(launches).toEqual([1, 1, -1, 1, 1]);
 });

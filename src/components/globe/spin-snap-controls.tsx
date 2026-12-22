@@ -26,7 +26,8 @@ import {
 } from './spin-gesture';
 
 const RADIUS = 3.5;
-const MAX_APPROACH = 0.3;
+const CRUISE_RADIUS = RADIUS - 0.3;
+const FOCUS_RADIUS = RADIUS - 0.55;
 const APPROACH_MS = 480;
 
 interface SpinSnapControlsProps extends GestureConfig {
@@ -219,7 +220,7 @@ export function SpinSnapControls({
       if (focus !== null) {
         distance.current = rampToward(
           distance.current,
-          RADIUS - MAX_APPROACH * focus,
+          CRUISE_RADIUS + (FOCUS_RADIUS - CRUISE_RADIUS) * focus,
           APPROACH_MS,
           dt,
         );

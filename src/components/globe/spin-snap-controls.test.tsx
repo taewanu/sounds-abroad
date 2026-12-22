@@ -120,14 +120,14 @@ test('motion waits for touch, moves only the camera and restores it on Stop', ()
   expect(screen.getByText('Neutral')).toBeTruthy();
   const distance = before.length();
   samples(5, -3);
-  expect(scene.camera.position.length()).toBeCloseTo(distance, 6);
+  expect(scene.camera.position.length()).toBeLessThan(distance - 0.1);
   samples(30, -1.4);
   const close = scene.camera.position.length();
-  expect(close).toBeLessThan(distance - 0.05);
-  expect(close).toBeGreaterThan(distance * 0.9);
+  expect(close).toBeLessThan(distance - 0.45);
+  expect(close).toBeGreaterThan(distance - 0.55);
   expect(scene.camera.zoom).toBe(1);
   samples(40, -3);
-  expect(scene.camera.position.length()).toBeCloseTo(distance, 2);
+  expect(scene.camera.position.length()).toBeCloseTo(distance - 0.3, 2);
   expect(screen.getByText('Right')).toBeTruthy();
   expect(scene.camera.position.equals(before)).toBe(false);
   expect(props.onEmphasisChange.mock.lastCall?.[0]).toMatchObject({ kind: 'motion' });
@@ -168,7 +168,7 @@ test('motion waits for touch, moves only the camera and restores it on Stop', ()
   samples(25);
   samples(5, 0, 7);
   samples(65);
-  expect(scene.camera.position.length()).toBeCloseTo(distance, 2);
+  expect(scene.camera.position.length()).toBeCloseTo(distance - 0.3, 2);
   samples(105);
   const landed = scene.camera.position.clone();
   fireEvent.pointerDown(dialog, finger);
@@ -176,7 +176,7 @@ test('motion waits for touch, moves only the camera and restores it on Stop', ()
   expect(scene.camera.position.equals(landed)).toBe(true);
   fireEvent.pointerUp(dialog, finger);
   samples(10);
-  expect(scene.camera.position.length()).toBeCloseTo(distance - 0.3, 2);
+  expect(scene.camera.position.length()).toBeCloseTo(distance - 0.55, 2);
   expect(screen.getByRole('status').textContent).toContain('Landed in');
   expect(props.onEmphasisChange.mock.lastCall?.[0]).toMatchObject({ kind: 'motion' });
   fireEvent.click(screen.getByRole('button', { name: 'Stop' }));

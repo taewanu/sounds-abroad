@@ -218,6 +218,56 @@ test('rapid pushes sustain the same orbit until the last spin settles', () => {
   expect(Math.cos(end.az + 0.01)).toBeCloseTo(1);
 });
 
+test.each([0.125, 0.25, 0.5])(
+  'alternating strokes follow the hand every %s s without restarting the roulette',
+  (seconds) => {
+    let draws = 0;
+    const spin = createMotionSpin(() => {
+      draws++;
+      return destination;
+    });
+    spin.steer({ ...rest, flick: 1 });
+    let frame = spin.advance(0.1, origin);
+    for (let i = 0; i < 16; i++) {
+      const flick = i % 2 ? 1 : -1;
+      const before = frame;
+      spin.steer({ ...rest, flick, continuous: true });
+      frame = spin.advance(0.01, origin);
+      expect(frame.speed * flick).toBeGreaterThan(0);
+      for (let j = 1; j < seconds * 100; j++) frame = spin.advance(0.01, origin);
+      expect(frame.paused).toBe(false);
+      expect((before.az - frame.az) * flick).toBeGreaterThan(0);
+      expect(Math.abs(before.az - frame.az)).toBeLessThan(Math.PI / 4);
+      expect(frame.el).toBeCloseTo(before.el);
+      expect(frame.landed).toBeNull();
+    }
+    expect(draws).toBe(1);
+    for (let i = 0; i < 50; i++) {
+      spin.steer(rest);
+      frame = spin.advance(0.01, origin);
+    }
+    expect(frame).toMatchObject({ speed: 0, spinning: false, flicks: 17, paused: false });
+    expect(spin.advance(0.1, origin).az).toBe(frame.az);
+    spin.steer({ ...rest, flick: -1 });
+    expect(spin.advance(0.01, origin).spinning).toBe(true);
+    expect(draws).toBe(2);
+  },
+);
+
+test('touch stops a rhythmic shake in place', () => {
+  const spin = createMotionSpin(draw);
+  spin.steer({ ...rest, flick: -1, continuous: true });
+  const caught = spin.advance(0.1, origin);
+  spin.touch(1, true);
+  spin.steer({ ...rest, flick: 1, continuous: true });
+  expect(spin.advance(0.1, origin)).toMatchObject({
+    az: caught.az,
+    el: caught.el,
+    speed: 0,
+    paused: true,
+  });
+});
+
 test('a new deliberate flick can reverse a slowing spin', () => {
   const spin = createMotionSpin(draw);
   spin.steer({ ...rest, flick: 1 });

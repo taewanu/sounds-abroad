@@ -12,6 +12,7 @@ export type MotionReading = {
   tilt: number;
   pitch: number;
   flick: -1 | 0 | 1;
+  continuous?: boolean;
   quiet: boolean;
 };
 
@@ -25,7 +26,8 @@ const FLICK_ACCELERATION = 3.5;
 const PUSH_MS = 16;
 const MAX_PUSH_GAP_MS = 80;
 const MIN_STROKE_MS = 60;
-const MAX_STROKE_MS = 300;
+export const MAX_STROKE_MS = 600;
+const RELEASE_JERK = 18;
 const RELEASE_ACCELERATION = 0.6;
 const RELEASE_DEGREES_PER_SECOND = 20;
 
@@ -38,12 +40,17 @@ export function measuredGravity({ gravity, acceleration }: MotionSample): Vector
   return magnitude >= 8 && magnitude <= 12 ? { x, y, z } : null;
 }
 
+const noFlick = { flick: 0 } as const;
+
 function createFlickDetector() {
   let direction: -1 | 1 | undefined;
   let blocked = false;
-  let stroke: { sign: number; time: number; braked: boolean } | undefined;
+  let stroke: { sign: number; time: number; count: number } | undefined;
   let push: { sign: number; time: number; strength: number } | undefined;
-  let quiet: { time: number; roll: number; pitch: number; force: number } | undefined;
+  let previousX = 0;
+  let quiet:
+    | { time: number; roll: number; pitch: number; force: number; x: number; abrupt: boolean }
+    | undefined;
   let offAxisSince: number | undefined;
 
   return (
@@ -52,14 +59,16 @@ function createFlickDetector() {
     force: number | null,
     roll: number,
     pitch: number,
-  ): MotionReading['flick'] => {
+  ): Pick<MotionReading, 'flick' | 'continuous'> => {
+    const abrupt = Math.abs(previousX) >= FLICK_ACCELERATION;
+    previousX = x;
     if (force === null) {
       direction = undefined;
       stroke = undefined;
       blocked = true;
       quiet = undefined;
       push = undefined;
-      return 0;
+      return noFlick;
     }
 
     if (force <= STILL_ACCELERATION) {
@@ -71,24 +80,24 @@ function createFlickDetector() {
         Math.hypot(roll - quiet.roll, pitch - quiet.pitch) >
           (RELEASE_DEGREES_PER_SECOND * (time - quiet.time)) / 1000
       ) {
-        quiet = { time, roll, pitch, force };
-        return 0;
+        quiet = { time, roll, pitch, force, x, abrupt };
+        return noFlick;
       }
-      // Before braking, the push itself can pass through two quiet samples.
-      const braked =
-        blocked &&
-        direction !== undefined &&
-        (stroke?.sign !== direction || time - quiet.time >= 2 * PUSH_MS);
+      // A steady crossing through zero is still part of the shake.
+      const elapsed = time - quiet.time;
+      const settled = quiet.abrupt || Math.abs(x - quiet.x) <= (RELEASE_JERK * elapsed) / 1000;
+      const braked = blocked && direction !== undefined;
       if (
-        (braked && Math.max(force, quiet.force) <= RELEASE_ACCELERATION) ||
-        time - quiet.time >= MAX_PUSH_GAP_MS
+        settled &&
+        ((braked && Math.max(force, quiet.force) <= RELEASE_ACCELERATION) ||
+          elapsed >= MAX_PUSH_GAP_MS)
       ) {
         direction = undefined;
         blocked = false;
         stroke = undefined;
       }
       quiet.force = force;
-      return 0;
+      return noFlick;
     }
 
     quiet = undefined;
@@ -97,7 +106,7 @@ function createFlickDetector() {
       push = undefined;
       offAxisSince ??= time;
       if (!stroke && (force >= FLICK_ACCELERATION || time - offAxisSince >= 50)) blocked = true;
-      return 0;
+      return noFlick;
     }
 
     offAxisSince = undefined;
@@ -108,29 +117,28 @@ function createFlickDetector() {
     const minimum = push ? Math.max(2.5, push.strength / 2) : FLICK_ACCELERATION;
     if (stroke?.sign === sign || strength < minimum) {
       push = undefined;
-      return 0;
+      return noFlick;
     }
 
     // A sudden spike needs another reading to distinguish it from a single jolt.
     if (!push || strength > 2 * push.strength) push = { sign, time, strength };
     const duration = time - push.time;
-    if (duration < PUSH_MS) return 0;
+    if (duration < PUSH_MS) return noFlick;
     if (duration > MAX_PUSH_GAP_MS) {
       blocked = true;
-      return 0;
+      return noFlick;
     }
     push = undefined;
     if (!stroke) {
-      stroke = { sign, time, braked: sign !== direction };
-      return blocked ? 0 : direction;
+      stroke = { sign, time, count: 1 };
+      return blocked ? noFlick : { flick: direction };
     }
 
-    // A third stroke can be the return. Only a second brake proves another cycle.
+    // Three strokes can be one push, brake and return. The fourth establishes a rhythm.
     const gap = time - stroke.time;
-    const repeating = stroke.braked && gap >= MIN_STROKE_MS && gap <= MAX_STROKE_MS;
-    const braking = sign !== direction;
-    stroke = { sign, time, braked: braking || repeating };
-    return braking && repeating ? direction : 0;
+    const count = gap >= MIN_STROKE_MS && gap <= MAX_STROKE_MS ? stroke.count + 1 : 1;
+    stroke = { sign, time, count };
+    return count >= 4 ? { flick: sign, continuous: true } : noFlick;
   };
 }
 
@@ -238,7 +246,7 @@ export function createMotionDetector(): (sample: MotionSample) => MotionReading 
       ready: true,
       tilt: grip.tilt,
       pitch: grip.pitch,
-      flick,
+      ...flick,
       quiet: force <= STILL_ACCELERATION,
     };
   };
