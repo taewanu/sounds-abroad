@@ -139,6 +139,7 @@ export function createSnowfall() {
   const previous = new Quaternion();
   const airflow = new Vector3();
   const axis = new Vector3();
+  const screenNormal = new Vector3(0, 0, 1);
 
   function update(camera: Camera, pixels: number, delta: number) {
     const distance = camera.position.length();
@@ -165,6 +166,7 @@ export function createSnowfall() {
       airflow.addScaledVector(axis, Math.min(spin, 12) * dt * 2.8).clampLength(0, 4);
     }
     const swirl = airflow.length();
+    const breeze = 0.04 * swirl + 0.065 * Math.min(spin, 12);
     axis.copy(airflow).normalize();
 
     for (let i = 0; i < flakes.length; i++) {
@@ -186,9 +188,14 @@ export function createSnowfall() {
       if (f.state !== 'resting' && swirl > 0.005) {
         const radius = p.length();
         const gap = Math.max(0, radius - 1);
-        const turn = (swirl * dt) / (1 + 1.6 * gap + gap * gap);
+        // The strongest flow follows the globe's rim, between the foreground and distant snow.
+        const depth = 1 / (1 + (p.z / 0.8) ** 4);
+        const local = depth / (1 + (gap / 0.36) ** 6);
+        const response = dt / (1 + 1.6 * gap + gap * gap);
+        const turn = swirl * response * local;
         const drift = f.state === 'loose' ? 0.45 : 0.65 + 0.7 * f.grip;
         p.applyAxisAngle(axis, turn * drift);
+        p.applyAxisAngle(screenNormal, axis.z * breeze * response * (1 - local));
         // Airborne flakes follow the inward flow, while ejected snow keeps its launch momentum.
         if (f.state === 'loose') {
           f.velocity.addScaledVector(p, (-1.6 * turn) / radius);

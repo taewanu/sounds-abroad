@@ -195,3 +195,57 @@ test('a spin bends ejected powder back toward the globe without cancelling its l
   expect(flake.velocity.x).toBeLessThan(0);
   expect(flake.position.length()).toBeGreaterThanOrEqual(1);
 });
+
+test('at equal distance the spin draws in rim snow more than foreground or background snow', () => {
+  const { camera, frame, snow } = landing();
+  const radius = 1.4;
+  const depths = [-1.25, 0.32, 1.25];
+  const flakes = snow.flakes.slice(0, depths.length);
+  for (const [i, f] of flakes.entries()) {
+    const z = depths[i];
+    f.position.set(Math.sqrt(radius ** 2 - z ** 2), 0, z);
+    f.state = 'falling';
+    f.speed = f.wind = 0;
+    f.grip = 0.5;
+    f.phase = -(snow.material.uniforms.time.value + 1 / 30) * (1.4 + f.grip);
+  }
+  camera.rotation.y = 0.35;
+  frame();
+  const [behind, rim, front] = flakes.map((f) => radius - f.position.length());
+  expect(rim).toBeGreaterThan(0);
+  expect(Math.abs(behind)).toBeLessThan(rim / 4);
+  expect(Math.abs(front)).toBeLessThan(rim / 4);
+});
+
+test.each([-1, 1])('repeated spins leave a curtain of snow on both sides (%i)', (direction) => {
+  const camera = new PerspectiveCamera(55, 1.2);
+  camera.position.z = 3.5;
+  const snow = createSnowfall();
+  const frame = () => snow.update(camera, 800, 1 / 30);
+  frame();
+  snow.flakes.length = 80;
+  const sides = [-1, 1].map((sign, i) => {
+    const flakes = snow.flakes.slice(40 * i, 40 * (i + 1));
+    for (const [j, f] of flakes.entries()) {
+      f.position.set(sign * (1.4 + (j % 5) * 0.13), Math.floor(j / 5) * 0.25 - 0.875, 0.35);
+      f.state = 'falling';
+      f.speed = 0.18;
+      f.wind = 0;
+      f.grip = 0.5;
+      f.phase = j;
+    }
+    return { flakes, sign };
+  });
+  for (let i = 0; i < 90; i++) {
+    if (i % 30 < 15) camera.rotation.y += direction * 0.105;
+    frame();
+  }
+  for (const { flakes, sign } of sides) {
+    const remaining = flakes.filter(({ position: p }) => {
+      const scale = camera.projectionMatrix.elements[5] / (3.5 - p.z);
+      const x = (sign * p.x * scale) / camera.aspect;
+      return x > 0.6 && x < 1 && Math.abs(p.y * scale) < 1;
+    });
+    expect(remaining.length).toBeGreaterThan(flakes.length / 2);
+  }
+});
