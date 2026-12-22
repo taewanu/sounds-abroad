@@ -8,7 +8,7 @@ export const DATA_CACHE_ENTRY_OVERHEAD =
     Object.fromEntries(
       COUNTRIES.map(({ code }) => [
         code,
-        { publishedAt: Number.MAX_SAFE_INTEGER, version: '0'.repeat(36) },
+        { fromLiveChart: false, publishedAt: Number.MAX_SAFE_INTEGER, version: '0'.repeat(36) },
       ]),
     ),
   ).length;
