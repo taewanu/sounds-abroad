@@ -1,0 +1,138 @@
+import { type Camera, Quaternion, Vector3 } from 'three';
+
+export function isSnowSeason(month: number) {
+  return month === 11 || month === 0 || month === 1;
+}
+
+// Depth is measured from the globe's centre toward the camera, in globe radii.
+const layers = [
+  { count: 380, z: -3, spread: 1.8, speed: 0.27, wind: -0.07, size: 0.014, opacity: 0.56 },
+  { count: 425, z: 0.205, spread: 0.33, speed: 0.39, wind: 0.09, size: 0.023, opacity: 0.93 },
+  { count: 78, z: 1.1, spread: 0.65, speed: 0.32, wind: -0.11, size: 0.033, opacity: 0.78 },
+  { count: 18, z: 2, spread: 0.65, speed: 0.38, wind: 0.13, size: 0.055, opacity: 0.32 },
+];
+
+interface Flake {
+  position: Vector3;
+  velocity: Vector3;
+  state: 'falling' | 'resting' | 'loose';
+  meltAt: number;
+  depth: number;
+  wind: number;
+  speed: number;
+  size: number;
+  opacity: number;
+  shape: number;
+  phase: number;
+  grip: number;
+}
+
+function makeSnow() {
+  return layers.flatMap((layer, band) =>
+    Array.from({ length: layer.count }, (): Flake => {
+      const depth = layer.z + Math.random() * layer.spread;
+      const seed = Math.random();
+      return {
+        position: new Vector3(),
+        velocity: new Vector3(),
+        state: 'falling',
+        meltAt: Infinity,
+        depth,
+        wind: layer.wind,
+        speed: layer.speed * (0.7 + Math.random() * 0.6),
+        size: layer.size * (0.55 + seed * 0.9),
+        opacity: layer.opacity * (0.6 + Math.random() * 0.4),
+        shape: band === 3 ? 2 : band === 2 && seed > 0.5 ? 1 : 0,
+        phase: Math.random() * 2 * Math.PI,
+        grip: Math.random(),
+      };
+    }),
+  );
+}
+
+function advanceSnow(flake: Flake, rotation: Quaternion, spin: number, time: number, dt: number) {
+  const { position: p, velocity, grip } = flake;
+  if (flake.state === 'resting') {
+    velocity.copy(p).negate();
+    p.applyQuaternion(rotation);
+    if (p.y > 0.68 && spin < 0.35 + grip * 1.9) return;
+    flake.meltAt = Infinity;
+    // Carry the surface velocity into the fall, with a small outward kick.
+    velocity
+      .add(p)
+      .divideScalar(dt)
+      .clampLength(0, 2)
+      .addScaledVector(p, 0.15 + grip * 0.4);
+    flake.state = 'loose';
+  }
+  if (flake.state === 'loose') {
+    velocity.y -= 3.2 * dt;
+    p.addScaledVector(velocity, dt);
+    if (p.lengthSq() < 1) {
+      p.normalize();
+      velocity.addScaledVector(p, -velocity.dot(p));
+    }
+    return;
+  }
+
+  const flutter = Math.sin(time * (1.4 + grip) + flake.phase);
+  p.x += (flake.wind + 0.12 * flutter) * dt;
+  p.y -= flake.speed * dt;
+  if (p.lengthSq() > 1) return;
+
+  p.setLength(1 + 0.014 * grip);
+  if (p.y > 0.72 + grip * 0.16 && spin < 0.35) {
+    flake.state = 'resting';
+    // Return settled flakes to the snowfall so the middle layer never empties.
+    flake.meltAt = time + 16 + 18 * grip;
+  } else {
+    velocity.set(flake.wind, -flake.speed, 0);
+    flake.state = 'loose';
+  }
+}
+
+export function createSnowfall() {
+  const flakes = makeSnow();
+  const positions = new Float32Array(flakes.length * 3);
+  const details = new Float32Array(flakes.flatMap((f) => [f.size, f.opacity, f.shape, f.phase]));
+  const uniforms = { time: { value: 0 }, pixels: { value: 0 } };
+  const rotation = new Quaternion();
+  const previous = new Quaternion();
+
+  function update(camera: Camera, pixels: number, delta: number) {
+    const distance = camera.position.length();
+    const scale = camera.projectionMatrix.elements[5];
+    const aspect = scale / camera.projectionMatrix.elements[0];
+    const dt = Math.min(delta, 0.05);
+    const first = uniforms.time.value === 0;
+    const time = (uniforms.time.value += dt);
+    uniforms.pixels.value = (pixels * scale) / 2;
+
+    // The camera orbits a fixed sphere. Only settled flakes follow its apparent rotation.
+    rotation.copy(camera.quaternion).invert().multiply(previous);
+    const spin = first ? 0 : (2 * Math.acos(Math.min(1, Math.abs(rotation.w)))) / delta;
+    previous.copy(camera.quaternion);
+
+    for (let i = 0; i < flakes.length; i++) {
+      const f = flakes[i];
+      const p = f.position;
+      const h = (distance - f.depth) / scale + 0.08;
+      const w = h * aspect + 0.08;
+      if (first || p.y < -h || time >= f.meltAt || p.z > distance - 0.5) {
+        // Stagger re-entry after a spin releases many flakes together.
+        const y = first ? (Math.random() * 2 - 1) * h : h + Math.random() * 0.9;
+        p.set((Math.random() * 2 - 1) * w, y, f.depth);
+        f.state = 'falling';
+        f.meltAt = Infinity;
+        if (first && p.lengthSq() < 1) p.y = Math.sqrt(1 - p.x * p.x - p.z * p.z);
+      }
+      if (f.state === 'falling' && Math.abs(p.x) > w) p.x = -Math.sign(p.x) * w;
+      advanceSnow(f, rotation, spin, time, dt);
+      p.toArray(positions, 3 * i);
+      const settled = f.state === 'resting';
+      details[4 * i] = settled ? f.size * 2.4 : f.size;
+      details[4 * i + 1] = f.opacity * Math.min(1, f.meltAt - time);
+    }
+  }
+  return { positions, details, material: { uniforms }, update, flakes };
+}

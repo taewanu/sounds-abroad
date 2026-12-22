@@ -23,6 +23,8 @@ import { globeContext } from './globe-context';
 import { type HoverPointer, type PickNamedCountry, NO_HOVER_POINTER } from './hover-pointer';
 import { triggerLandingHaptic } from './landing-haptic';
 import { LensDriver } from './lens-driver';
+import { isSnowSeason } from './snow';
+import { Snowfall } from './snowfall';
 import { type Emphasis, REST, type SettleOrigin } from './spin-gesture';
 import { SpinSnapControls } from './spin-snap-controls';
 import { StarBackdrop } from './star-backdrop';
@@ -85,6 +87,8 @@ function SceneContent() {
   const selectedCode = useGlobeChart((s) => s.selectedCountry);
   const previewCode = useGlobeChart((s) => s.previewCountry);
   const reducedMotion = usePrefersReducedMotion();
+  const [winter] = useState(() => isSnowSeason(new Date().getMonth()));
+  const snowing = winter && !reducedMotion;
   const readMode = useGlobeChart((s) => s.readMode);
   const shuffleSignal = useGlobeChart((s) => s.shuffleSignal);
   const drawableCodes = useGlobeChart((s) => s.drawableCodes);
@@ -152,6 +156,7 @@ function SceneContent() {
     <>
       <ambientLight intensity={0.5} />
       <directionalLight position={[5, 3, 5]} intensity={1.2} />
+      <AspectCameraFit snowing={snowing} />
       <StarBackdrop />
       <mesh>
         <sphereGeometry args={[1, 64, 64]} />
@@ -177,6 +182,7 @@ function SceneContent() {
         hoverRef={hoverRef}
       />
       <LensDriver emphasis={emphasis.kind} reducedMotion={reducedMotion} />
+      {snowing && <Snowfall />}
       {outlines && (
         <CountryLayers
           outlines={outlines}
@@ -195,7 +201,7 @@ function SceneContent() {
   );
 }
 
-function AspectCameraFit() {
+function AspectCameraFit({ snowing }: { snowing: boolean }) {
   const width = useThree((s) => s.size.width);
   const height = useThree((s) => s.size.height);
   const get = useThree((s) => s.get);
@@ -203,9 +209,10 @@ function AspectCameraFit() {
   useEffect(() => {
     const camera = get().camera;
     if (!(camera instanceof PerspectiveCamera)) return;
-    camera.fov = cameraForViewport(width / height).fov;
+    // Leave room for the crown above the chart sheet at its initial height.
+    camera.fov = snowing ? 55 : cameraForViewport(width / height).fov;
     camera.updateProjectionMatrix();
-  }, [get, width, height]);
+  }, [get, width, height, snowing]);
 
   return null;
 }
@@ -234,7 +241,6 @@ export function GlobeScene() {
       }}
       className={`transition-opacity duration-(--dur-slow) ease-out ${ready ? 'opacity-100' : 'opacity-0'}`}
     >
-      <AspectCameraFit />
       <SceneContent />
     </Canvas>
   );
