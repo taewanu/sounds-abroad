@@ -889,10 +889,17 @@ test('a touch tap steps by its half even where a mouse hovered a country before'
   expect(state.settledCode).toBe(ringOf(START, -1)[0]);
 });
 
-test('a secondary-button click steps by its half rather than selecting', () => {
-  const { state } = run(initGestureState(START), click(pointedEast(), 'left', { button: 2 }));
+test.each([1, 2])('button %i cannot grab, rotate or step the globe', (button) => {
+  const start = initGestureState(START);
+  const { state, commands } = run(start, [
+    down(1, 100, 100, 0, { button, named: pointedEast() }),
+    move(1, 140, 100, 200),
+    up(1, 140, 100, 300, 'left'),
+    ...click(pointedEast(), 'left', { button }),
+  ]);
 
-  expect(state.settledCode).toBe(ringOf(START, -1)[0]);
+  expect(commands).toEqual([]);
+  expect(state).toEqual(start);
 });
 
 test('a click that stops a fling steps, since a flick names nothing', () => {

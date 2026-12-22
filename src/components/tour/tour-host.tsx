@@ -107,7 +107,7 @@ function TourRunner({ beats, snap, currentTrackKey, onDone }: TourRunnerProps) {
     if (beat !== 'drag') return;
     const onDown = (e: PointerEvent) => {
       const target = e.target;
-      if (press || !(target instanceof HTMLCanvasElement)) return;
+      if (e.button !== 0 || press || !(target instanceof HTMLCanvasElement)) return;
       // Engage on a globe grab, not on the other interactive surfaces in view:
       // a tap on the badge, the X, or the peek sheet isn't the user dragging.
       if (target?.closest('[data-testid="tour-badge"], [data-testid="chart-sheet"]')) return;

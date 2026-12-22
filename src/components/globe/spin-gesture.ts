@@ -326,8 +326,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       break;
 
     case 'pointerDown': {
-      if (cfg.readMode) break;
-      if (s.activePointerId !== null) break;
+      if (event.button !== 0 || cfg.readMode || s.activePointerId !== null) break;
       if (s.previewCode) {
         s.previewCode = null;
         const current = COUNTRY_BY_CODE.get(s.settledCode);
