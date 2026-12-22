@@ -145,6 +145,20 @@ test.each([30, 60, 120])('continuous shakes follow each reversal at %i Hz', (hz)
   }
 });
 
+test.each([30, 60, 120])('lighter reversals sustain an established rhythm at %i Hz', (hz) => {
+  const flicks = replay(
+    hz,
+    (ms) => {
+      if (ms < 0) return 0;
+      const peak = ms < 1000 ? 6 : 2.9;
+      return peak * Math.sin((Math.PI * ms) / 250);
+    },
+    0,
+    4000,
+  );
+  expect(flicks).toEqual([1, ...Array.from({ length: 13 }, (_, i) => (i % 2 ? 1 : -1))]);
+});
+
 test('a pause separates standalone flicks from a run of alternating strokes', () => {
   const launches = replay(
     60,

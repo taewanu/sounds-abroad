@@ -96,6 +96,10 @@ test('motion waits for touch, moves only the camera and restores it on Stop', ()
   props.onSettle.mockClear();
   const before = scene.camera.position.clone();
   enable();
+  const clock = vi
+    .spyOn(Event.prototype, 'timeStamp', 'get')
+    .mockImplementation(() => performance.now());
+  onTestFinished(() => clock.mockRestore());
   function samples(count: number, x = 0, a = 0) {
     act(() => {
       for (let i = 0; i < count; i++) {

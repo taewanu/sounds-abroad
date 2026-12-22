@@ -27,6 +27,7 @@ const PUSH_MS = 16;
 const MAX_PUSH_GAP_MS = 80;
 const MIN_STROKE_MS = 60;
 export const MAX_STROKE_MS = 600;
+const RHYTHM_STROKES = 4;
 const RELEASE_JERK = 18;
 const RELEASE_ACCELERATION = 0.6;
 const RELEASE_DEGREES_PER_SECOND = 20;
@@ -62,12 +63,16 @@ function createFlickDetector() {
   ): Pick<MotionReading, 'flick' | 'continuous'> => {
     const abrupt = Math.abs(previousX) >= FLICK_ACCELERATION;
     previousX = x;
+    const rhythmic =
+      stroke && stroke.count >= RHYTHM_STROKES && time - stroke.time <= MAX_STROKE_MS;
     if (force === null) {
-      direction = undefined;
-      stroke = undefined;
-      blocked = true;
-      quiet = undefined;
       push = undefined;
+      if (!rhythmic) {
+        quiet = undefined;
+        direction = undefined;
+        stroke = undefined;
+        blocked = true;
+      }
       return noFlick;
     }
 
@@ -77,6 +82,7 @@ function createFlickDetector() {
       if (
         !quiet ||
         time <= quiet.time ||
+        (rhythmic && Math.abs(x - quiet.x) > RELEASE_ACCELERATION) ||
         Math.hypot(roll - quiet.roll, pitch - quiet.pitch) >
           (RELEASE_DEGREES_PER_SECOND * (time - quiet.time)) / 1000
       ) {
@@ -86,7 +92,7 @@ function createFlickDetector() {
       // A steady crossing through zero is still part of the shake.
       const elapsed = time - quiet.time;
       const settled = quiet.abrupt || Math.abs(x - quiet.x) <= (RELEASE_JERK * elapsed) / 1000;
-      const braked = blocked && direction !== undefined;
+      const braked = !rhythmic && blocked && direction !== undefined;
       if (
         settled &&
         ((braked && Math.max(force, quiet.force) <= RELEASE_ACCELERATION) ||
@@ -102,7 +108,7 @@ function createFlickDetector() {
 
     quiet = undefined;
     const strength = Math.abs(x);
-    if (strength < 0.75 * force) {
+    if (strength < (rhythmic ? 0.7 : 0.75) * force) {
       push = undefined;
       offAxisSince ??= time;
       if (!stroke && (force >= FLICK_ACCELERATION || time - offAxisSince >= 50)) blocked = true;
@@ -114,7 +120,8 @@ function createFlickDetector() {
     direction ??= sign;
     if (direction !== sign) blocked = true;
     if (push && push.sign !== sign) push = undefined;
-    const minimum = push ? Math.max(2.5, push.strength / 2) : FLICK_ACCELERATION;
+    const threshold = rhythmic ? 2.2 : FLICK_ACCELERATION;
+    const minimum = push ? Math.max(rhythmic ? 1.75 : 2.5, push.strength / 2) : threshold;
     if (stroke?.sign === sign || strength < minimum) {
       push = undefined;
       return noFlick;
@@ -138,7 +145,7 @@ function createFlickDetector() {
     const gap = time - stroke.time;
     const count = gap >= MIN_STROKE_MS && gap <= MAX_STROKE_MS ? stroke.count + 1 : 1;
     stroke = { sign, time, count };
-    return count >= 4 ? { flick: sign, continuous: true } : noFlick;
+    return count >= RHYTHM_STROKES ? { flick: sign, continuous: true } : noFlick;
   };
 }
 

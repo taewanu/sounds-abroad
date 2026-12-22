@@ -12,10 +12,11 @@ let cleanup: () => void;
 function emit(
   accelerationIncludingGravity: DeviceMotionEventAcceleration | null = gravity,
   acceleration: DeviceMotionEventAcceleration | null = null,
+  timeStamp = performance.now(),
 ) {
-  window.dispatchEvent(
-    Object.assign(new Event('devicemotion'), { accelerationIncludingGravity, acceleration }),
-  );
+  const event = new Event('devicemotion');
+  Object.defineProperty(event, 'timeStamp', { value: timeStamp });
+  window.dispatchEvent(Object.assign(event, { accelerationIncludingGravity, acceleration }));
 }
 
 beforeEach(() => {
@@ -167,6 +168,22 @@ test('drops readings in a new orientation before the rotation event arrives', ()
   expect(onSample).not.toHaveBeenCalled();
   expect(onStop).toHaveBeenCalledOnce();
   expect(vi.getTimerCount()).toBe(0);
+});
+
+test('batched readings preserve the timing of each reversal', () => {
+  const detect = createMotionDetector();
+  const launches: number[] = [];
+  cleanup = listenForMotion((sample) => {
+    const { flick } = detect(sample);
+    if (flick) launches.push(flick);
+  }, onStop);
+
+  for (let i = 1; i <= 100; i++) {
+    if (i % 5 === 1) vi.advanceTimersByTime(100);
+    const y = i <= 20 ? 0 : -6 * Math.sin((Math.PI * (i - 20)) / 10);
+    emit({ ...gravity, y: gravity.y + y }, { ...still, y }, i * 20);
+  }
+  expect(launches).toEqual([1, -1, 1, -1, 1, -1]);
 });
 
 test('a missing gravity reading breaks a sideways push before it can launch', () => {

@@ -63,7 +63,7 @@ export function listenForMotion(
   function read(event: DeviceMotionEvent) {
     if (document.hidden || screenAngle() !== angle) return interrupt();
     const sample = {
-      time: performance.now(),
+      time: event.timeStamp,
       angle,
       gravity: vector(event.accelerationIncludingGravity),
       acceleration: vector(event.acceleration),

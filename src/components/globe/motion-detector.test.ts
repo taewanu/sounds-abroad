@@ -307,6 +307,49 @@ test.each([30, 60, 120])(
   },
 );
 
+test('a missing sample breaks a partial push but preserves confirmed reversals', () => {
+  const { hold, read } = phone();
+  hold();
+  const play = (values: (number | null)[]) => values.map((x) => read(0, x).flick).filter(Boolean);
+  for (const x of [6, -6, 6, -6]) play([x, x, x, x]);
+  expect(play([6, null, 6])).toEqual([]);
+  expect(play([6, 6, 6, -6, -6])).toEqual([1, -1]);
+});
+
+test('only an active rhythm accepts softer, less horizontal turns across brief pauses', () => {
+  const { hold, read } = phone();
+  hold();
+  const stroke = (x: number, y = 0) =>
+    Array.from({ length: 5 }, () => read(0, x, y).flick).filter(Boolean);
+  for (const x of [6, -6, 6, -6]) stroke(x);
+  for (const x of [3, -3, 3, -3]) {
+    read();
+    read();
+    expect(stroke(x, 2.8)).toEqual([Math.sign(x)]);
+  }
+  hold();
+  expect(stroke(3)).toEqual([]);
+  expect(stroke(-6, 5.6)).toEqual([]);
+});
+
+test.each(['noise', 'dropout'])(
+  'a rest with sensor %s ends the rhythm before the next push',
+  (kind) => {
+    const { hold, read } = phone();
+    hold();
+    for (const x of [6, -6, 6, -6]) {
+      for (let i = 0; i < 5; i++) read(0, x);
+    }
+    for (let i = 0; i < 8; i++) {
+      if (kind === 'noise') read(0, 0, 0.7);
+      else read(0, i === 3 ? null : 0);
+    }
+    const launches = [-6, -6, -6, -6, 6, 6].map((x) => read(0, x)).filter((r) => r.flick);
+    expect(launches).toMatchObject([{ flick: -1 }]);
+    expect(launches[0].continuous).toBeUndefined();
+  },
+);
+
 test('a single quiet reading or a repeated timestamp cannot separate a push from the brake', () => {
   const { read, hold } = phone();
   hold();
