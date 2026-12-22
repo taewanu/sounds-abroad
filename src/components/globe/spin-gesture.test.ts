@@ -58,7 +58,7 @@ test('preview and return use the snap spring without changing the landing or ste
     settleAz: azOf('jp'),
     settleEl: elOf('jp'),
   });
-  expect(emphasisOf(preview.state)).toEqual({ kind: 'promise', code: 'jp' });
+  expect(emphasisOf(preview.state)).toEqual({ kind: 'preview', code: 'jp' });
   const frame = reduce(preview.state, { type: 'frame', dt: 1 / 60, rng: half }, CFG);
   expect(frame.state.az).not.toBe(start.az);
   const back = reduce(frame.state, { type: 'cameraPreview', code: null }, CFG);
@@ -632,18 +632,25 @@ test('a pointer cancel mid-drag lands on the promised country without a history 
   expect(emphasisOf(state).kind).toBe('rest');
 });
 
-test('a slow release under read mode lands nowhere and the next frame parks the globe', () => {
-  const dragged = run(initGestureState(DENSE), drag(12), FAIR).state;
-
+test.each([
+  up(1, 100, 100, 290, 'left'),
+  up(1, 220, 100, 290, 'left'),
+  { type: 'pointerCancel', id: 1 } as const,
+])('$type while reading resumes the selected view on close (case %#)', (end) => {
+  const start = initGestureState(DENSE);
+  const dragged = run(start, drag(12), FAIR).state;
   const { state, commands } = run(
     dragged,
-    [release(12), ...frames(10)],
+    [move(1, 100, 100, 210), end, ...frames(10)],
     cfg({ fair: true, readMode: true }),
   );
 
   expect(landings(commands)).toEqual([]);
-  expect(state.mode).toBe('idle');
-  expect(state.settledCode).toBe(DENSE);
+  expect(state.az).toBe(dragged.az);
+  const resumed = run(state, frames(180), FAIR);
+  expect(resumed.state.mode).toBe('idle');
+  expect(resumed.state.settledCode).toBe(DENSE);
+  expect(resumed.state.az).toBeCloseTo(start.az);
 });
 
 test('an external landing during a drag withdraws the promise', () => {

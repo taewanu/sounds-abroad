@@ -182,7 +182,7 @@ export function centredAt(
 
 export type Emphasis =
   | { kind: 'rest'; atCentre?: true }
-  | { kind: 'promise'; code: string }
+  | { kind: 'promise' | 'preview'; code: string }
   | { kind: 'off' };
 
 export const REST: Emphasis = { kind: 'rest' };
@@ -190,14 +190,14 @@ const AT_CENTRE: Emphasis = { kind: 'rest', atCentre: true };
 const OFF: Emphasis = { kind: 'off' };
 
 export function emphasisOf(s: GestureState): Emphasis {
-  if (s.previewCode !== null) return { kind: 'promise', code: s.previewCode };
+  if (s.previewCode !== null) return { kind: 'preview', code: s.previewCode };
   if (s.dragTarget !== null) return { kind: 'promise', code: s.dragTarget.code };
   if (s.mode === 'fling' || (s.mode === 'drag' && s.caughtFling)) return OFF;
   return s.dragRest && s.az === s.dragRest.az && s.el === s.dragRest.el ? AT_CENTRE : REST;
 }
 
 export function sameEmphasis(a: Emphasis, b: Emphasis): boolean {
-  if (a.kind === 'promise' && b.kind === 'promise') return a.code === b.code;
+  if ('code' in a && 'code' in b) return a.kind === b.kind && a.code === b.code;
   if (a.kind === 'rest' && b.kind === 'rest') return a.atCentre === b.atCentre;
   return a.kind === b.kind;
 }
@@ -276,10 +276,6 @@ function runStep(
   cfg: GestureConfig,
   side: 'left' | 'right',
 ): void {
-  if (cfg.readMode) {
-    s.mode = 'settle';
-    return;
-  }
   const step = pickStep(s.stepEl, s.stepAz, side === 'left' ? -1 : 1, cfg.countries);
   s.stepAz = step.az;
   // The tour must not count a tap as a flick.
@@ -287,10 +283,6 @@ function runStep(
 }
 
 function runPick(s: GestureState, commands: GestureCommand[], cfg: GestureConfig, code: string) {
-  if (cfg.readMode) {
-    s.mode = 'settle';
-    return;
-  }
   if (code === s.settledCode) returnToSettle(s, cfg);
   else settleTo(s, commands, cfg, { code });
 }
@@ -408,12 +400,20 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       break;
     }
 
+    case 'pointerCancel':
     case 'pointerUp': {
       if (s.activePointerId === null || !owns(s, event.id)) break;
       s.activePointerId = null;
       const promised = s.dragTarget;
       s.dragTarget = null;
       commands.push({ kind: 'releasePointer', id: event.id });
+
+      if (event.type === 'pointerCancel' || cfg.readMode) {
+        s.hover = NO_HOVER_POINTER;
+        if (cfg.readMode) returnToSettle(s, cfg);
+        else settleTo(s, commands, cfg, { ...(promised ?? centredAt(s, cfg)), origin: 'external' });
+        break;
+      }
 
       if (promised === null && isTap({ x: s.downX, y: s.downY }, event)) {
         if (s.pointedCode === null) runStep(s, commands, cfg, event.side);
@@ -422,12 +422,8 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
         const still = event.t - s.lastT > RELEASE_STILL_MS;
         s.vAz = still ? 0 : -flickToSpin(s.vx) * cfg.sensitivity;
         s.vEl = still || cfg.horizontalLock ? 0 : flickToSpin(s.vy) * cfg.sensitivity;
-        // Read mode parks a fling on the next frame, so it must never land on release.
         releaseSpeed = Math.hypot(s.vAz, s.vEl);
-        if (
-          cfg.readMode ||
-          releaseSpeed > (measuringRelease(cfg) ? 0 : tuning.getState().values.release)
-        ) {
+        if (releaseSpeed > (measuringRelease(cfg) ? 0 : tuning.getState().values.release)) {
           s.mode = 'fling';
         } else {
           settleTo(s, commands, cfg, promised ?? centredAt(s, cfg));
@@ -441,17 +437,6 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
         const previous = s.mode === 'fling' ? null : hold;
         s.hover = { cursor, owner, hold: landed ? { owner, at: cursor } : previous };
       }
-      break;
-    }
-
-    case 'pointerCancel': {
-      if (s.activePointerId === null || !owns(s, event.id)) break;
-      s.activePointerId = null;
-      s.hover = NO_HOVER_POINTER;
-      const promised = s.dragTarget;
-      s.dragTarget = null;
-      commands.push({ kind: 'releasePointer', id: event.id });
-      settleTo(s, commands, cfg, { ...(promised ?? centredAt(s, cfg)), origin: 'external' });
       break;
     }
 

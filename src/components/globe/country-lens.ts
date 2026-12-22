@@ -31,6 +31,7 @@ export function lensTarget(
   coarsePointer = false,
 ): number {
   if (reducedMotion || emphasis === 'off') return 1;
+  if (emphasis === 'preview') return LENS_DRAG_MAGNIFY;
   const { active, values } = tuning.getState();
   if (emphasis === 'rest') return values.rest;
   return !active && coarsePointer ? LENS_TOUCH_MAGNIFY : values.drag;
