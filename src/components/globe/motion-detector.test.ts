@@ -350,6 +350,37 @@ test.each(['noise', 'dropout'])(
   },
 );
 
+test('a rejected launch cannot lower the threshold for later diagonal motion', () => {
+  const { hold, read } = phone();
+  hold();
+  for (const [x, y] of [
+    [0, 6],
+    [-6, 0],
+    [3, 3],
+    [-3, -3],
+    [3, 3],
+  ]) {
+    for (let i = 0; i < 4; i++) expect(read(0, x, y).flick).toBe(0);
+  }
+});
+
+test('a sharp brake with small sensor noise still separates deliberate pushes', () => {
+  const { hold, read } = phone();
+  hold();
+  const values = [6, 6, 6, 6, -6, -6, -6, -6, 0.5, -0.4, 6, 6, 6, 6];
+  expect(values.map((x) => read(0, x).flick).filter(Boolean)).toEqual([1, 1]);
+});
+
+test('a small adjustment after braking cannot reverse the spin', () => {
+  const { hold, read } = phone();
+  hold();
+  const launches = [];
+  for (const x of [6, -6, 2.5, -2.5]) {
+    for (let i = 0; i < 4; i++) launches.push(read(0, x).flick);
+  }
+  expect(launches.filter(Boolean)).toEqual([1]);
+});
+
 test('a single quiet reading or a repeated timestamp cannot separate a push from the brake', () => {
   const { read, hold } = phone();
   hold();

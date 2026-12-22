@@ -19,6 +19,7 @@ export type MotionReading = {
 const HOLD_MS = 240;
 export const STALE_MS = 250;
 const DEAD_ZONE = 4;
+const GRIP_RADIUS = 2.5;
 const FULL_TILT = 14;
 const MIN_SECONDARY_RATIO = 0.4;
 const STILL_ACCELERATION = 1.5;
@@ -46,9 +47,10 @@ const noFlick = { flick: 0 } as const;
 function createFlickDetector() {
   let direction: -1 | 1 | undefined;
   let blocked = false;
-  let stroke: { sign: number; time: number; count: number } | undefined;
+  let stroke: { sign: number; time: number; count: number; launched: boolean } | undefined;
   let push: { sign: number; time: number; strength: number } | undefined;
   let previousX = 0;
+  let lastForceTime = 0;
   let quiet:
     | { time: number; roll: number; pitch: number; force: number; x: number; abrupt: boolean }
     | undefined;
@@ -63,11 +65,11 @@ function createFlickDetector() {
   ): Pick<MotionReading, 'flick' | 'continuous'> => {
     const abrupt = Math.abs(previousX) >= FLICK_ACCELERATION;
     previousX = x;
-    const rhythmic =
-      stroke && stroke.count >= RHYTHM_STROKES && time - stroke.time <= MAX_STROKE_MS;
+    const tracking = stroke?.launched && time - stroke.time <= MAX_STROKE_MS ? stroke : undefined;
+    const roundTrip = tracking && tracking.count >= 3;
     if (force === null) {
       push = undefined;
-      if (!rhythmic) {
+      if (!tracking || time - lastForceTime > MAX_PUSH_GAP_MS) {
         quiet = undefined;
         direction = undefined;
         stroke = undefined;
@@ -76,15 +78,19 @@ function createFlickDetector() {
       return noFlick;
     }
 
+    lastForceTime = time;
     if (force <= STILL_ACCELERATION) {
       push = undefined;
       offAxisSince = undefined;
       if (
         !quiet ||
         time <= quiet.time ||
-        (rhythmic && Math.abs(x - quiet.x) > RELEASE_ACCELERATION) ||
+        (roundTrip && Math.abs(x - quiet.x) > RELEASE_ACCELERATION) ||
         Math.hypot(roll - quiet.roll, pitch - quiet.pitch) >
-          (RELEASE_DEGREES_PER_SECOND * (time - quiet.time)) / 1000
+          Math.max(
+            tracking ? GRIP_RADIUS : 0,
+            (RELEASE_DEGREES_PER_SECOND * (time - quiet.time)) / 1000,
+          )
       ) {
         quiet = { time, roll, pitch, force, x, abrupt };
         return noFlick;
@@ -92,7 +98,8 @@ function createFlickDetector() {
       // A steady crossing through zero is still part of the shake.
       const elapsed = time - quiet.time;
       const settled = quiet.abrupt || Math.abs(x - quiet.x) <= (RELEASE_JERK * elapsed) / 1000;
-      const braked = !rhythmic && blocked && direction !== undefined;
+      const braked =
+        !roundTrip && (tracking?.count !== 2 || quiet.abrupt) && blocked && direction !== undefined;
       if (
         settled &&
         ((braked && Math.max(force, quiet.force) <= RELEASE_ACCELERATION) ||
@@ -108,7 +115,8 @@ function createFlickDetector() {
 
     quiet = undefined;
     const strength = Math.abs(x);
-    if (strength < (rhythmic ? 0.7 : 0.75) * force) {
+    const softReturn = tracking && tracking.count !== 2;
+    if (strength < (softReturn ? 0.7 : 0.75) * force) {
       push = undefined;
       offAxisSince ??= time;
       if (!stroke && (force >= FLICK_ACCELERATION || time - offAxisSince >= 50)) blocked = true;
@@ -120,8 +128,8 @@ function createFlickDetector() {
     direction ??= sign;
     if (direction !== sign) blocked = true;
     if (push && push.sign !== sign) push = undefined;
-    const threshold = rhythmic ? 2.2 : FLICK_ACCELERATION;
-    const minimum = push ? Math.max(rhythmic ? 1.75 : 2.5, push.strength / 2) : threshold;
+    const threshold = softReturn ? 2.2 : FLICK_ACCELERATION;
+    const minimum = push ? Math.max(softReturn ? 1.75 : 2.5, push.strength / 2) : threshold;
     if (stroke?.sign === sign || strength < minimum) {
       push = undefined;
       return noFlick;
@@ -137,14 +145,14 @@ function createFlickDetector() {
     }
     push = undefined;
     if (!stroke) {
-      stroke = { sign, time, count: 1 };
+      stroke = { sign, time, count: 1, launched: !blocked };
       return blocked ? noFlick : { flick: direction };
     }
 
     // Three strokes can be one push, brake and return. The fourth establishes a rhythm.
     const gap = time - stroke.time;
     const count = gap >= MIN_STROKE_MS && gap <= MAX_STROKE_MS ? stroke.count + 1 : 1;
-    stroke = { sign, time, count };
+    stroke = { sign, time, count, launched: count >= RHYTHM_STROKES || (count > 1 && !!tracking) };
     return count >= RHYTHM_STROKES ? { flick: sign, continuous: true } : noFlick;
   };
 }
@@ -155,7 +163,7 @@ function calibrate(values: number[], start: number, stop: number) {
   values.sort((a, b) => a - b);
   const low = values[0],
     high = values[values.length - 1];
-  const radius = Math.max(2.5, (high - low) / 2);
+  const radius = Math.max(GRIP_RADIUS, (high - low) / 2);
   const median = values[Math.floor(values.length / 2)];
   const centre = Math.max(high - radius, Math.min(low + radius, median));
   return (degrees: number, previous: number) => {

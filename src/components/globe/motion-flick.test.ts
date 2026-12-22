@@ -145,6 +145,60 @@ test.each([30, 60, 120])('continuous shakes follow each reversal at %i Hz', (hz)
   }
 });
 
+test.each([30, 60, 120])(
+  'a softer return counts from the first cycle in either direction at %i Hz',
+  (hz) => {
+    for (const sign of [-1, 1]) {
+      const flicks = replay(
+        hz,
+        (ms) => {
+          if (ms < 0) return 0;
+          const t = ms % 450;
+          return sign * (pulse(t, 150, 6) - pulse(t - 150, 300, 3));
+        },
+        0,
+        2700,
+      );
+      expect(flicks).toEqual([
+        sign,
+        ...Array.from({ length: 9 }, (_, i) => (i % 2 ? sign : -sign)),
+      ]);
+    }
+  },
+);
+
+test.each([30, 60, 120])(
+  'short rests between round trips do not restart the first spin at %i Hz',
+  (hz) => {
+    const flicks = replay(
+      hz,
+      (ms) => {
+        if (ms < 0) return 0;
+        const t = ms % 440;
+        if (t >= 400) return 0;
+        return t < 100 || t >= 300 ? 6 : -6;
+      },
+      0,
+      2630,
+    );
+    expect(flicks).toEqual([1, -1, 1, -1, 1, -1, 1, -1, 1, -1, 1]);
+  },
+);
+
+test.each([30, 60, 120])('short rests at both ends preserve alternating motion at %i Hz', (hz) => {
+  const flicks = replay(
+    hz,
+    (ms) => {
+      if (ms < 0) return 0;
+      const t = ms % 480;
+      return pulse(t, 200, 6) - pulse(t - 240, 200, 6);
+    },
+    0,
+    2880,
+  );
+  expect(flicks).toEqual([1, -1, 1, -1, 1, -1, 1, -1, 1, -1]);
+});
+
 test.each([30, 60, 120])('lighter reversals sustain an established rhythm at %i Hz', (hz) => {
   const flicks = replay(
     hz,
