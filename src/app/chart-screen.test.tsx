@@ -448,6 +448,16 @@ describe('ChartScreen', () => {
     expect(replaceState).not.toHaveBeenCalled();
   });
 
+  test('the motion link leaves the chart closed until dismissal and adds no history entry', () => {
+    mockPathname.value = `/c/${CODE_US}`;
+    mockSearchParams.value = new URLSearchParams('motion=1');
+    renderChartScreen(CHARTS, CODE_BR);
+    expect(screen.queryByText(COUNTRY_US.tracks[0].name)).toBeNull();
+    expect(replaceState).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close motion preview' }));
+    expect(replaceState).toHaveBeenCalledWith(null, '', `/c/${CODE_US}`);
+  });
+
   test('relabels a legacy ?cc= arrival to its path form', () => {
     mockSearchParams.value = new URLSearchParams(`cc=${CODE_US}`);
 
@@ -533,6 +543,21 @@ describe('ChartScreen', () => {
     expect(screen.getByRole('status').textContent).toContain(pending.name);
     expect(screen.queryByTestId('chart-sheet')).toBeNull();
     expect(replaceState).not.toHaveBeenCalled();
+  });
+
+  test('Back to a motion link keeps the active player mounted', () => {
+    audioEngine.reset();
+    mockPathname.value = countryPath(DRAW_2);
+    mockSearchParams.value = new URLSearchParams('motion=1');
+    const { rerender } = renderChartScreen(REDRAW_CHARTS, DRAW_2);
+    expect(screen.getByRole('button', { name: 'Enable' })).toBeTruthy();
+    mockSearchParams.value = new URLSearchParams();
+    rerender(<ChartScreen charts={REDRAW_CHARTS} />);
+    fireEvent.keyDown(document.body, { code: 'Space' });
+    const pause = screen.getByRole('button', { name: 'Pause preview of ' + REDRAW_START });
+    mockSearchParams.value = new URLSearchParams('motion=1');
+    rerender(<ChartScreen charts={REDRAW_CHARTS} />);
+    expect(screen.queryByRole('button', { name: 'Pause preview of ' + REDRAW_START })).toBe(pause);
   });
 
   test('the mini-player stays usable when back navigation opens a pending market', () => {
@@ -728,6 +753,16 @@ describe('ChartScreen globe coupling', () => {
     });
 
     expect(screen.queryByRole('button', { name: 'Reopen chart' })).toBeNull();
+  });
+
+  test('Shuffle still plays a track from the idle motion preview', () => {
+    mockPathname.value = countryPath(CODE_US);
+    mockSearchParams.value = new URLSearchParams('motion=1');
+    renderChartScreen(CHARTS, CODE_US);
+    act(() => {
+      globeChartStore.getState().shuffleTo(CODE_BR);
+    });
+    expect(screen.getByRole('button', { name: 'Reopen chart' })).toBeTruthy();
   });
 
   test("a shuffle landing plays the drawn country's Local Gem", () => {

@@ -1,6 +1,6 @@
 // Globe sphere radius; the camera sits at BASE_DISTANCE on +z looking at it.
 const SPHERE_RADIUS = 1;
-const BASE_DISTANCE = 3.5;
+export const BASE_DISTANCE = 3.5;
 const BASE_FOV_DEG = 45;
 // Fraction of the shorter viewport dimension the globe fills on wide/short views.
 const TARGET_FILL = 0.85;
