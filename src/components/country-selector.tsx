@@ -128,6 +128,7 @@ export function CountrySelector() {
         }`}
       >
         <Popover.Trigger
+          data-snow-ledge="country"
           aria-haspopup={undefined}
           aria-label={
             current ? `Choose a country, currently showing ${current.name}` : 'Choose a country'
@@ -158,6 +159,7 @@ export function CountrySelector() {
           className="z-[45] w-[calc(100vw-2rem)] md:w-[min(27rem,44vw)]"
         >
           <Popover.Popup
+            data-snow-ledge="map"
             render={<nav aria-label="Countries" />}
             role={undefined}
             finalFocus={() => returnFocusRef.current}

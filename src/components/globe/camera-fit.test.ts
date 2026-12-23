@@ -60,3 +60,21 @@ test('cameraForViewport stays finite for a degenerate Infinity aspect', () => {
   expect(fov).toBeLessThanOrEqual(BASE_FOV);
   expect(distance).toBe(BASE_DISTANCE);
 });
+
+test.each([0.46, 1, 2])('the snowy rim fits above the initial sheet at aspect %s', (aspect) => {
+  const { fov, distance } = cameraForViewport(aspect, 0.65);
+  const snowyRadius = 1.05;
+  const diameterFraction =
+    Math.tan(Math.asin(snowyRadius / distance)) / Math.tan((fov * Math.PI) / 360);
+  expect(diameterFraction).toBeLessThan(0.65);
+  expect(diameterFraction).toBeGreaterThan(0.55);
+});
+
+test('the winter camera reserves room for the player below the sheet', () => {
+  const height = 390;
+  const peekHeight = (height - 72) * 0.65;
+  const { fov, distance } = cameraForViewport(844 / height, peekHeight / height);
+  const focal = height / (2 * Math.tan((fov * Math.PI) / 360));
+  const projectedRadius = focal * Math.tan(Math.asin(1.05 / distance));
+  expect(projectedRadius).toBeCloseTo(peekHeight / 2);
+});

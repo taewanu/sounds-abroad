@@ -3,6 +3,7 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { BASE_DISTANCE as RADIUS } from './camera-fit';
 import { rampToward } from './country-lens';
 import {
   type HoverPointer,
@@ -25,7 +26,6 @@ import {
   sameEmphasis,
 } from './spin-gesture';
 
-const RADIUS = 3.5;
 const CRUISE_RADIUS = RADIUS - 0.3;
 const FOCUS_RADIUS = RADIUS - 0.55;
 const APPROACH_MS = 480;

@@ -525,6 +525,31 @@ describe('ChartSheet', () => {
     expect(onSnapChange).toHaveBeenCalledWith('peek');
   });
 
+  test('snow follows an upward snap but ignores a resize or a return to the same snap', () => {
+    const { setSnap, onSnapChange } = renderSheet('closed');
+    const sheet = screen.getByTestId('chart-sheet');
+    expect(sheet.dataset.snowLiftTo).toBeUndefined();
+    setSnap('peek');
+    expect(Number(sheet.dataset.snowLiftTo)).toBeCloseTo(
+      (window.innerHeight * SNAP_Y_PCT.peek) / 100,
+    );
+    fireEvent.resize(window);
+    expect(sheet.dataset.snowLiftTo).toBeUndefined();
+
+    fireEvent.pointerDown(sheet, { clientY: 500, pointerType: 'mouse' });
+    fireEvent.pointerMove(window, { clientY: 506 });
+    expect(sheet.dataset.snowLiftTo).toBe('0');
+    fireEvent.pointerMove(window, { clientY: 508 });
+    fireEvent.pointerMove(window, { clientY: 508 });
+    fireEvent.pointerUp(window);
+    expect(onSnapChange).not.toHaveBeenCalled();
+    expect(sheet.dataset.snowLiftTo).toBeUndefined();
+    setSnap('full');
+    expect(sheet.dataset.snowLiftTo).toBe('0');
+    setSnap('peek');
+    expect(sheet.dataset.snowLiftTo).toBeUndefined();
+  });
+
   test('a snap change slides the sheet and the badge recede together', () => {
     const { setSnap } = renderSheet('peek');
 

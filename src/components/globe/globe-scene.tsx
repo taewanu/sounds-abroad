@@ -4,6 +4,7 @@ import { Canvas, useThree } from '@react-three/fiber';
 import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { PerspectiveCamera, WebGLRenderer } from 'three';
 
+import { SNAP_Y_PCT } from '@/components/chart-sheet/sheet';
 import { SONGS_CHART } from '@/lib/chart-ref';
 import { chartPath, countryCodeFromPath } from '@/lib/chart-url';
 import { activeCountries, COUNTRIES } from '@/lib/countries';
@@ -15,7 +16,7 @@ import { getCountryTopologyPromise, type CountryTopology } from '@/lib/topo-load
 import { tourBridge } from '@/lib/tour-bridge';
 
 import { usePrefersReducedMotion } from '../use-prefers-reduced-motion';
-import { cameraForViewport } from './camera-fit';
+import { BASE_DISTANCE, cameraForViewport } from './camera-fit';
 import { ChartedCountryFill, SelectedCountryFill } from './country-fill';
 import { CountryNameLabel } from './country-name-label';
 import { CountryOutlinesLayer } from './country-outlines';
@@ -23,6 +24,8 @@ import { globeContext } from './globe-context';
 import { type HoverPointer, type PickNamedCountry, NO_HOVER_POINTER } from './hover-pointer';
 import { triggerLandingHaptic } from './landing-haptic';
 import { LensDriver } from './lens-driver';
+import { isSnowSeason } from './snow';
+import { Snowfall } from './snowfall';
 import { type Emphasis, REST, type SettleOrigin } from './spin-gesture';
 import { SpinSnapControls } from './spin-snap-controls';
 import { StarBackdrop } from './star-backdrop';
@@ -85,6 +88,19 @@ function SceneContent() {
   const selectedCode = useGlobeChart((s) => s.selectedCountry);
   const previewCode = useGlobeChart((s) => s.previewCountry);
   const reducedMotion = usePrefersReducedMotion();
+  const [winter, setWinter] = useState(() => isSnowSeason(new Date().getMonth()));
+  useEffect(() => {
+    let timer: number;
+    function checkSeason() {
+      const now = new Date();
+      setWinter(isSnowSeason(now.getMonth()));
+      const midnight = new Date(now).setHours(24, 0, 0, 0);
+      timer = window.setTimeout(checkSeason, midnight - now.getTime());
+    }
+    checkSeason();
+    return () => window.clearTimeout(timer);
+  }, []);
+  const snowing = winter && !reducedMotion;
   const readMode = useGlobeChart((s) => s.readMode);
   const shuffleSignal = useGlobeChart((s) => s.shuffleSignal);
   const drawableCodes = useGlobeChart((s) => s.drawableCodes);
@@ -153,7 +169,6 @@ function SceneContent() {
     <>
       <ambientLight intensity={0.5} />
       <directionalLight position={[5, 3, 5]} intensity={1.2} />
-      <StarBackdrop />
       <mesh>
         <sphereGeometry args={[1, 64, 64]} />
         <meshStandardMaterial color="#0a1a2a" roughness={0.95} metalness={0.05} />
@@ -178,6 +193,8 @@ function SceneContent() {
         hoverRef={hoverRef}
       />
       <LensDriver emphasis={emphasis.kind} reducedMotion={reducedMotion} />
+      <StarBackdrop fixed={snowing} />
+      <AspectCameraFit snowing={snowing} />
       {outlines && (
         <CountryLayers
           outlines={outlines}
@@ -198,7 +215,8 @@ function SceneContent() {
   );
 }
 
-function AspectCameraFit() {
+function AspectCameraFit({ snowing }: { snowing: boolean }) {
+  const [sheetHeight, setSheetHeight] = useState(0);
   const width = useThree((s) => s.size.width);
   const height = useThree((s) => s.size.height);
   const get = useThree((s) => s.get);
@@ -206,18 +224,19 @@ function AspectCameraFit() {
   useEffect(() => {
     const camera = get().camera;
     if (!(camera instanceof PerspectiveCamera)) return;
-    camera.fov = cameraForViewport(width / height).fov;
+    const peek = ((sheetHeight || height) * SNAP_Y_PCT.peek) / 100;
+    camera.fov = cameraForViewport(width / height, snowing ? peek / height : undefined).fov;
     camera.updateProjectionMatrix();
-  }, [get, width, height]);
+  }, [get, width, height, snowing, sheetHeight]);
 
-  return null;
+  return snowing ? <Snowfall onSheetHeight={setSheetHeight} /> : null;
 }
 
 export function GlobeScene() {
   const [ready, setReady] = useState(false);
   return (
     <Canvas
-      camera={{ fov: 45, position: [0, 0, 3.5] }}
+      camera={{ fov: 45, position: [0, 0, BASE_DISTANCE] }}
       dpr={[1, 2]}
       gl={({ canvas }) => {
         if (!(canvas instanceof HTMLCanvasElement)) throw new Error('Expected a globe canvas');
@@ -237,7 +256,6 @@ export function GlobeScene() {
       }}
       className={`transition-opacity duration-(--dur-slow) ease-out ${ready ? 'opacity-100' : 'opacity-0'}`}
     >
-      <AspectCameraFit />
       <SceneContent />
     </Canvas>
   );
