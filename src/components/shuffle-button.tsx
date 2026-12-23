@@ -51,6 +51,7 @@ export function ShuffleButton() {
         }`}
       >
         <IconButton
+          data-snow-ledge="shuffle"
           size="2xl"
           press="lift"
           onClick={onShuffle}

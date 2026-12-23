@@ -1,5 +1,6 @@
-import { useMemo } from 'react';
-import { AdditiveBlending } from 'three';
+import { useFrame } from '@react-three/fiber';
+import { useMemo, useRef } from 'react';
+import { AdditiveBlending, type Points } from 'three';
 
 const STAR_COUNT = 1800;
 const STAR_SIZE = 0.04;
@@ -21,11 +22,15 @@ function generateShellPositions(count: number, shellMin: number, shellMax: numbe
   return positions;
 }
 
-export function StarBackdrop() {
+export function StarBackdrop({ fixed }: { fixed: boolean }) {
+  const stars = useRef<Points>(null);
+  useFrame(({ camera }) => {
+    if (fixed) stars.current?.quaternion.copy(camera.quaternion);
+  });
   const positions = useMemo(() => generateShellPositions(STAR_COUNT, SHELL_MIN, SHELL_MAX), []);
 
   return (
-    <points>
+    <points ref={stars}>
       <bufferGeometry>
         <bufferAttribute attach="attributes-position" args={[positions, 3]} count={STAR_COUNT} />
       </bufferGeometry>
