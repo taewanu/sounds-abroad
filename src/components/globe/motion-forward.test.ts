@@ -113,12 +113,12 @@ function landscape(angle: number, locked: boolean, polarity: number, hz: number,
   const edge = angle === 90 ? 1 : -1;
   let time = 0;
   const turns: number[] = [];
-  const read = (pitch: number, push = 0, lift = 0, side = 0, paused = false) => {
+  const read = (pitch: number, push = 0, lift = 0, side = 0, paused = false, depth = 0) => {
     const radians = (pitch * Math.PI) / 180;
     const vector = (vertical: number) => ({
       x: polarity * edge * (push + vertical * Math.sin(radians)),
       y: -polarity * edge * side,
-      z: polarity * vertical * Math.cos(radians),
+      z: polarity * (vertical * Math.cos(radians) + depth),
     });
     time += 1000 / hz;
     const result = detect(
@@ -182,6 +182,68 @@ test('a fast return between sparse readings cannot add another spin', () => {
     );
   }
   expect(turns).toHaveLength(1);
+});
+
+test.each([
+  [4, 16, 4, -14],
+  [6, 10, -10, -6],
+  [12, -12, 0, 0],
+  [0, 14, -14, 0],
+])('a sharp bend confirms a brief outward peak across braking (%j)', (...pushes) => {
+  const { read, turns } = landscape(90, false, 1, 60);
+  pushes.forEach((x, i) => read(65 - 5 * i, x));
+  expect(turns).toHaveLength(1);
+  expect(turns[0]).toBeGreaterThanOrEqual(6);
+  for (let i = 0; i < 6; i++) read(50 + i * 3, i < 3 ? -7 : 7);
+  expect(turns).toHaveLength(1);
+});
+
+test('a wrist pivot can spin as the screen turns away without sliding along its edge', () => {
+  const { read, turns } = landscape(90, false, 1, 60, 50);
+  for (const [pitch, edge, depth] of [
+    [49.6, -0.1, -8.6],
+    [46.9, -0.8, -6.7],
+    [42.1, -1.7, -3.3],
+    [36.3, -1.9, 0.8],
+  ])
+    read(pitch, edge, 0, 0, false, depth);
+  expect(turns).toHaveLength(1);
+});
+
+test('a bend and an impact must coincide in the outward direction', () => {
+  for (const direction of [-1, 0, 1]) {
+    const { read, turns } = landscape(270, true, -1, 60);
+    read(65, 14);
+    for (let i = 0; i < 8; i++) read(65 + direction * i);
+    read(35);
+    expect(turns).toEqual([]);
+  }
+});
+
+test('a delayed wrist bend counts once even when braking has started', () => {
+  const { read, turns } = landscape(90, false, 1, 60, 55);
+  for (let i = 0; i < 10; i++) {
+    const ms = 15 + (1000 * i) / 60;
+    const pitch = 55 - 25 * Math.sin((Math.PI * Math.max(0, ms - 25)) / 160) ** 2;
+    read(pitch, (ms < 80 ? 16 : -16) * Math.sin((Math.PI * ms) / 40));
+  }
+  expect(turns).toHaveLength(1);
+});
+
+test('a quiet sideways tremor between the peak and the bend preserves the snap', () => {
+  const { read, turns } = landscape(270, true, -1, 60);
+  read(65, 14);
+  read(62, 0, 0, 0.3);
+  read(54, -9);
+  expect(turns).toEqual([14]);
+});
+
+test('a touch cancels a peak while waiting for the rest of a snap', () => {
+  const { read, turns } = landscape(90, false, 1, 60);
+  read(65, 14);
+  read(57, 0, 0, 0, true);
+  read(45);
+  expect(turns).toEqual([]);
 });
 
 test('a touch interrupts a wrist snap before launch', () => {

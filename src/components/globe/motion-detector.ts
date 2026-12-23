@@ -97,6 +97,9 @@ function createForwardDetector() {
   let armed = true;
   let quietSince: number | undefined;
   let speed = 0;
+  let previousPitch: number | undefined;
+  let restingPitch: number | undefined;
+  let wrist: { start: number; pitch: number; peak: number } | undefined;
   let push: { start: number; last: number; peak: number; pitch?: number } | undefined;
 
   return (
@@ -107,31 +110,65 @@ function createForwardDetector() {
     pitch?: number,
     horizontal = away,
   ) => {
-    if (
-      force === null ||
-      dt > MAX_PUSH_GAP_MS ||
-      (force > STILL_ACCELERATION && Math.abs(away) < 0.8 * force)
-    ) {
+    if (force === null || dt > MAX_PUSH_GAP_MS) {
       speed = 0;
       armed = false;
-      push = undefined;
-      quietSince = undefined;
+      quietSince = previousPitch = restingPitch = undefined;
+      push = wrist = undefined;
       return;
     }
     if (dt <= 0) return;
 
+    // A short acceleration peak can end before the wrist finishes turning.
+    if (pitch === undefined || (wrist && time - wrist.start > MAX_PUSH_GAP_MS)) wrist = undefined;
+    if (
+      pitch !== undefined &&
+      armed &&
+      speed >= -MIN_REVERSE_SPEED &&
+      force >= 4.5 &&
+      horizontal >= 0.08 * force &&
+      away >= 0.4 * force
+    ) {
+      wrist ??= {
+        start: time,
+        pitch: Math.min(restingPitch ?? pitch, previousPitch ?? pitch),
+        peak: force,
+      };
+      wrist.peak = Math.max(wrist.peak, force);
+    }
+    previousPitch = pitch;
+
     if (force <= STILL_ACCELERATION) {
       quietSince ??= time;
+      restingPitch ??= pitch;
       // A phone coasting back toward the user can register zero acceleration.
       const rest = speed < -MIN_REVERSE_SPEED ? STALE_MS : MAX_PUSH_GAP_MS;
       if (time - quietSince >= rest) {
+        restingPitch = pitch;
         armed = true;
         speed = 0;
       }
+    } else if (Math.abs(away) < 0.8 * force) {
+      speed = 0;
+      armed = false;
+      push = undefined;
+      quietSince = undefined;
     } else {
       quietSince = undefined;
       speed += (away * dt) / 1000;
       if (speed < -MIN_REVERSE_SPEED) armed = true;
+    }
+
+    if (
+      wrist &&
+      pitch !== undefined &&
+      time - wrist.start >= LAUNCH_MS &&
+      wrist.pitch - pitch >= Math.max(8, 0.16 * (time - wrist.start))
+    ) {
+      const peak = wrist.peak;
+      push = wrist = undefined;
+      armed = false;
+      return peak;
     }
 
     if (!armed) return;
@@ -157,6 +194,8 @@ function createForwardDetector() {
       Math.min(previous, away) >= 2.4;
     if (comparable && (snap || (high >= LAUNCH_PEAK && (previous + away) / 2 >= LAUNCH_AVERAGE)))
       push.peak = Math.max(push.peak, high);
+    if (pitch !== undefined && restingPitch !== undefined && pitch > restingPitch + GRIP_RADIUS)
+      return;
     // A steep grip can start almost vertically before the wrist turns the edge away.
     if (horizontal < (snap ? 0.08 : 0.6) * force) return;
     const oneSample = (push.peak * dt) / 1000;
@@ -167,6 +206,7 @@ function createForwardDetector() {
     )
       return;
     const peak = push.peak;
+    wrist = undefined;
     armed = false;
     push = undefined;
     return peak;
@@ -462,18 +502,15 @@ export function createMotionDetector(): (
     const up = ax * sin + ay * cos;
     const span = Math.hypot(y, z);
     const away = span > 1 ? (up * z - az * y) / span : 0;
-    const landscape = orientation % 180 !== 0;
-    const leadingEdge =
-      landscape &&
-      Math.abs(up) >= 0.7 * force &&
-      Math.abs(side) < 0.35 * force &&
-      polarity * up * away >= 0;
+    const trackPitch =
+      orientation % 180 !== 0 && (force <= STILL_ACCELERATION || Math.abs(side) <= 0.5 * force);
+    const leadingEdge = trackPitch && Math.abs(up) >= 0.7 * force && polarity * up * away >= 0;
     const forward = grip.forward(
       time,
       elapsed,
       leadingEdge ? Math.sign(polarity * up) * Math.hypot(up, az) : away,
       acceleration && !touchPaused ? force : null,
-      landscape ? pitch : undefined,
+      trackPitch ? pitch : undefined,
       away,
     );
     grip.tilt = grip.horizontal(roll, grip.tilt);
