@@ -53,6 +53,7 @@ const noFlick = { flick: 0 } as const;
 const REVERSAL_WINDOW_MS = 400;
 const MIN_BRAKING_MS = 50;
 const MIN_REVERSE_SPEED = 0.08;
+const MIN_WRIST_SPEED = 0.02;
 
 function trackImpulse(start: number, speed = 0, peak = 0, previousSpeed = 0) {
   let brakeStart: number | undefined;
@@ -95,12 +96,20 @@ function gripAngle(angle: number, { x, y, z }: Vector) {
 
 function createForwardDetector() {
   let armed = true;
+  let returning = false;
   let quietSince: number | undefined;
   let speed = 0;
   let previousPitch: number | undefined;
   let restingPitch: number | undefined;
   let wrist: { start: number; pitch: number; peak: number } | undefined;
   let push: { start: number; last: number; peak: number; pitch?: number } | undefined;
+
+  function launch(peak: number) {
+    wrist = push = undefined;
+    armed = false;
+    returning = true;
+    return peak;
+  }
 
   return (
     time: number,
@@ -112,26 +121,45 @@ function createForwardDetector() {
   ) => {
     if (force === null || dt > MAX_PUSH_GAP_MS) {
       speed = 0;
-      armed = false;
+      armed = returning = false;
       quietSince = previousPitch = restingPitch = undefined;
       push = wrist = undefined;
       return;
     }
     if (dt <= 0) return;
 
+    if (
+      returning &&
+      restingPitch !== undefined &&
+      previousPitch !== undefined &&
+      pitch !== undefined &&
+      previousPitch <= restingPitch &&
+      pitch > restingPitch &&
+      away < 0
+    ) {
+      returning = false;
+      speed = 0;
+      armed = true;
+    }
+    const nextSpeed = speed + (away * dt) / 1000;
+    const pitchMoving =
+      pitch !== undefined &&
+      previousPitch !== undefined &&
+      Math.abs(pitch - previousPitch) * 1000 > RELEASE_DEGREES_PER_SECOND * dt;
+
     // A short acceleration peak can end before the wrist finishes turning.
     if (pitch === undefined || (wrist && time - wrist.start > MAX_PUSH_GAP_MS)) wrist = undefined;
     if (
       pitch !== undefined &&
       armed &&
-      speed >= -MIN_REVERSE_SPEED &&
-      force >= 4.5 &&
+      nextSpeed > MIN_WRIST_SPEED &&
+      force >= LAUNCH_PEAK &&
       horizontal >= 0.08 * force &&
       away >= 0.4 * force
     ) {
       wrist ??= {
         start: time,
-        pitch: Math.min(restingPitch ?? pitch, previousPitch ?? pitch),
+        pitch: Math.max(push?.pitch ?? pitch, previousPitch ?? pitch, pitch),
         peak: force,
       };
       wrist.peak = Math.max(wrist.peak, force);
@@ -139,12 +167,13 @@ function createForwardDetector() {
     previousPitch = pitch;
 
     if (force <= STILL_ACCELERATION) {
-      quietSince ??= time;
+      if (pitchMoving || quietSince === undefined) quietSince = time;
       restingPitch ??= pitch;
       // A phone coasting back toward the user can register zero acceleration.
       const rest = speed < -MIN_REVERSE_SPEED ? STALE_MS : MAX_PUSH_GAP_MS;
       if (time - quietSince >= rest) {
         restingPitch = pitch;
+        returning = false;
         armed = true;
         speed = 0;
       }
@@ -155,20 +184,18 @@ function createForwardDetector() {
       quietSince = undefined;
     } else {
       quietSince = undefined;
-      speed += (away * dt) / 1000;
+      speed = nextSpeed;
       if (speed < -MIN_REVERSE_SPEED) armed = true;
     }
 
     if (
       wrist &&
       pitch !== undefined &&
+      (restingPitch === undefined || pitch < restingPitch - GRIP_RADIUS) &&
       time - wrist.start >= LAUNCH_MS &&
       wrist.pitch - pitch >= Math.max(8, 0.16 * (time - wrist.start))
     ) {
-      const peak = wrist.peak;
-      push = wrist = undefined;
-      armed = false;
-      return peak;
+      return launch(wrist.peak);
     }
 
     if (!armed) return;
@@ -205,11 +232,7 @@ function createForwardDetector() {
       (comparable && away > previous && elapsed + dt < 45)
     )
       return;
-    const peak = push.peak;
-    wrist = undefined;
-    armed = false;
-    push = undefined;
-    return peak;
+    return launch(push.peak);
   };
 }
 

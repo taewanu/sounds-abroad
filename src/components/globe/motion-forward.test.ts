@@ -198,6 +198,52 @@ test.each([
   expect(turns).toHaveLength(1);
 });
 
+test.each([0, -1.8, -3])('a short backswing sets the start of the forward snap (%s)', (pull) => {
+  const { read, turns } = landscape(90, false, 1, 60);
+  read(68, pull);
+  read(71, pull);
+  read(71, 12);
+  expect(turns).toEqual([]);
+  read(66, -6);
+  read(61);
+  expect(turns).toEqual([12]);
+  for (const pitch of [62, 64, 65]) read(pitch);
+  expect(turns).toHaveLength(1);
+});
+
+test('each new backswing can launch a snap without pausing at neutral', () => {
+  const { read, turns } = landscape(270, true, -1, 60);
+  for (let count = 1; count <= 4; count++) {
+    read(68, -2);
+    read(71, -2);
+    read(71, 14);
+    read(66, -5);
+    read(60, -5);
+    read(62);
+    read(65);
+    expect(turns).toHaveLength(count);
+  }
+});
+
+test('a brisk return to the original grip is not an outward snap', () => {
+  const { read, turns } = landscape(270, true, -1, 60);
+  read(70);
+  read(75);
+  read(75, 12);
+  read(70, -12);
+  read(65);
+  expect(turns).toEqual([]);
+});
+
+test('a peak that only stops the pull cannot confirm a wrist snap', () => {
+  const { read, turns } = landscape(90, false, 1, 60);
+  read(68, -3);
+  read(71, -3);
+  read(71, 6);
+  read(60);
+  expect(turns).toEqual([]);
+});
+
 test('a wrist pivot can spin as the screen turns away without sliding along its edge', () => {
   const { read, turns } = landscape(90, false, 1, 60, 50);
   for (const [pitch, edge, depth] of [
