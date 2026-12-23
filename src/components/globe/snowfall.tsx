@@ -89,22 +89,22 @@ export function Snowfall({ onSheetHeight }: { onSheetHeight: (height: number) =>
     cap.current.geometry.attributes.position.needsUpdate = true;
     snow.update(camera, gl.domElement.height, delta);
     const canvas = gl.domElement.getBoundingClientRect();
-    let remainingRise = 0;
+    let liftTo: number | undefined;
     for (const surface of ledges.surfaces) {
       const element = surface.element();
       const bounds = element?.getBoundingClientRect();
-      if (surface.name === 'sheet' && bounds) {
-        // Until the drag commits, the sheet can still travel to the top.
-        const target = Number(element?.getAttribute('data-snow-target-pct') ?? 0);
-        remainingRise = Math.max(0, bounds.top - (bounds.height * target) / 100);
-      }
-      if (surface.name === 'sheet' && (bounds?.height ?? 0) !== sheetHeight.current) {
-        sheetHeight.current = bounds?.height ?? 0;
-        onSheetHeight(sheetHeight.current);
+      if (surface.name === 'sheet') {
+        const target = element?.getAttribute('data-snow-lift-to');
+        if (target != null) liftTo = Number(target);
+        const height = bounds?.height ?? 0;
+        if (height !== sheetHeight.current) {
+          sheetHeight.current = height;
+          onSheetHeight(height);
+        }
       }
       ledges.measure(surface, bounds, delta);
     }
-    ledges.update(snow, canvas, camera, delta, remainingRise);
+    ledges.update(snow, canvas, camera, delta, liftTo);
     if (overlay.current)
       drawPowder(overlay.current.ctx, overlay.current.sprite, ledges, canvas.width, canvas.height);
     cloud.geometry.attributes.position.needsUpdate = true;

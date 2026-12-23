@@ -63,19 +63,18 @@ function place(grain: Grain, edge: Surface) {
 export function createLedgeSnow() {
   const surfaces = names.map(surface);
   const grains: Grain[] = [];
+  const sheet = surfaces.find((edge) => edge.name === 'sheet')!;
+  let sheetResized = false;
   let rise = 0;
   let liftSpeed = 0;
   let previousCentreY: number | undefined;
   let previousFocal: number | undefined;
 
   function measure(edge: Surface, bounds: Bounds | undefined, delta: number) {
+    if (edge === sheet) sheetResized = !!edge.bounds && edge.bounds.height !== bounds?.height;
     edge.lastTop = edge.bounds?.top ?? bounds?.top ?? 0;
     edge.bounds = bounds;
     edge.speed = bounds ? (bounds.top - edge.lastTop) / delta : 0;
-    if (edge.name === 'sheet') {
-      rise = bounds && edge.speed <= 0 ? rise + (edge.lastTop - bounds.top) : 0;
-      liftSpeed = rise > 0 ? Math.max(-edge.speed, liftSpeed * Math.exp(-delta)) : 0;
-    }
     const columns = Math.ceil((bounds?.width ?? 0) / 4);
     if (edge.heights.length !== columns) edge.heights = new Float32Array(columns);
     else edge.heights.fill(0);
@@ -105,13 +104,7 @@ export function createLedgeSnow() {
     return false;
   }
 
-  function update(
-    snow: Snow,
-    canvas: Bounds,
-    camera: Camera,
-    delta: number,
-    remainingRise: number,
-  ) {
+  function update(snow: Snow, canvas: Bounds, camera: Camera, delta: number, liftTo?: number) {
     for (const edge of surfaces) {
       if (edge.bounds && edge.bounds.top >= canvas.height) edge.bounds = undefined;
     }
@@ -120,14 +113,21 @@ export function createLedgeSnow() {
     const distance = camera.position.length();
     const cx = canvas.left + canvas.width / 2;
     const cy = canvas.top + canvas.height / 2;
-    const progress = rise > 0 ? rise / (rise + remainingRise) : 0;
+    const top = sheet.bounds?.top;
+    const lifting = liftTo !== undefined && top !== undefined && sheet.speed <= 0;
+    rise = lifting ? rise + (sheet.lastTop - top) : 0;
+    liftSpeed = rise > 0 ? Math.max(-sheet.speed, liftSpeed * Math.exp(-delta)) : 0;
+    const remaining = lifting ? top - liftTo : 0;
+    const arrived = remaining < 0.5;
+    const progress = rise === 0 ? 0 : arrived ? 1 : rise / (rise + remaining);
     for (const g of grains) {
       const edge = g.support;
       if (!edge) continue;
       if (edge.movesWithSheet && progress > 0 && edge.bounds) {
         // Keep the pile on the moving rim until the final part of the lift.
         const releaseAt = 0.76 + 0.034 * g.size;
-        if (place(g, edge) && progress < releaseAt) continue;
+        if (progress < releaseAt && place(g, edge)) continue;
+        g.y += edge.bounds.top - edge.lastTop;
         g.skip = 'lift';
         // Limit the upward arc to the space above the rim.
         const launch = Math.min(360, liftSpeed, Math.sqrt(2 * gravity * Math.max(0, g.y)));
@@ -137,7 +137,8 @@ export function createLedgeSnow() {
           edge.bounds &&
           edge.bounds.top > 0 &&
           !edge.pressed &&
-          Math.abs(edge.speed) < 55 + g.size * 58 &&
+          ((edge.movesWithSheet && (sheetResized || edge.speed <= 0)) ||
+            Math.abs(edge.speed) < 55 + g.size * 58) &&
           place(g, edge)
         )
           continue;
@@ -151,6 +152,7 @@ export function createLedgeSnow() {
     for (let i = grains.length - 1; i >= 0; i--) {
       const g = grains[i];
       if (g.support) continue;
+      if (g.skip === 'lift' && sheet.speed > 0) g.skip = undefined;
       const from = g.y;
       g.vy += gravity * dt;
       const dx = g.x - cx;
@@ -181,7 +183,7 @@ export function createLedgeSnow() {
     }
     previousCentreY = cy;
     previousFocal = focal;
-    if (remainingRise < 0.5) {
+    if (arrived) {
       rise = 0;
       liftSpeed = 0;
     }

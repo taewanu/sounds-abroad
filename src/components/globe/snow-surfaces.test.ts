@@ -48,12 +48,12 @@ function ledgeScene() {
   const focal = (canvas.height * camera.projectionMatrix.elements[5]) / 2;
   const sheet = { left: 0, top: 400, width: 800, height: 300 };
   const bounds = new Map([['sheet', sheet]]);
-  function frame(targetTop = 0) {
+  function frame(targetTop: number | null = 0) {
     for (const edge of banks.surfaces) {
       const b = bounds.get(edge.name);
       banks.measure(edge, b && { ...b }, 1 / 30);
     }
-    banks.update(snow, canvas, camera, 1 / 30, sheet.top - targetTop);
+    banks.update(snow, canvas, camera, 1 / 30, targetTop ?? undefined);
   }
   function land(y: number, size = 4) {
     flake.position.set(0, ((300 - y - 1) * 2.3) / focal, 1.2);
@@ -259,4 +259,54 @@ test('a short lift carries powder above the rim even as the sheet brakes', () =>
   for (let i = 0; i < 36; i++) frame(520);
   expect(grain.y).toBeGreaterThan(sheet.top);
   expect(grain.support).toBeUndefined();
+});
+
+test('a release frees its column before the rest of the pile moves', () => {
+  const { banks, sheet, frame, land } = ledgeScene();
+  land(sheet.top, 2);
+  land(sheet.top, 6);
+  const [small, large] = banks.grains;
+  sheet.top -= 85;
+  frame(300);
+  expect(small.support).toBeUndefined();
+  expect(large.support?.name).toBe('sheet');
+  expect(large.y).toBeCloseTo(sheet.top - large.size * 0.23);
+});
+
+test('the last fraction of a lift releases even the largest grains', () => {
+  const { banks, sheet, frame, land } = ledgeScene();
+  land(sheet.top, 6.3);
+  sheet.top -= 9.6;
+  frame(390);
+  expect(banks.grains[0].support).toBeUndefined();
+});
+
+test('lowering the sheet after a lift lets airborne snow land on it again', () => {
+  const { banks, sheet, frame, land } = ledgeScene();
+  land(sheet.top);
+  const [grain] = banks.grains;
+  sheet.top -= 100;
+  frame(sheet.top);
+  expect(grain.support).toBeUndefined();
+  sheet.top += 100;
+  for (let i = 0; i < 65; i++) frame();
+  expect(banks.grains[0]).toBe(grain);
+  expect(grain.support?.name).toBe('sheet');
+});
+
+test('a small tug and layout changes keep the pile on the rim', () => {
+  const { banks, sheet, frame, land } = ledgeScene();
+  land(sheet.top);
+  const [grain] = banks.grains;
+  sheet.top += 2;
+  frame();
+  sheet.top -= 2;
+  frame(null);
+  for (const change of [-1, -100, 101]) {
+    sheet.height += change;
+    sheet.top += change * 0.65;
+    frame(null);
+    expect(grain.support?.name).toBe('sheet');
+    expect(grain.y).toBeCloseTo(sheet.top - grain.size * 0.23);
+  }
 });

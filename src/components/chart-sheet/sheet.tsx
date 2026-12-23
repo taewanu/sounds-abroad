@@ -431,9 +431,6 @@ export function ChartSheet({
   // Kept in refs so the long-lived touch listeners read the latest value
   // without re-attaching when the prop or snap changes.
   const snapRef = useRef(snap);
-  useEffect(() => {
-    snapRef.current = snap;
-  }, [snap]);
   const onSnapChangeRef = useRef(onSnapChange);
   useEffect(() => {
     onSnapChangeRef.current = onSnapChange;
@@ -466,10 +463,17 @@ export function ChartSheet({
     (s: SnapState, settle: boolean) => {
       const animate = settle && !prefersReducedMotion();
       const el = sheetRef.current;
-      if (el) el.style.transition = animate ? SETTLE_TRANSITION : 'none';
+      const target = snapPx(s);
+      if (el) {
+        el.style.transition = animate ? SETTLE_TRANSITION : 'none';
+        if (animate && SNAP_Y_PCT[s] < SNAP_Y_PCT[snapRef.current])
+          el.dataset.snowLiftTo = String(target);
+        else delete el.dataset.snowLiftTo;
+      }
+      snapRef.current = s;
       // Ease the badge's recede and the globe's lift the same way, so they settle in step.
       document.documentElement.style.transition = animate ? ROOT_SETTLE_TRANSITION : 'none';
-      setY(snapPx(s));
+      setY(target);
     },
     [setY, snapPx],
   );
@@ -516,7 +520,11 @@ export function ChartSheet({
     (pointerY: number) => {
       const el = sheetRef.current;
       const currentY = readCurrentY();
-      if (el) el.style.transition = 'none';
+      if (el) {
+        el.style.transition = 'none';
+        // Until release, the drag can carry snow all the way to the top.
+        el.dataset.snowLiftTo = '0';
+      }
       // Drop the badge's and the globe's settle easing too, so they track the finger 1:1.
       document.documentElement.style.transition = 'none';
       heightRef.current = el?.offsetHeight || window.innerHeight;
@@ -856,7 +864,6 @@ export function ChartSheet({
       ref={sheetRef}
       aria-labelledby="chart-sheet-title"
       data-snow-ledge="sheet"
-      data-snow-target-pct={isDragging ? undefined : SNAP_Y_PCT[snap]}
       data-snap={snap}
       data-testid="chart-sheet"
       inert={snap === 'hidden'}
