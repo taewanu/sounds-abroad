@@ -101,7 +101,7 @@ export function createAudioStore(factory: AudioEngineFactory = createBrowserAudi
         setPlaybackState('paused');
       });
       engine.addEventListener('ended', () => {
-        const finished = get().currentTrack;
+        const { currentTrack: finished, currentCountryCode } = get();
         set((state) => ({
           isPlaying: false,
           endedSignal: state.endedSignal + 1,
@@ -109,7 +109,7 @@ export function createAudioStore(factory: AudioEngineFactory = createBrowserAudi
         setPlaybackState('none');
         if (finished) {
           trackEvent('preview_completed', {
-            country: get().currentCountryCode ?? 'unknown',
+            country: currentCountryCode ?? 'unknown',
             rank: finished.rank,
           });
         }

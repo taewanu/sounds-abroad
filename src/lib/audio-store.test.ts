@@ -1,5 +1,6 @@
 import { assert, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { track as trackEvent } from '@/lib/analytics';
 import { DEFAULT_CHART_MODE } from '@/lib/chart-mode';
 import { SONGS_CHART, type ChartRef } from '@/lib/chart-ref';
 import type { Track } from '@/lib/chart-schema';
@@ -12,6 +13,8 @@ import {
   setNowPlaying,
   setPlaybackState,
 } from './media-session';
+
+vi.mock('@/lib/analytics', () => ({ track: vi.fn() }));
 
 vi.mock('./media-session', () => ({
   setNowPlaying: vi.fn(),
@@ -375,6 +378,22 @@ describe('createAudioStore', () => {
     audio._trigger('ended');
 
     expect(store.getState().endedSignal).toBe(1);
+  });
+
+  test('completion reports the finished country and rank when a subscriber advances playback', () => {
+    const audio = makeMockAudio();
+    const store = createAudioStore(() => audio);
+    store.getState().toggle(makeTrack({ rank: 8 }), at('br'));
+    store.subscribe((state, previous) => {
+      if (state.endedSignal !== previous.endedSignal) {
+        state.toggle(makeTrack({ rank: 1 }), at('us'));
+      }
+    });
+
+    audio._trigger('ended');
+
+    expect(store.getState().currentCountryCode).toBe('us');
+    expect(trackEvent).toHaveBeenCalledWith('preview_completed', { country: 'br', rank: 8 });
   });
 
   test('endedSignal accumulates across consecutive ended events', () => {
