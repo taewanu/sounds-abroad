@@ -4,20 +4,39 @@ import { join } from 'node:path';
 import type { GeometryCollection, Topology } from 'topojson-specification';
 import { expect, test } from 'vitest';
 
-import { COUNTRIES } from './countries';
+import { activeCountries, COUNTRIES } from './countries';
 import { countryAt, indexCountryRings } from './country-at-point';
 import { countryLabelPoint } from './country-label-point';
 import { buildCountryOutlines } from './country-outlines';
+import { EXPANSION_COUNTRIES } from './expansion-countries';
 
-const { byIsoRings } = buildCountryOutlines(
-  JSON.parse(
-    readFileSync(join(process.cwd(), 'public/data/countries-50m.json'), 'utf-8'),
-  ) as Topology<{ countries: GeometryCollection }>,
-);
+const topology = JSON.parse(
+  readFileSync(join(process.cwd(), 'public/data/countries-50m.json'), 'utf-8'),
+) as Topology<{ countries: GeometryCollection }>;
+const { byIsoRings } = buildCountryOutlines(topology);
 const index = indexCountryRings(byIsoRings);
 
 test('indexCountryRings indexes every charted country', () => {
   expect(index.map((c) => c.code)).toEqual(COUNTRIES.map((c) => c.code));
+});
+
+test('country emphasis has geometry even when a country is outside the gesture pool', () => {
+  const [inactive] = EXPANSION_COUNTRIES;
+  const countries = activeCountries([]);
+  const outlines = buildCountryOutlines(topology, 1, countries);
+  const rings = outlines.emphasisRingsByIso.get(inactive.isoNum)!;
+
+  expect(rings.length).toBeGreaterThan(0);
+  expect(outlines.byIsoRings.has(inactive.isoNum)).toBe(false);
+  expect(outlines.byIso.has(inactive.isoNum)).toBe(false);
+  expect(
+    countryAt(indexCountryRings(outlines.byIsoRings), countryLabelPoint(rings, inactive)),
+  ).toBeNull();
+  for (const country of countries) {
+    expect(outlines.emphasisRingsByIso.get(country.isoNum)).toBe(
+      outlines.byIsoRings.get(country.isoNum),
+    );
+  }
 });
 
 test.each(COUNTRIES.map((c) => [c.code, c] as const))(

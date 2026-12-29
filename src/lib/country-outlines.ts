@@ -11,6 +11,7 @@ export interface CountryOutlines {
   tier2Positions: Float32Array;
   byIso: Map<number, Float32Array>;
   byIsoRings: Map<number, CountryRings>;
+  emphasisRingsByIso: Map<number, CountryRings>;
 }
 
 export function buildCountryOutlines(
@@ -19,11 +20,13 @@ export function buildCountryOutlines(
   countries: readonly CountryEntry[] = COUNTRIES,
 ): CountryOutlines {
   const chartCountryIsoNums = new Set(countries.map((country) => country.isoNum));
+  const knownCountryIsoNums = new Set(COUNTRIES.map((country) => country.isoNum));
   const collection = feature(topology, topology.objects.countries);
 
   const tier1Buffers: number[] = [];
   const tier2Buffers: number[] = [];
   const byIsoRings = new Map<number, CountryRings>();
+  const emphasisRingsByIso = new Map<number, CountryRings>();
 
   for (const f of collection.features) {
     const id = parseFeatureId(f.id);
@@ -35,13 +38,14 @@ export function buildCountryOutlines(
       pushRingSegments(ring, sphereRadius, segmentTarget);
     }
 
-    if (inSet) {
+    if (inSet || knownCountryIsoNums.has(id)) {
       // Multiple features can share an ISO num (e.g. AU 036 = "Australia" + "Ashmore
       // and Cartier Is."). Accumulate all rings so we don't lose the mainland.
-      let acc = byIsoRings.get(id);
+      let acc = emphasisRingsByIso.get(id);
       if (!acc) {
         acc = [];
-        byIsoRings.set(id, acc);
+        emphasisRingsByIso.set(id, acc);
+        if (inSet) byIsoRings.set(id, acc);
       }
       for (const ring of rings) acc.push(ring);
     }
@@ -61,6 +65,7 @@ export function buildCountryOutlines(
     tier2Positions: new Float32Array(tier2Buffers),
     byIso,
     byIsoRings,
+    emphasisRingsByIso,
   };
 }
 
