@@ -1,6 +1,6 @@
 import polylabel from 'polylabel';
 
-import type { CountryRings } from './country-outlines';
+import { type CountryRings, isInsideRing } from './country-outlines';
 
 export interface LatLon {
   lat: number;
@@ -29,7 +29,7 @@ export function countryLabelPoint(
   const [outer, ...rest] = plane.sort((a, b) => Math.abs(ringArea(b)) - Math.abs(ringArea(a)));
   // polylabel counts a point inside any ring it is given as land, so a smaller island
   // could win the search; only the largest ring and the rings it encloses go in.
-  const landmass = [outer, ...rest.filter((ring) => isInsideRing(outer, ring[0]))];
+  const landmass = [outer, ...rest.filter((ring) => isInsideRing(outer, ...ring[0]))];
   const pole = polylabel(landmass, precisionFor(outer));
   const [planeX, lat] = pole;
   const lon = planeX / xScale;
@@ -60,14 +60,4 @@ function ringArea(ring: [number, number][]): number {
     sum += x1 * y2 - x2 * y1;
   }
   return sum / 2;
-}
-
-function isInsideRing(ring: [number, number][], [x, y]: [number, number]): boolean {
-  let inside = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i];
-    const [xj, yj] = ring[j];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
-  }
-  return inside;
 }
