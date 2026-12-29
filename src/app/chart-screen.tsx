@@ -517,6 +517,23 @@ function ChartScreenInner({
     [audioStore, flashSkip, heardIn, seatIn],
   );
 
+  const captureStepGuard = useCallback(
+    (fromCode: string, fromRef: ChartRef, fromTrack: ChartTrack) => {
+      const { isPlaying: wasPlaying, pauseSignal } = audioStore.getState();
+      return () => {
+        const state = audioStore.getState();
+        return (
+          sameTrack(state.currentTrack, fromTrack) &&
+          state.currentCountryCode === fromCode &&
+          state.currentChartRef === fromRef &&
+          state.pauseSignal === pauseSignal &&
+          (!wasPlaying || state.isPlaying)
+        );
+      };
+    },
+    [audioStore],
+  );
+
   // Continue into the next chart of the same country, reading candidates in
   // published order until one can play. The read is why this is the one step
   // outcome that settles asynchronously; a country whose charts are all spent
@@ -524,18 +541,11 @@ function ChartScreenInner({
   // dead-ends (ADR-0017).
   const continueWithinCountry = useCallback(
     async (fromCode: string, fromRef: ChartRef, fromTrack: ChartTrack) => {
+      const stepIsCurrent = captureStepGuard(fromCode, fromRef, fromTrack);
       const refs = playlistsAfter(charts.countries[fromCode], fromRef);
       const landing = await planChartContinuation(refs, (ref) => readChart(fromCode, ref));
-      const { currentTrack, currentCountryCode, currentChartRef, toggle } = audioStore.getState();
-      // The listener may have chosen something else while the read was in
-      // flight; committing then would pull them out of it.
-      if (
-        !sameTrack(currentTrack, fromTrack) ||
-        currentCountryCode !== fromCode ||
-        currentChartRef !== fromRef
-      ) {
-        return;
-      }
+      if (!stepIsCurrent()) return;
+      const { toggle } = audioStore.getState();
       if (!landing) {
         rollOutOfCountry(fromCode, fromRef, fromTrack);
         return;
@@ -562,7 +572,15 @@ function ChartScreenInner({
         openChartRef.current(landing.ref);
       }
     },
-    [audioStore, heardIn, charts.countries, readChart, flashSkip, rollOutOfCountry],
+    [
+      audioStore,
+      captureStepGuard,
+      heardIn,
+      charts.countries,
+      readChart,
+      flashSkip,
+      rollOutOfCountry,
+    ],
   );
 
   const playAdjacent = useCallback(
@@ -584,20 +602,9 @@ function ChartScreenInner({
   // the rows past them, so a quick tap reaches the same track a slow one would.
   const stepThroughTail = useCallback(
     async (fromCode: string, fromTrack: ChartTrack, dir: 1 | -1) => {
-      const wasPlaying = audioStore.getState().isPlaying;
+      const stepIsCurrent = captureStepGuard(fromCode, SONGS_CHART, fromTrack);
       const deeper = await awaitTail(fromCode);
-      const { currentTrack, currentCountryCode, currentChartRef, isPlaying } =
-        audioStore.getState();
-      // A pause during the read cancels the step, while a next pressed when
-      // already paused still plays, and a track ending takes its own step.
-      if (
-        !sameTrack(currentTrack, fromTrack) ||
-        currentCountryCode !== fromCode ||
-        currentChartRef !== SONGS_CHART ||
-        (wasPlaying && !isPlaying)
-      ) {
-        return;
-      }
+      if (!stepIsCurrent()) return;
       // With the tail unreadable, the row before a track past the eager rows is
       // unknown, so prev stays put, as its disabled button already says.
       if (deeper === null && dir === -1) return;
@@ -613,7 +620,15 @@ function ChartScreenInner({
         rollOutOfCountry(fromCode, SONGS_CHART, fromTrack);
       }
     },
-    [audioStore, awaitTail, charts.countries, flashSkip, heardIn, playAdjacent, rollOutOfCountry],
+    [
+      captureStepGuard,
+      awaitTail,
+      charts.countries,
+      flashSkip,
+      heardIn,
+      playAdjacent,
+      rollOutOfCountry,
+    ],
   );
 
   // Step within the chart being played, not the one on screen. Reads live audio

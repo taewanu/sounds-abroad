@@ -121,6 +121,24 @@ vi.mock('next/dynamic', () => ({
 
 import { ChartScreen } from './chart-screen';
 
+function captureMediaSessionHandlers() {
+  const handlers: Partial<Record<MediaSessionAction, MediaSessionActionHandler | null>> = {};
+  Object.defineProperty(navigator, 'mediaSession', {
+    configurable: true,
+    value: {
+      metadata: null,
+      playbackState: 'none',
+      setActionHandler: (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+        handlers[action] = handler;
+      },
+    },
+  });
+  onTestFinished(() => {
+    Reflect.deleteProperty(navigator, 'mediaSession');
+  });
+  return handlers;
+}
+
 test('a WebGL initialization failure leaves the linked chart, picker and playback usable', () => {
   const error = new GlobeContextUnavailable();
   renderer.error = error;
@@ -1587,6 +1605,49 @@ describe('ChartScreen playlist playback', () => {
     );
   });
 
+  test.each(['media pause', 'resume then pause'] as const)(
+    '%s cancels auto-advance while the next chart loads',
+    async (interruption) => {
+      const handlers = captureMediaSessionHandlers();
+      renderChartScreen(PLAYLIST_CHARTS, PL_CODE);
+      await openChart(PL_FIRST_LABEL);
+      playPreview(FIRST_TAIL.name, FIRST_TAIL.artist);
+      const release = holdReads();
+
+      await act(async () => audioEngine.end());
+      if (interruption === 'media pause') {
+        act(() => handlers.pause?.({ action: 'pause' }));
+      } else {
+        fireEvent.click(screen.getByRole('button', { name: `Play preview of ${FIRST_TAIL.name}` }));
+        fireEvent.click(
+          screen.getByRole('button', { name: `Pause preview of ${FIRST_TAIL.name}` }),
+        );
+      }
+      await release();
+
+      expect(miniPlayerTrackName()).toBe(FIRST_TAIL.name);
+      expect(
+        screen.getByRole('button', { name: `Play preview of ${FIRST_TAIL.name}` }),
+      ).toBeTruthy();
+      expect(selectedTab()).toBe(PL_FIRST_LABEL);
+    },
+  );
+
+  test('pausing cancels a pending continuation into another chart', async () => {
+    renderChartScreen(PLAYLIST_CHARTS, PL_CODE);
+    await openChart(PL_FIRST_LABEL);
+    playPreview(FIRST_TAIL.name, FIRST_TAIL.artist);
+    const release = holdReads();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next track' }));
+    fireEvent.click(screen.getByRole('button', { name: `Pause preview of ${FIRST_TAIL.name}` }));
+    await release();
+
+    expect(miniPlayerTrackName()).toBe(FIRST_TAIL.name);
+    expect(screen.getByRole('button', { name: `Play preview of ${FIRST_TAIL.name}` })).toBeTruthy();
+    expect(selectedTab()).toBe(PL_FIRST_LABEL);
+  });
+
   test('a country whose playlist charts are exhausted rolls into another country', async () => {
     renderChartScreen(PLAYLIST_CHARTS, PL_CODE);
     await openChart(PL_SECOND_LABEL);
@@ -2629,6 +2690,33 @@ describe('ChartScreen stepping past the eager rows', () => {
     expect(container.querySelector('.skip-flash')).not.toBeNull();
   });
 
+  test('a media pause cancels auto-advance while deeper rows load', async () => {
+    const handlers = captureMediaSessionHandlers();
+    stubObserver();
+    const release = holdTailFetch();
+    const { container } = renderChartScreen(DEEP_CHARTS, DEEP_CODE);
+    play('Deep 2', 'Deep artist 2');
+
+    await act(async () => audioEngine.end());
+    act(() => handlers.pause?.({ action: 'pause' }));
+    await release();
+
+    expect(playingRank(container)).toBeNull();
+    expect(container.querySelector('li[data-state="paused"]')?.getAttribute('data-rank')).toBe('2');
+  });
+
+  test('a natural end still auto-advances once deeper rows load', async () => {
+    stubObserver();
+    const release = holdTailFetch();
+    renderChartScreen(DEEP_CHARTS, DEEP_CODE);
+    play('Deep 2', 'Deep artist 2');
+
+    await act(async () => audioEngine.end());
+    await release();
+
+    expect(screen.getByRole('button', { name: 'Pause preview of Deep 3' })).toBeTruthy();
+  });
+
   test('a pause while the deeper rows load cancels the step', async () => {
     stubObserver();
     const release = holdTailFetch();
@@ -2911,23 +2999,7 @@ describe('ChartScreen stepping past the eager rows', () => {
       'fetch',
       vi.fn(async () => new Response('', { status: 502 })),
     );
-    const handlers: Partial<Record<MediaSessionAction, MediaSessionActionHandler | null>> = {};
-    Object.defineProperty(navigator, 'mediaSession', {
-      configurable: true,
-      value: {
-        metadata: null,
-        playbackState: 'none',
-        setActionHandler: (
-          action: MediaSessionAction,
-          handler: MediaSessionActionHandler | null,
-        ) => {
-          handlers[action] = handler;
-        },
-      },
-    });
-    onTestFinished(() => {
-      Reflect.deleteProperty(navigator, 'mediaSession');
-    });
+    const handlers = captureMediaSessionHandlers();
     renderChartScreen(GEM_CHARTS, DEEP_CODE);
     playGemCard(TAIL_ROWS[1]);
 
