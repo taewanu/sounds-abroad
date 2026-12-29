@@ -1,5 +1,7 @@
 import { TAP_MAX_PX } from './tap-detect';
 
+export const EL_LIMIT = (75 * Math.PI) / 180;
+
 const PRECISION_SPEED_PX_PER_MS = 0.15;
 const FULL_SPEED_PX_PER_MS = 0.65;
 const PRECISION_SCALE = 0.1;

@@ -7,6 +7,31 @@ test('snow runs from December through February in local time', () => {
   expect(Array.from({ length: 12 }, (_, month) => month).filter(isSnowSeason)).toEqual([0, 1, 11]);
 });
 
+test('foreground snow keeps falling through a camera approach and re-entry', () => {
+  const camera = new PerspectiveCamera(55, 1);
+  const snow = createSnowfall();
+  const frame = (distance: number) => {
+    camera.position.z = distance;
+    snow.update(camera, 800, 1 / 60);
+  };
+  frame(3.5);
+  const flake = snow.flakes.at(-1)!;
+  flake.depth = 2.75;
+  flake.position.set(0, 0, flake.depth);
+  for (const distance of [3.2, 3.1, 2.95, 2.95, 3.5]) {
+    const y = flake.position.y;
+    frame(distance);
+    expect(flake.position.y).toBeCloseTo(y - flake.speed / 60, 7);
+    expect(distance - flake.position.z).toBeCloseTo(0.75);
+  }
+  flake.state = 'caught';
+  frame(2.95);
+  expect(2.95 - flake.position.z).toBeCloseTo(0.75);
+  const y = flake.position.y;
+  frame(2.95);
+  expect(flake.position.y).toBeCloseTo(y - flake.speed / 60, 7);
+});
+
 function landing(grip = 0.8) {
   const camera = new PerspectiveCamera(55, 1);
   camera.position.z = 3.5;

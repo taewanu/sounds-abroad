@@ -1,5 +1,6 @@
 import { type Camera, Quaternion, Vector3 } from 'three';
 
+import { BASE_DISTANCE } from './camera-fit';
 import { createSnowCap } from './snow-cap';
 
 export function isSnowSeason(month: number) {
@@ -7,11 +8,20 @@ export function isSnowSeason(month: number) {
 }
 
 // Depth is measured from the globe's centre toward the camera, in globe radii.
+const foreground = {
+  count: 26,
+  z: 2.04,
+  spread: 0.72,
+  speed: 0.25,
+  wind: 0.095,
+  size: 0.046,
+  opacity: 0.33,
+};
 const layers = [
   { count: 640, z: -3, spread: 1.8, speed: 0.11, wind: -0.028, size: 0.011, opacity: 0.44 },
   { count: 780, z: 0.205, spread: 0.3, speed: 0.235, wind: 0.052, size: 0.016, opacity: 0.93 },
   { count: 156, z: 1.1, spread: 0.65, speed: 0.18, wind: -0.065, size: 0.023, opacity: 0.83 },
-  { count: 26, z: 2.04, spread: 0.72, speed: 0.25, wind: 0.095, size: 0.046, opacity: 0.33 },
+  foreground,
 ];
 
 interface Flake {
@@ -172,13 +182,18 @@ export function createSnowfall() {
     for (let i = 0; i < flakes.length; i++) {
       const f = flakes[i];
       const p = f.position;
+      let spawnDepth = f.depth;
+      if (f.depth >= foreground.z) {
+        spawnDepth += distance - BASE_DISTANCE;
+        if (f.state === 'falling') p.z = spawnDepth;
+      }
       const belowView = p.y < -(distance - p.z) / scale - 0.08;
       if (first || f.state === 'caught' || belowView || time >= f.meltAt || p.z > distance - 0.5) {
-        const h = (distance - f.depth) / scale + 0.08;
+        const h = (distance - spawnDepth) / scale + 0.08;
         const w = h * aspect + 0.08;
         // Stagger re-entry after a spin releases many flakes together.
         const y = first ? (Math.random() * 2 - 1) * h : h + Math.random() * 0.9;
-        p.set((Math.random() * 2 - 1) * w, y, f.depth);
+        p.set((Math.random() * 2 - 1) * w, y, spawnDepth);
         f.size = f.baseSize;
         f.state = 'falling';
         f.meltAt = Infinity;

@@ -16,7 +16,7 @@ import { getCountryTopologyPromise, type CountryTopology } from '@/lib/topo-load
 import { tourBridge } from '@/lib/tour-bridge';
 
 import { usePrefersReducedMotion } from '../use-prefers-reduced-motion';
-import { cameraForViewport } from './camera-fit';
+import { BASE_DISTANCE, cameraForViewport } from './camera-fit';
 import { ChartedCountryFill, SelectedCountryFill } from './country-fill';
 import { CountryNameLabel } from './country-name-label';
 import { CountryOutlinesLayer } from './country-outlines';
@@ -123,6 +123,7 @@ function SceneContent() {
 
   const pickRef = useRef<PickNamedCountry | null>(null);
   const hoverRef = useRef<HoverPointer>(NO_HOVER_POINTER);
+  const motion = emphasis.kind === 'motion';
   const emphasisedCode =
     'code' in emphasis ? emphasis.code : emphasis.kind === 'rest' ? selectedCode : null;
   const emphasisedIsoNum =
@@ -200,9 +201,11 @@ function SceneContent() {
           index={countryIndex}
           emphasisedCode={emphasisedCode}
           emphasisedIsoNum={emphasisedIsoNum}
-          hoverable={emphasis.kind !== 'off'}
+          hoverable={emphasis.kind !== 'off' && !motion}
           allowCentreLabel={
-            emphasis.kind === 'promise' || (emphasis.kind === 'rest' && emphasis.atCentre === true)
+            motion ||
+            emphasis.kind === 'promise' ||
+            (emphasis.kind === 'rest' && emphasis.atCentre === true)
           }
           pickRef={pickRef}
           hoverRef={hoverRef}
@@ -233,7 +236,7 @@ export function GlobeScene() {
   const [ready, setReady] = useState(false);
   return (
     <Canvas
-      camera={{ fov: 45, position: [0, 0, 3.5] }}
+      camera={{ fov: 45, position: [0, 0, BASE_DISTANCE] }}
       dpr={[1, 2]}
       gl={({ canvas }) => {
         if (!(canvas instanceof HTMLCanvasElement)) throw new Error('Expected a globe canvas');

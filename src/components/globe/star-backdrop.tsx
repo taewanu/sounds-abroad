@@ -2,6 +2,8 @@ import { useFrame } from '@react-three/fiber';
 import { useMemo, useRef } from 'react';
 import { AdditiveBlending, type Points } from 'three';
 
+import { BASE_DISTANCE } from './camera-fit';
+
 const STAR_COUNT = 1800;
 const STAR_SIZE = 0.04;
 const SHELL_MIN = 10;
@@ -25,7 +27,15 @@ function generateShellPositions(count: number, shellMin: number, shellMax: numbe
 export function StarBackdrop({ fixed }: { fixed: boolean }) {
   const stars = useRef<Points>(null);
   useFrame(({ camera }) => {
-    if (fixed) stars.current?.quaternion.copy(camera.quaternion);
+    const sky = stars.current;
+    if (!sky) return;
+    if (!fixed) {
+      sky.position.set(0, 0, 0);
+      return;
+    }
+    sky.quaternion.copy(camera.quaternion);
+    sky.position.copy(camera.position);
+    sky.translateZ(-BASE_DISTANCE);
   });
   const positions = useMemo(() => generateShellPositions(STAR_COUNT, SHELL_MIN, SHELL_MAX), []);
 
