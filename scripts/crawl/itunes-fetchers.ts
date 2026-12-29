@@ -12,10 +12,13 @@ export interface ItunesFetchers {
 
 // Only shorten feeds with a verified depth limit. A transient 500 elsewhere must not shrink a chart.
 const FALLBACK_DEPTHS = new Map([
+  ['dm', 50],
   ['gd', 50],
+  ['gm', 50],
   ['gw', 50],
   ['lc', 25],
   ['ms', 2],
+  ['td', 50],
 ]);
 
 const defaultSleep = (ms: number): Promise<void> =>

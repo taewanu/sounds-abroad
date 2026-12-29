@@ -145,10 +145,13 @@ test("a failing playlist feed's retry attempts each take their own throttle slot
 
 test.each([
   ['kr', 500, '100'],
+  ['dm', 500, '50'],
   ['gd', 500, '50'],
+  ['gm', 500, '50'],
   ['gw', 500, '50'],
   ['lc', 500, '25'],
   ['ms', 500, '2'],
+  ['td', 500, '50'],
   ['ms', 504, '100'],
 ] as const)(
   'only a verified depth fallback can shorten a failed feed (%s, %i)',
