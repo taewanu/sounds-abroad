@@ -29,9 +29,22 @@ For a [desktop scheduled task](https://learn.chatgpt.com/docs/automations?surfac
 
 ### Publish a batch
 
-Run `pnpm commentary:judge-eval` after a judge change and inspect any disagreements before publishing. With the chart and object store settings available locally, run `pnpm commentary:draft --limit 1` after the crawl finishes. This writes to the live store. Avoid overlapping publishes. The next crawl picks up new cards.
+Run `pnpm commentary:judge-eval` after a judge change and inspect any disagreements before publishing. With the chart and object store settings available locally, run `pnpm commentary:draft --limit 1` after the crawl finishes. This writes to the live store. The next crawl picks up new cards.
 
 Check the search counts, judge calls, failures and completed writes. A conditional write can fail after earlier writes succeeded. Refresh the worklist before retrying. Research failures and judge outages do not consume gate attempts. Only a completed search can start the no-cause wait.
+
+### Schedule local publication
+
+Run `pnpm --silent commentary:run` once per invocation from a trusted checkout. This command writes live data. It accepts no arguments, takes up to five tracks from the same queue as `commentary:draft`, and uses the same checks, backups and conditional writes.
+
+1. Install dependencies and verify the local sign-in with the read-only preview. Use the same account and home directory for all publishing commands.
+2. Have the local credential provider supply `CHARTS_BLOB_URL`, `CHARTS_READ_KEY` for a protected store, `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_PUBLIC_BASE_URL` in the process environment. Add `CHARTS_PREV_BLOB_URL` for movement triggers. The command loads no dotenv file. Keep credentials out of task prompts, arguments and scheduler files.
+3. Start with one daily task at 12:30 in America/Vancouver, after the 16:17 UTC crawl. Run the command directly with the repository as its working directory and both `pnpm` and `codex` on its path. Keep the Mac awake, capture the JSON report and alert on nonzero exit. Disable automatic retries. The next crawl includes eligible cards.
+4. Review seven days of publication counts, coverage of national top tens, failures and quota use before increasing frequency. This command installs no task and leaves the chart schedule unchanged.
+
+An `ok` report can mean an empty queue, rejected cards, deferred sources or no stated cause. A `partial` report means research or judging failed for some tracks while other results were recorded. A `previous` error means the configured previous snapshot was unavailable, so no data was written. Other failures name the stage. Check `draftFailures`, `judgeFailures`, `writes` and `published` before running again. A failed upload can leave earlier writes in place. Check the store before retrying if the final response was lost.
+
+The three local publishing commands share an exclusive directory at `~/.sounds-abroad-commentary.lock`. For a lock or release error, check for running publishers and directory permissions. If a process was killed, stop scheduling and confirm every local publisher has exited before using `rmdir ~/.sounds-abroad-commentary.lock`. Never break the lock based on elapsed time.
 
 ## Writing by hand
 

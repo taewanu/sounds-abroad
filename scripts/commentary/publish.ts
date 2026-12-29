@@ -5,6 +5,7 @@ import { assertObjectStoreEnv } from '../lib/object-store';
 import { judgeWithCodex, fetchSourceText, groundEntry } from './ground';
 import { parseCandidateStore } from './parse-store';
 import { publishStore } from './publish-store';
+import { lockPublisher } from './publisher-lock';
 import { preparePublication, readPublishes, uploadPublishes } from './publishes';
 import { readForUpdate } from './read-for-update';
 import { routeStore } from './route';
@@ -27,6 +28,7 @@ if (!parsed.ok) {
   process.exit(1);
 }
 
+using _lock = lockPublisher();
 const live = await readForUpdate(readLiveCommentary);
 const priorPublishes = await readForUpdate(readPublishes);
 
@@ -41,10 +43,9 @@ for (const { key, reasons } of dropped) {
 // An outage during judging must never turn a replacement into an empty store.
 const publishedCount = Object.keys(published).length;
 if (publishedCount === 0) {
-  console.error(
+  throw new Error(
     `No entries cleared the gate (${dropped.length} dropped). Not publishing an empty store.`,
   );
-  process.exit(1);
 }
 
 const publishedAt = new Date().toISOString();
