@@ -14,12 +14,13 @@ for (const country of Object.values(current.countries)) {
     commentary[commentaryKey(DEFAULT_LANG, track.artist, track.name)] = track.commentary;
   }
 }
-const track = computeWorklist({
+const [track] = computeWorklist({
   current,
   previous: null,
   commentary,
   now: new Date(current.lastUpdated),
-}).find(({ key }) => !commentary[key]);
+  include: ({ key }) => !commentary[key],
+});
 if (!track) {
   console.log('No public chart candidates.');
 } else {

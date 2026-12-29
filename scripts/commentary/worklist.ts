@@ -235,6 +235,7 @@ export function computeWorklist(input: {
   drops?: DropsStore;
   now?: Date;
   options?: WorklistOptions;
+  include?: (item: WorklistItem) => boolean;
 }): WorklistItem[] {
   const lang = input.options?.lang ?? DEFAULT_LANG;
   const jumpBy = input.options?.jumpBy ?? DEFAULT_JUMP_BY;
@@ -299,5 +300,6 @@ export function computeWorklist(input: {
       a.bestRank - b.bestRank ||
       a.key.localeCompare(b.key),
   );
-  return prioritizeUpperCharts(items, coverage, topN);
+  const candidates = input.include ? items.filter(input.include) : items;
+  return prioritizeUpperCharts(candidates, coverage, topN);
 }
