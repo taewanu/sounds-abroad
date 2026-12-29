@@ -524,15 +524,16 @@ function ChartScreenInner({
   // dead-ends (ADR-0017).
   const continueWithinCountry = useCallback(
     async (fromCode: string, fromRef: ChartRef, fromTrack: ChartTrack) => {
+      const wasPlaying = audioStore.getState().isPlaying;
       const refs = playlistsAfter(charts.countries[fromCode], fromRef);
       const landing = await planChartContinuation(refs, (ref) => readChart(fromCode, ref));
-      const { currentTrack, currentCountryCode, currentChartRef, toggle } = audioStore.getState();
-      // The listener may have chosen something else while the read was in
-      // flight; committing then would pull them out of it.
+      const { currentTrack, currentCountryCode, currentChartRef, isPlaying, toggle } =
+        audioStore.getState();
       if (
         !sameTrack(currentTrack, fromTrack) ||
         currentCountryCode !== fromCode ||
-        currentChartRef !== fromRef
+        currentChartRef !== fromRef ||
+        (wasPlaying && !isPlaying)
       ) {
         return;
       }

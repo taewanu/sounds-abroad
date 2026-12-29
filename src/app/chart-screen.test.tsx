@@ -1587,6 +1587,21 @@ describe('ChartScreen playlist playback', () => {
     );
   });
 
+  test('pausing cancels a pending continuation into another chart', async () => {
+    renderChartScreen(PLAYLIST_CHARTS, PL_CODE);
+    await openChart(PL_FIRST_LABEL);
+    playPreview(FIRST_TAIL.name, FIRST_TAIL.artist);
+    const release = holdReads();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next track' }));
+    fireEvent.click(screen.getByRole('button', { name: `Pause preview of ${FIRST_TAIL.name}` }));
+    await release();
+
+    expect(miniPlayerTrackName()).toBe(FIRST_TAIL.name);
+    expect(screen.getByRole('button', { name: `Play preview of ${FIRST_TAIL.name}` })).toBeTruthy();
+    expect(selectedTab()).toBe(PL_FIRST_LABEL);
+  });
+
   test('a country whose playlist charts are exhausted rolls into another country', async () => {
     renderChartScreen(PLAYLIST_CHARTS, PL_CODE);
     await openChart(PL_SECOND_LABEL);
