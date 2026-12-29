@@ -252,6 +252,25 @@ test('flags a large climb as a rank jump', () => {
   expect(items[0].reason).toBe('rank-jump');
 });
 
+test.each([
+  { currentRank: EAGER_TRACK_COUNT, expectedReason: 'local-gem' },
+  { currentRank: EAGER_TRACK_COUNT - 9, expectedReason: 'rank-jump' },
+])(
+  'uses a prior deep Local Gem rank when it enters the eager rows ($expectedReason)',
+  ({ currentRank, expectedReason }) => {
+    const previousGem = track(EAGER_TRACK_COUNT + 1, 'Artist A', 'Climber', 1);
+    const eager = [track(11, 'Artist B', 'Stable', 40)];
+    const previous = chart({ us: { ...country('United States', eager), localGem: previousGem } });
+    const current = chart({
+      us: country('United States', [...eager, { ...previousGem, rank: currentRank }]),
+    });
+
+    const items = computeWorklist({ current, previous, commentary: {} });
+
+    expect(items.map((i) => [i.name, i.reason])).toEqual([['Climber', expectedReason]]);
+  },
+);
+
 test('flags entering the top band from outside it as a top debut', () => {
   const previous = chart({
     us: country('United States', [track(14, 'Artist A', 'Riser')]),
@@ -409,8 +428,6 @@ test('queues a gem from past the eager rows as a gem, never as a new entry', () 
 
   const items = computeWorklist({ current, previous, commentary: {} });
 
-  // The snapshot ranks only the eager rows, so its absence there says nothing
-  // about whether the track moved.
   expect(items.map((i) => [i.name, i.reason, i.bestRank])).toEqual([
     ['Deep Local', 'local-gem', deepGem.rank],
   ]);

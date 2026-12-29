@@ -159,7 +159,7 @@ function bestRankByKey(chart: ChartFile | null, lang: string): Map<string, numbe
   if (!chart) return best;
   for (const country of Object.values(chart.countries)) {
     if (!country.valid) continue;
-    for (const track of country.tracks) {
+    for (const track of payloadRows(country)) {
       const key = commentaryKey(lang, track.artist, track.name);
       const prev = best.get(key);
       if (prev === undefined || track.rank < prev) best.set(key, track.rank);
@@ -215,8 +215,7 @@ export function computeWorklist(input: {
     const noStatedCauseAt = Date.parse(drops[key]?.noStatedCauseAt ?? '');
     if (now - noStatedCauseAt < NO_STATED_CAUSE_WAIT_MS) continue; // no stated cause yet: wait
     const isGem = gems.has(key);
-    // Snapshots rank only the eager rows, so a track charting nowhere above
-    // them has no earlier rank to have moved from.
+    // Only the eager rows trigger movement because the rest of the chart is incomplete.
     const movementReason =
       agg.bestRank <= EAGER_TRACK_COUNT
         ? classify(agg.bestRank, previousBest.get(key), hasHistory, jumpBy, topN)
