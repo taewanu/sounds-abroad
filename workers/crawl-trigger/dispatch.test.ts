@@ -48,3 +48,18 @@ test('dispatchCrawl throws when GitHub refuses the dispatch', async () => {
 
   await expect(dispatchCrawl('token', scheduledTime)).rejects.toThrow(/403/);
 });
+
+test.each([
+  null,
+  {},
+  { total_count: null },
+  { total_count: '0' },
+  { total_count: -1 },
+  { total_count: 0.5 },
+])('an invalid run count stops the crawl before dispatch (%j)', async (body) => {
+  const fetchMock = vi.fn().mockResolvedValueOnce(Response.json(body));
+  vi.stubGlobal('fetch', fetchMock);
+
+  await expect(dispatchCrawl('token', scheduledTime)).rejects.toThrow(/run count/);
+  expect(fetchMock).toHaveBeenCalledOnce();
+});
