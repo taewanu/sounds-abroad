@@ -69,14 +69,17 @@ function CountryLayers({
     <>
       <CountryOutlinesLayer data={outlines} hoveredIsoNum={hoveredIsoNum} />
       <ChartedCountryFill byIsoRings={outlines.byIsoRings} />
-      <SelectedCountryFill selectedIsoNum={emphasisedIsoNum} byIsoRings={outlines.byIsoRings} />
+      <SelectedCountryFill
+        selectedIsoNum={emphasisedIsoNum}
+        byIsoRings={outlines.emphasisRingsByIso}
+      />
       <CountryNameLabel
         hoverable={hoverable}
         allowCentreLabel={allowCentreLabel}
         hoverRef={hoverRef}
         onHoverChange={setHoveredCode}
         selectedCode={emphasisedCode}
-        byIsoRings={outlines.byIsoRings}
+        byIsoRings={outlines.emphasisRingsByIso}
         index={index}
         pickRef={pickRef}
       />
