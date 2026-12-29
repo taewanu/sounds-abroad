@@ -41,9 +41,14 @@ test('preview researches one uncovered track without private reads or writes', a
               sources: ['https://example.org'],
             },
           },
-          { ...track, rank: 2, name: 'Missing' },
+          { ...track, rank: 2, name: 'Covered market follow-up' },
           { ...track, rank: 3, name: 'Another' },
         ],
+      },
+      bb: {
+        valid: true,
+        name: 'Uncovered market',
+        tracks: [{ ...track, rank: 8, name: 'Missing' }],
       },
     },
   });

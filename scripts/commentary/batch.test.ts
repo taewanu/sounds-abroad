@@ -85,6 +85,33 @@ async function run(limit = 1) {
   return batch;
 }
 
+test('a filtered batch credits active cards but ignores excluded picks', async () => {
+  const current = (await fetchPublishedCharts('configured'))!;
+  const market = current.countries.aa;
+  const track = market.tracks[0];
+  market.tracks.push({ ...track, rank: 8, name: 'Target local' });
+  current.countries.bb = {
+    ...market,
+    tracks: [
+      { ...track, name: 'Existing' },
+      { ...track, rank: 2, name: 'Target repeat' },
+    ],
+  };
+  vi.mocked(getJson).mockImplementation(async (key) =>
+    key === COMMENTARY_PATHNAME
+      ? {
+          'en:artist|existing': {
+            ...card,
+            claim: 'why-charting',
+            generatedAt: current.lastUpdated,
+          },
+        }
+      : null,
+  );
+  const { selected } = await selectBatch({ limit: 1, grep: 'target' });
+  expect(selected.map((item) => item.name)).toEqual(['Target local']);
+});
+
 test('research and grounding use the same recording and date for evidence of current movement', async () => {
   const { batch, selected } = await prepare();
   const research = drafter.mock.calls[0][0];

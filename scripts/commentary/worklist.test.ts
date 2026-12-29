@@ -539,7 +539,7 @@ test('a local-gem sorts ahead of similarly thin non-gems despite a worse rank', 
 
   const items = computeWorklist({ current, previous: null, commentary: {} });
 
-  expect(items.map((i) => i.name)).toEqual(['Local Hit', 'Filler', 'Thin Mover']);
+  expect(items.map((i) => i.name)).toEqual(['Local Hit', 'Thin Mover', 'Filler']);
   expect(items[0].isGem).toBe(true);
 });
 
@@ -580,4 +580,35 @@ test('a withdrawn revision leaves the chart and returns to the queue without los
   expect(bakeCommentary(current.countries, commentary, 'en', NOW)).toBe(1);
   expect(row.commentary).toEqual(commentary[key]);
   expect(computeWorklist(input)).toEqual([]);
+});
+
+test('serves the least covered upper charts before a broader hit or a deeper mover', () => {
+  const current = chart({
+    aa: country('Uncovered', [track(2, 'Artist', 'Local'), track(3, 'Artist', 'Mover')]),
+    bb: country('Covered', [track(1, 'Artist', 'Broad'), track(2, 'Artist', 'Existing')]),
+    cc: country('Also covered', [track(1, 'Artist', 'Broad'), track(2, 'Artist', 'Existing')]),
+    dd: country('Covered too', [track(1, 'Artist', 'Broad'), track(2, 'Artist', 'Existing')]),
+  });
+  const commentary = storeWith(commentaryKey('en', 'Artist', 'Existing'));
+  const items = computeWorklist({
+    current,
+    previous: chart({}),
+    commentary,
+    now: NOW,
+    options: { topN: 2 },
+  });
+  expect(items.map((item) => item.name)).toEqual(['Local', 'Broad', 'Mover']);
+});
+
+test('credits a shared pick to each upper chart before choosing again, regardless of input order', () => {
+  const countries = {
+    aa: country('First', [track(1, 'Artist', 'Repeat'), track(2, 'Artist', 'Shared')]),
+    bb: country('Second', [track(1, 'Artist', 'Repeat'), track(2, 'Artist', 'Shared')]),
+    cc: country('Third', [track(2, 'Artist', 'Shared')]),
+    dd: country('Fourth', [track(8, 'Artist', 'Local'), track(11, 'Artist', 'Shared')]),
+  };
+  for (const entries of [countries, Object.fromEntries(Object.entries(countries).reverse())]) {
+    const items = computeWorklist({ current: chart(entries), previous: null, commentary: {} });
+    expect(items.map((item) => item.name)).toEqual(['Shared', 'Local', 'Repeat']);
+  }
 });

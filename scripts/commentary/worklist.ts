@@ -95,8 +95,8 @@ function aggregateByKey(chart: ChartFile, lang: string): Map<string, Aggregate> 
 
 /**
  * How broad a track's chart footprint is, orthogonal to how far it moved. It
- * only orders the queue: a broad track drafts first because one card shows in
- * every country that charts it. It keeps no track off the queue, since a song
+ * breaks ties because a card shows in every country that charts its track.
+ * It keeps no track off the queue, since a song
  * popular in one country is the app's premise, and a position with no stated
  * cause already gets no card (ADR-0026).
  *
@@ -184,6 +184,50 @@ function classify(
   return null;
 }
 
+function upperCharts(item: Aggregate, topN: number) {
+  return new Set(item.countries.filter(({ rank }) => rank <= topN).map(({ cc }) => cc));
+}
+
+function credit(coverage: Map<string, number>, charts: Set<string>) {
+  for (const cc of charts) coverage.set(cc, (coverage.get(cc) ?? 0) + 1);
+}
+
+function prioritizeUpperCharts(items: WorklistItem[], coverage: Map<string, number>, topN: number) {
+  const pending: { item: WorklistItem; charts: Set<string> }[] = [];
+  const deeper: WorklistItem[] = [];
+  for (const item of items) {
+    if (item.bestRank <= topN) pending.push({ item, charts: upperCharts(item, topN) });
+    else deeper.push(item);
+  }
+
+  const ordered: WorklistItem[] = [];
+  while (pending.length) {
+    let best = 0;
+    let lowest = Infinity;
+    let reach = 0;
+    for (let i = 0; i < pending.length; i++) {
+      let min = Infinity;
+      let gain = 0;
+      for (const cc of pending[i].charts) {
+        const count = coverage.get(cc) ?? 0;
+        if (count < min) {
+          min = count;
+          gain = 1;
+        } else if (count === min) gain++;
+      }
+      if (min < lowest || (min === lowest && gain > reach)) {
+        best = i;
+        lowest = min;
+        reach = gain;
+      }
+    }
+    const [pick] = pending.splice(best, 1);
+    ordered.push(pick.item);
+    credit(coverage, pick.charts);
+  }
+  return ordered.concat(deeper);
+}
+
 export function computeWorklist(input: {
   current: ChartFile;
   previous: ChartFile | null;
@@ -191,6 +235,7 @@ export function computeWorklist(input: {
   drops?: DropsStore;
   now?: Date;
   options?: WorklistOptions;
+  include?: (item: WorklistItem) => boolean;
 }): WorklistItem[] {
   const lang = input.options?.lang ?? DEFAULT_LANG;
   const jumpBy = input.options?.jumpBy ?? DEFAULT_JUMP_BY;
@@ -205,10 +250,14 @@ export function computeWorklist(input: {
   const hasHistory = input.previous !== null;
   const gems = gemKeys(input.current, lang);
 
+  const coverage = new Map<string, number>();
   const items: WorklistItem[] = [];
   for (const [key, agg] of current) {
     const card = input.commentary[key];
-    if (card && isActiveCard(key, card, nowDate)) continue;
+    if (card && isActiveCard(key, card, nowDate)) {
+      credit(coverage, upperCharts(agg, topN));
+      continue;
+    }
     if ((drops[key]?.attempts ?? 0) >= maxAttempts) continue; // tombstoned: retries spent
     const sourceLimitedAt = Date.parse(drops[key]?.sourceLimitedAt ?? '');
     if (now - sourceLimitedAt < SOURCE_LIMIT_WAIT_MS) continue;
@@ -241,16 +290,15 @@ export function computeWorklist(input: {
     });
   }
 
-  // Confident items first, since one card shows wherever its track charts
-  // (ADR-0026). A gem sorts as if confident: it is single-market by
-  // construction, and its selection is itself evidence of a local story
-  // (ADR-0014). Within a tier, by best rank then key for stability.
+  // Preserve breadth, gem status, rank and key as tie-breakers for equal coverage.
   const confidenceWeight = (item: WorklistItem) =>
     item.confidence === 'low' && !item.isGem ? 1 : 0;
-  return items.sort(
+  items.sort(
     (a, b) =>
       confidenceWeight(a) - confidenceWeight(b) ||
       a.bestRank - b.bestRank ||
       a.key.localeCompare(b.key),
   );
+  const candidates = input.include ? items.filter(input.include) : items;
+  return prioritizeUpperCharts(candidates, coverage, topN);
 }

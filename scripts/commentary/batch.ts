@@ -45,13 +45,6 @@ export async function selectBatch(
     );
   }
 
-  const worklist = computeWorklist({
-    current,
-    previous,
-    commentary: validExisting,
-    drops: priorDrops.value,
-  });
-
   const grep = 'grep' in filter ? filter.grep : undefined;
   const matches = (item: WorklistItem): boolean =>
     !grep ||
@@ -59,10 +52,18 @@ export async function selectBatch(
     item.name.toLowerCase().includes(grep) ||
     item.key.toLowerCase().includes(grep);
 
+  const worklist = computeWorklist({
+    current,
+    previous,
+    commentary: validExisting,
+    drops: priorDrops.value,
+    include: matches,
+  });
+
   const selected =
     'keys' in filter
       ? worklist.filter((item) => filter.keys.has(item.key))
-      : worklist.filter(matches).slice(0, filter.limit);
+      : worklist.slice(0, filter.limit);
 
   console.log(`Selected ${selected.length} of ${worklist.length} worklist item(s).`);
   return { selected, existing, priorDrops, priorPublishes };
