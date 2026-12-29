@@ -70,6 +70,7 @@ export function VolumeControl() {
           <Popover.Popup
             aria-label="Volume"
             initialFocus={sliderRef}
+            finalFocus={(closeType) => closeType === 'keyboard' || closeType === ''}
             onPointerDown={stopSwipe}
             className="flex w-44 items-center gap-2.5 rounded-xl border border-fg-1/10 bg-atmos px-3 py-2.5 shadow-md"
           >
