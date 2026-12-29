@@ -429,6 +429,59 @@ describe('ChartScreen', () => {
     expect(playingRank(container)).toBe('1');
   });
 
+  test('Space toggles the same preview after a pointer dismisses Volume', async () => {
+    audioEngine.reset();
+    const { container } = renderChartScreen(ADJACENCY_CHARTS, ADJ_CODE);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Play preview of Playable head by Head artist' }),
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Volume' }), { detail: 1 });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('slider')));
+
+    const backdrop = screen.getByTestId('volume-backdrop');
+    const focus = HTMLElement.prototype.focus;
+    const focusSpy = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (
+      this: HTMLElement,
+      options?: FocusOptions,
+    ) {
+      // Happy DOM ignores preventScroll, but Base UI probes support before restoring focus.
+      focus.call(this, { preventScroll: options?.preventScroll });
+    });
+    onTestFinished(() => focusSpy.mockRestore());
+    fireEvent.pointerDown(backdrop, { pointerType: 'mouse' });
+    fireEvent.click(backdrop, { detail: 1 });
+    await waitFor(() => expect(screen.queryByRole('slider')).toBeNull());
+
+    expect(playingRank(container)).toBe('1');
+    expect(
+      fireEvent.keyDown(document.activeElement ?? document.body, { code: 'Space', key: ' ' }),
+    ).toBe(false);
+    expect(screen.queryByRole('slider')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Play preview of Playable head' })).toBeDefined();
+    fireEvent.keyDown(document.activeElement ?? document.body, { code: 'Space', key: ' ' });
+    expect(playingRank(container)).toBe('1');
+  });
+
+  test('Escape returns focus to Volume so Space can activate the trigger', async () => {
+    audioEngine.reset();
+    const { container } = renderChartScreen(ADJACENCY_CHARTS, ADJ_CODE);
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Play preview of Playable head by Head artist' }),
+    );
+    const trigger = screen.getByRole('button', { name: 'Volume' });
+    fireEvent.click(trigger);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('slider')));
+
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('slider')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+
+    expect(fireEvent.keyDown(trigger, { code: 'Space', key: ' ' })).toBe(true);
+    fireEvent.click(trigger, { detail: 0 });
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('slider')));
+    expect(playingRank(container)).toBe('1');
+  });
+
   test('Space with nothing loaded skips rows without a preview', () => {
     audioEngine.reset();
     const charts: ChartFile = {
