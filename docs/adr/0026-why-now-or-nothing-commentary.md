@@ -196,3 +196,9 @@ Each role uses the same Zod schema for structured output and validation. The eve
 A correct sequence of events can still leave the rise in listening unexplained. For `why-charting` cards, the judge now checks whether the lead and its sources connect the cause to current demand for the same recording at the time of drafting. The judge receives the track key and generation date alongside the separate lead, detail and tag. This check applies when evaluating a candidate. It does not reassess cards already in the store.
 
 On 2026-12-21, `pnpm commentary:judge-eval` recorded `requested:gpt-6.2-sol` and matched all 24 expected verdicts with zero invocation errors. The 20 baseline cases retained their previous prompts. In the four new cases the judge rejected chronology alone, a different recording and a historical peak, and accepted an older event explicitly tied to continuing demand. This measures the fixed cases only.
+
+## Amendment (2026-12-29) on Most played coverage
+
+Prioritize the countries with the fewest active cards in their top N. Choose the recording that reaches the most of those countries, then count that pick in every top N where it appears before choosing again. This spreads a small batch across charts even when several hits share the same audience. Each run starts from active cards so an unsuccessful draft earns no lasting credit.
+
+This replaces breadth as the first ordering rule in Queue. Breadth and Local Gem status still break ties, followed by best rank and track key. Eligible movers and Local Gems outside every top N follow the upper charts. The evidence and retry rules stay the same.
