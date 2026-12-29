@@ -1941,6 +1941,26 @@ describe('ChartScreen playlist playback', () => {
     expect(urlNow()).toBe(chartPath(PL_CODE, SONGS_CHART, 'only_here'));
   });
 
+  test('returning to a country abandons its earlier pending playlist selection', async () => {
+    followHistoryWrites();
+    const release = holdReads();
+    const { browseTo } = browsing();
+    await openChart(PL_FIRST_LABEL);
+
+    await browseTo(DRAW_1);
+    await browseTo(PL_CODE);
+    await release();
+
+    expect(selectedTab()).toBe('Top Songs');
+    expect(urlNow()).toBe(chartPath(PL_CODE, SONGS_CHART));
+
+    const reads = vi.mocked(fetch).mock.calls.length;
+    await openChart(PL_FIRST_LABEL);
+
+    expect(selectedTab()).toBe(PL_FIRST_LABEL);
+    expect(vi.mocked(fetch).mock.calls.length).toBe(reads);
+  });
+
   test('a chart opened while an arrival is read replaces it in the URL', async () => {
     followHistoryWrites();
     const release = holdReads();
