@@ -118,6 +118,9 @@ export const AUTHORITY_ALLOWLIST = new Set([
   'filmcompanion.in',
   'bollywoodhungama.com',
   'dawn.com',
+  // Caribbean.
+  'dancehallmag.com',
+  'jamaicaobserver.com',
   // Latin America & Iberia.
   'remezcla.com',
   'indierocks.mx',
