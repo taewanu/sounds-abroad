@@ -46,6 +46,7 @@ export interface AudioState {
   volumeAdjustable: boolean;
   lastError: AudioError | null;
   endedSignal: number;
+  pauseSignal: number;
   // The most recent skip's direction, nonced so a repeated direction still
   // reads as a fresh change. Null until the first skip, so a mount or a
   // non-skip track change never carries a direction.
@@ -84,6 +85,10 @@ export function createAudioStore(factory: AudioEngineFactory = createBrowserAudi
   let playToken = 0;
 
   return createStore<AudioState>()((set, get) => {
+    function setPaused() {
+      set((state) => ({ isPlaying: false, pauseSignal: state.pauseSignal + 1 }));
+    }
+
     function getEngine(): AudioEngine {
       if (engine) return engine;
       engine = factory();
@@ -97,7 +102,7 @@ export function createAudioStore(factory: AudioEngineFactory = createBrowserAudi
         setPlaybackState('playing');
       });
       engine.addEventListener('pause', () => {
-        set({ isPlaying: false });
+        if (get().isPlaying) setPaused();
         setPlaybackState('paused');
       });
       engine.addEventListener('ended', () => {
@@ -178,6 +183,7 @@ export function createAudioStore(factory: AudioEngineFactory = createBrowserAudi
       volumeAdjustable: true,
       lastError: null,
       endedSignal: 0,
+      pauseSignal: 0,
       lastStep: null,
       setCurrentMode: (mode) => set({ currentMode: mode }),
       signalStep: (dir) =>
@@ -197,7 +203,7 @@ export function createAudioStore(factory: AudioEngineFactory = createBrowserAudi
               state.currentChartRef === location.chartRef));
         if (isCurrent && state.isPlaying) {
           a.pause();
-          set({ isPlaying: false });
+          setPaused();
           trackEvent('preview_paused', {
             country: state.currentCountryCode ?? 'unknown',
             rank: track.rank,
@@ -241,7 +247,7 @@ export function createAudioStore(factory: AudioEngineFactory = createBrowserAudi
         // Pause without clearing currentTrack, used on deeplink handoff so the
         // mini player stays (resumable) and no `ended` fires (auto-advance halts).
         getEngine().pause();
-        set({ isPlaying: false });
+        setPaused();
       },
       stop: () => {
         const a = getEngine();
