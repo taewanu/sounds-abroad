@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
 
 import { CommentarySchema, type Commentary } from '../../src/lib/chart-schema';
-import type { CommentaryStore } from '../../src/lib/commentary-store';
+import { DEFAULT_LANG, type CommentaryStore } from '../../src/lib/commentary-store';
 import { assertObjectStoreEnv } from '../lib/object-store';
 import { isActiveCard } from './active-card';
 import { judgeWithCodex, fetchSourceText, groundEntry } from './ground';
@@ -36,6 +36,7 @@ if (!parsed.ok) {
 function missingCards(store: CommentaryStore, live: CommentaryStore, now: Date) {
   return Object.fromEntries(
     Object.entries(store).filter(([key, card]) => {
+      if (!key.startsWith(DEFAULT_LANG + ':') || !key.includes('|')) return false;
       if (Date.parse(card.generatedAt) > now.getTime() || !isActiveCard(key, card, now))
         return false;
       if (!Object.hasOwn(live, key)) return true;

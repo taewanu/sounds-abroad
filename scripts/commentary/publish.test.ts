@@ -11,7 +11,9 @@ import { COMMENTARY_PATHNAME } from './upload-commentary';
 
 vi.mock('../lib/object-store');
 vi.mock('./ground');
-vi.mock('./withdrawn.json', () => ({ default: { withdrawn: ['2026-12-21T00:00:00Z'] } }));
+vi.mock('./withdrawn.json', () => ({
+  default: { 'en:artist|withdrawn': ['2026-12-21T00:00:00Z'] },
+}));
 vi.mock('./publisher-lock', () => ({ lockPublisher: () => ({ [Symbol.dispose]() {} }) }));
 
 const now = new Date('2026-12-22T00:00:00Z');
@@ -34,7 +36,14 @@ beforeEach(() => {
   vi.setSystemTime(now);
   vi.stubGlobal('process', { ...process, argv: ['node', 'publish', '--fill', file] });
   vi.mocked(getJsonSnapshot).mockImplementation(async (path) => ({
-    value: path === COMMENTARY_PATHNAME ? { kept: active, expired, unknown: { legacy: true } } : {},
+    value:
+      path === COMMENTARY_PATHNAME
+        ? {
+            'en:artist|kept': active,
+            'en:artist|expired': expired,
+            'en:artist|unknown': { legacy: true },
+          }
+        : {},
     etag: 'version',
   }));
   vi.mocked(groundEntry).mockResolvedValue({ grounded: true, reason: 'Supported.' });
@@ -49,7 +58,16 @@ afterEach(() => {
 });
 
 test('fill checks only missing or inactive keys and preserves current and unrecognized records', async () => {
-  writeFileSync(file, JSON.stringify({ kept: card, unknown: card, expired: card, added: card }));
+  writeFileSync(
+    file,
+    JSON.stringify({
+      'en:artist|kept': card,
+      'en:artist|unknown': card,
+      'en:artist|expired': card,
+      'en:artist|added': card,
+      constructor: card,
+    }),
+  );
   await import('./publish');
   expect(groundEntry).toHaveBeenCalledTimes(2);
   expect(copyObject).toHaveBeenCalledOnce();
@@ -58,10 +76,10 @@ test('fill checks only missing or inactive keys and preserves current and unreco
   expect(Object.keys(PublishesStoreSchema.parse(JSON.parse(ledger)))).toHaveLength(2);
   expect([storePath, version]).toEqual([COMMENTARY_PATHNAME, 'version']);
   expect(JSON.parse(store)).toMatchObject({
-    kept: active,
-    unknown: { legacy: true },
-    expired: card,
-    added: card,
+    'en:artist|kept': active,
+    'en:artist|unknown': { legacy: true },
+    'en:artist|expired': card,
+    'en:artist|added': card,
   });
 });
 
@@ -69,10 +87,10 @@ test('fill skips active keys, expired, withdrawn and future revisions without wr
   writeFileSync(
     file,
     JSON.stringify({
-      kept: card,
-      stale: expired,
-      withdrawn: { ...card, generatedAt: '2026-12-21T00:00:00Z' },
-      future: { ...card, generatedAt: '2026-12-23T00:00:00Z' },
+      'en:artist|kept': card,
+      'en:artist|stale': expired,
+      'en:artist|withdrawn': { ...card, generatedAt: '2026-12-21T00:00:00Z' },
+      'en:artist|future': { ...card, generatedAt: '2026-12-23T00:00:00Z' },
     }),
   );
   await import('./publish');
@@ -88,7 +106,7 @@ test('fill cannot be combined with replacement', async () => {
 });
 
 test('a card that expires during verification never reaches the ledger or store', async () => {
-  writeFileSync(file, JSON.stringify({ added: card }));
+  writeFileSync(file, JSON.stringify({ 'en:artist|added': card }));
   vi.mocked(groundEntry).mockImplementationOnce(async () => {
     vi.setSystemTime(new Date('2027-01-05T00:00:00Z'));
     return { grounded: true, reason: 'Supported.' };
@@ -101,8 +119,8 @@ test('a card that expires during verification never reaches the ledger or store'
 
 test('an explicit correction can still replace an active card', async () => {
   process.argv = ['node', 'publish', file];
-  writeFileSync(file, JSON.stringify({ kept: card }));
+  writeFileSync(file, JSON.stringify({ 'en:artist|kept': card }));
   await import('./publish');
   const [, [, store]] = vi.mocked(putJson).mock.calls;
-  expect(JSON.parse(store)).toMatchObject({ kept: card });
+  expect(JSON.parse(store)).toMatchObject({ 'en:artist|kept': card });
 });
