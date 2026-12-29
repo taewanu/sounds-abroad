@@ -23,8 +23,12 @@ export async function dispatchCrawl(
   if (!recent.ok) {
     throw new Error(`Listing crawl runs failed: ${recent.status} ${await recent.text()}`);
   }
-  const { total_count } = (await recent.json()) as { total_count: number };
-  if (total_count > 0) {
+  const runs = (await recent.json()) as { total_count?: unknown } | null;
+  const count = runs?.total_count;
+  if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) {
+    throw new Error('Listing crawl runs returned an invalid run count');
+  }
+  if (count > 0) {
     console.warn(`Skipped: a crawl run was created at or after ${since}.`);
     return 'skipped';
   }
