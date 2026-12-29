@@ -1,6 +1,6 @@
 import { COUNTRIES } from './countries';
 import type { LatLon } from './country-label-point';
-import { type CountryRings, unwrapLongitudes } from './country-outlines';
+import { type CountryRings, isInsideRing, unwrapLongitudes } from './country-outlines';
 
 interface IndexedRing {
   points: [number, number][];
@@ -59,19 +59,9 @@ export function countryAt(index: readonly IndexedCountry[], { lat, lon }: LatLon
       // Shifting by whole turns moves the point into the ring's unwrapped frame.
       const x = lon - Math.round((lon - ring.midLon) / 360) * 360;
       if (x < ring.minLon || x > ring.maxLon) continue;
-      if (crossesOddly(ring.points, x, lat)) inside = !inside;
+      if (isInsideRing(ring.points, x, lat)) inside = !inside;
     }
     if (inside) return code;
   }
   return null;
-}
-
-function crossesOddly(ring: [number, number][], x: number, y: number): boolean {
-  let odd = false;
-  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
-    const [xi, yi] = ring[i];
-    const [xj, yj] = ring[j];
-    if (yi > y !== yj > y && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) odd = !odd;
-  }
-  return odd;
 }

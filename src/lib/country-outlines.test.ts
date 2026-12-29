@@ -5,7 +5,7 @@ import type { GeometryCollection, Topology } from 'topojson-specification';
 import { expect, test } from 'vitest';
 
 import { COUNTRIES } from './countries';
-import { buildCountryOutlines, unwrapLongitudes } from './country-outlines';
+import { buildCountryOutlines, isInsideRing, unwrapLongitudes } from './country-outlines';
 
 const realTopology = JSON.parse(
   readFileSync(join(process.cwd(), 'public/data/countries-50m.json'), 'utf-8'),
@@ -136,5 +136,26 @@ test('buildCountryOutlines rings entries are [lon, lat] pairs within valid range
       expect(lat).toBeGreaterThanOrEqual(-90);
       expect(lat).toBeLessThanOrEqual(90);
     }
+  }
+});
+
+test('ring containment handles concave outlines and either winding order', () => {
+  const outline: [number, number][] = [
+    [0, 0],
+    [4, 0],
+    [4, 4],
+    [3, 4],
+    [3, 1],
+    [1, 1],
+    [1, 4],
+    [0, 4],
+    [0, 0],
+  ];
+
+  for (const ring of [outline, [...outline].reverse()]) {
+    expect(isInsideRing(ring, 0.5, 2)).toBe(true);
+    expect(isInsideRing(ring, 3.5, 2)).toBe(true);
+    expect(isInsideRing(ring, 2, 2)).toBe(false);
+    expect(isInsideRing(ring, 5, 2)).toBe(false);
   }
 });
