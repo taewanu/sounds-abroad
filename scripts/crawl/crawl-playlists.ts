@@ -5,9 +5,10 @@ import type {
 } from '../../src/lib/chart-schema';
 import { spotifySearchUrl } from '../../src/lib/spotify-search-url';
 import type { ApplePlaylist } from './apple-playlists';
-import { batchIds, ItunesLookupError, type LookupTally } from './itunes-lookup';
+import type { LookupTally } from './itunes-lookup';
 import type { BatchLookup } from './lookup-retry';
 import { PlaylistPageError, type PlaylistTrack } from './playlist-page';
+import { resolvePreviewUrls } from './preview-urls';
 
 /**
  * Share of a country's page fetches that may fail before the run stops treating
@@ -55,35 +56,6 @@ export function isContractBroken(
   return pageFailures / pagesAttempted > share;
 }
 
-/** Resolves a set of track ids to their preview URLs, keyed by id. */
-async function resolvePreviewUrls(
-  ids: readonly string[],
-  cc: string,
-  lookupTracks: BatchLookup,
-  tally: LookupTally,
-  signal?: AbortSignal,
-): Promise<Map<string, string>> {
-  const previewUrls = new Map<string, string>();
-  tally.requested += ids.length;
-
-  for (const batch of batchIds(ids)) {
-    signal?.throwIfAborted();
-    try {
-      for (const [id, result] of await lookupTracks(batch, cc)) {
-        previewUrls.set(id, result.previewUrl);
-      }
-    } catch (err) {
-      if (!(err instanceof ItunesLookupError)) throw err;
-      console.warn(
-        `[crawl ${cc}] playlist lookup ${err.kind} for ${batch.length} ids: ${err.message}`,
-      );
-    }
-  }
-
-  tally.resolved += previewUrls.size;
-  return previewUrls;
-}
-
 /**
  * Builds one country's playlist axis: scrapes the selected playlists, resolves
  * their previews, and returns the metadata for the chart selector alongside
@@ -101,7 +73,6 @@ export async function crawlCountryPlaylists(
   const byId = new Map<string, Playlist>();
   const files: PlaylistFile[] = [];
   const failedIds: string[] = [];
-  const lookups: LookupTally = { requested: 0, resolved: 0 };
 
   const scraped: { playlist: ApplePlaylist; tracks: PlaylistTrack[] }[] = [];
   for (let i = 0; i < selected.length; i += PAGE_CONCURRENCY) {
@@ -126,11 +97,11 @@ export async function crawlCountryPlaylists(
   }
 
   const ids = new Set(scraped.flatMap((s) => s.tracks.map((t) => t.id)));
-  const previewUrls = await resolvePreviewUrls(
+  const { previews, lookups } = await resolvePreviewUrls(
     [...ids],
     cc,
     deps.lookupTracks,
-    lookups,
+    'playlist lookup',
     deps.signal,
   );
 
@@ -139,7 +110,7 @@ export async function crawlCountryPlaylists(
       rank: track.rank,
       name: track.name,
       artist: track.artist,
-      previewUrl: previewUrls.get(track.id) ?? null,
+      previewUrl: previews.get(track.id) ?? null,
       artworkUrl: track.artworkUrl,
       appleUrl: track.appleUrl,
       spotifyUrl: spotifySearchUrl(track.name, track.artist),
