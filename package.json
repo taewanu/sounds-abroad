@@ -26,6 +26,7 @@
     "commentary:run": "tsx scripts/commentary/run.ts",
     "commentary:draft": "tsx --env-file=.env.local scripts/commentary/draft-batch.ts",
     "commentary:fill": "tsx scripts/commentary/publish.ts --fill",
+    "commentary:fill:local": "tsx --env-file=.env.local scripts/commentary/publish.ts --fill",
     "commentary:publish": "tsx --env-file=.env.local scripts/commentary/publish.ts",
     "commentary:judge-eval": "tsx scripts/commentary/judge-eval.ts",
     "prepare": "vp config --no-agent"
