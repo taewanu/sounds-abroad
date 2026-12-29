@@ -166,7 +166,10 @@ export function useChartTracks(
   // where a read landing just after the country changed still read as wanted.
   const shownCountryRef = useRef(countryCode);
   useLayoutEffect(() => {
-    shownCountryRef.current = countryCode;
+    if (shownCountryRef.current !== countryCode) {
+      latestRequest.current += 1;
+      shownCountryRef.current = countryCode;
+    }
   }, [countryCode]);
 
   // A read is stale once the listener has asked for another chart, left the
