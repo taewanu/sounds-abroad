@@ -75,6 +75,7 @@ export async function draftBatch(
 ) {
   const generatedAt = new Date().toISOString();
 
+  let draftFailures = 0;
   const candidates: CommentaryStore = {};
   const noStatedCauseKeys: string[] = [];
   const answeredBy: Record<string, AnsweredBy> = {};
@@ -82,6 +83,7 @@ export async function draftBatch(
     console.log(`  drafting "${item.name}" by ${item.artist}...`);
     const result = await draftEntry(item, generatedAt, drafter);
     if (!result) {
+      draftFailures++;
       console.warn(`    could not draft (malformed or research failed); skipping.`);
       continue;
     }
@@ -126,6 +128,7 @@ export async function draftBatch(
     generatedAt,
     published,
     dropped: gateDrops,
+    draftFailures,
     judgeCalls,
     judgeFailures: dropped.filter((drop) => drop.judgeFailed).length,
     sourceLimitedKeys: dropped.filter((drop) => drop.sourceLimited).map(({ key }) => key),

@@ -1,4 +1,8 @@
-import { afterEach, beforeEach, expect, test, vi } from 'vitest';
+import { mkdtempSync, rmdirSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
 import type { DraftReply, DraftClient } from '../../src/lib/drafting';
 import type { GroundingClient } from '../../src/lib/grounding';
@@ -7,9 +11,15 @@ import { copyObject, getJson, getJsonSnapshot, putJson } from '../lib/object-sto
 import { draftBatch, publishBatch, selectBatch } from './batch';
 import { DROPS_PATHNAME, DropsStoreSchema, type DropsStore } from './drops';
 import { fetchSourceText, SOURCE_LIMIT } from './ground';
+import { lockPublisher } from './publisher-lock';
 import { PUBLISHES_PATHNAME, PublishesStoreSchema, type PublishesStore } from './publishes';
+import { scheduledRun } from './scheduled';
 import { COMMENTARY_PATHNAME } from './upload-commentary';
 
+vi.mock('node:os', async (original) => ({
+  ...(await original<typeof import('node:os')>()),
+  homedir: vi.fn(),
+}));
 vi.mock('../lib/object-store');
 vi.mock('../crawl/published-charts');
 vi.mock('./ground', async (original) => ({
@@ -319,5 +329,106 @@ test('a batch with only limited sources records just the deferral without judgin
   expect(putJson).toHaveBeenCalledExactlyOnceWith(DROPS_PATHNAME, expect.any(String), null);
   expect(JSON.parse(vi.mocked(putJson).mock.calls[0][1])).toEqual({
     'en:artist|track': { attempts: 0, reasons: [], sourceLimitedAt: batch.generatedAt },
+  });
+});
+
+describe('scheduled publication', () => {
+  beforeEach(() => {
+    const home = mkdtempSync(join(tmpdir(), 'commentary-test-'));
+    vi.mocked(homedir).mockReturnValue(home);
+    return () => rmdirSync(home);
+  });
+
+  test('a manual writer blocks selection and research until it releases the lock', async () => {
+    {
+      using _lock = lockPublisher();
+      expect(await scheduledRun([], drafter, judge)).toMatchObject({ status: 'lock', writes: 0 });
+      expect(fetchPublishedCharts).not.toHaveBeenCalled();
+      expect(drafter).not.toHaveBeenCalled();
+    }
+    expect(await scheduledRun([], drafter, judge)).toMatchObject({
+      status: 'ok',
+      published: 1,
+      writes: 3,
+    });
+  });
+
+  test('rejects overrides and caps the batch even when more tracks qualify', async () => {
+    expect(await scheduledRun(['--limit', '10'], drafter, judge)).toMatchObject({
+      status: 'configuration',
+    });
+    expect(fetchPublishedCharts).not.toHaveBeenCalled();
+    const charts = await fetchPublishedCharts('fixture');
+    if (!charts) throw new Error('Missing fixture.');
+    const [first] = charts.countries.aa.tracks;
+    charts.countries.aa.tracks = Array.from({ length: 6 }, (_, i) => ({
+      ...first,
+      name: String(i),
+      rank: i + 1,
+    }));
+    drafter.mockResolvedValue({ outcome: 'no-stated-cause', model: 'drafter' });
+    expect(await scheduledRun([], drafter, judge)).toMatchObject({
+      status: 'ok',
+      selected: 5,
+      noCause: 5,
+      published: 0,
+      writes: 1,
+    });
+    expect(drafter).toHaveBeenCalledTimes(5);
+    expect(judge).not.toHaveBeenCalled();
+  });
+
+  test('an empty queue succeeds while failed research leaves the queue untouched', async () => {
+    drafter.mockRejectedValue(new Error('offline'));
+    expect(await scheduledRun([], drafter, judge)).toMatchObject({
+      status: 'research',
+      draftFailures: 1,
+      writes: 0,
+    });
+    vi.mocked(getJson).mockImplementation(async (key) =>
+      key === DROPS_PATHNAME ? { 'en:artist|track': { attempts: 2, reasons: [] } } : null,
+    );
+    expect(await scheduledRun([], drafter, judge)).toMatchObject({
+      status: 'ok',
+      selected: 0,
+      writes: 0,
+    });
+    expect(putJson).not.toHaveBeenCalled();
+  });
+
+  test('reports an unavailable judge without consuming attempts or publishing', async () => {
+    judge.mockRejectedValue(new Error('offline'));
+    const result = await scheduledRun([], drafter, judge);
+    expect(result).toMatchObject({
+      status: 'research',
+      judgeCalls: 1,
+      judgeFailures: 1,
+      published: 0,
+      writes: 0,
+    });
+    expect(putJson).not.toHaveBeenCalled();
+  });
+
+  test('reports partial research failure without discarding a verified card', async () => {
+    await raiseNewTrack();
+    drafter.mockRejectedValueOnce(new Error('offline'));
+    expect(await scheduledRun([], drafter, judge)).toMatchObject({
+      status: 'partial',
+      selected: 2,
+      draftFailures: 1,
+      published: 1,
+      writes: 3,
+    });
+  });
+
+  test('a failed final write reports no publication, omits diagnostics and releases the lock', async () => {
+    vi.mocked(putJson).mockImplementation(async (key) => {
+      if (key === COMMENTARY_PATHNAME) throw new Error('private detail');
+      return key;
+    });
+    const result = await scheduledRun([], drafter, judge);
+    expect(result).toMatchObject({ status: 'publication', published: 0, writes: 2 });
+    expect(JSON.stringify(result)).not.toContain('private detail');
+    using _lock = lockPublisher();
   });
 });

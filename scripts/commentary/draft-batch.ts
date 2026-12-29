@@ -2,6 +2,7 @@ import { assertObjectStoreEnv } from '../lib/object-store';
 import { draftBatch, publishBatch, selectBatch } from './batch';
 import { draftWithCodex } from './draft';
 import { judgeWithCodex } from './ground';
+import { lockPublisher } from './publisher-lock';
 
 assertObjectStoreEnv('Run via: pnpm commentary:draft.');
 
@@ -16,6 +17,7 @@ if (!Number.isInteger(limit) || limit < 1) {
 }
 const grep = flagValue('--grep')?.toLowerCase();
 
+using _lock = lockPublisher();
 const selection = await selectBatch({ limit, grep });
 const batch = await draftBatch(selection.selected, draftWithCodex, judgeWithCodex);
 let writes = 0;
