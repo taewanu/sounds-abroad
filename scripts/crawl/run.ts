@@ -26,10 +26,11 @@ import {
   type CountryPlaylistsResult,
 } from './crawl-playlists';
 import { DATA_CACHE_ENTRY_CAP, DATA_CACHE_TARGET_SIZE } from './data-cache-entry';
-import { batchIds, ItunesLookupError, type LookupTally } from './itunes-lookup';
+import type { LookupTally } from './itunes-lookup';
 import type { BatchLookup } from './lookup-retry';
 import type { PlaylistTrack } from './playlist-page';
 import { countPlaylistSpread, selectLocalPlaylists } from './playlist-selection';
+import { resolvePreviewUrls } from './preview-urls';
 import { SpotifyResolveError, type SpotifyResolver } from './spotify-resolve';
 import type { Throttle } from './throttle';
 
@@ -160,33 +161,6 @@ async function spotifyUrlFor(
   }
 }
 
-async function previewUrlsFor(
-  ids: readonly string[],
-  cc: string,
-  lookupTracks: BatchLookup,
-  signal?: AbortSignal,
-): Promise<{ previews: Map<string, string>; lookups: LookupTally }> {
-  const previews = new Map<string, string>();
-
-  for (const batch of batchIds(ids)) {
-    signal?.throwIfAborted();
-    try {
-      const resolved = await lookupTracks(batch, cc);
-      for (const [id, result] of resolved) {
-        previews.set(id, result.previewUrl);
-      }
-    } catch (err) {
-      if (!(err instanceof ItunesLookupError)) throw err;
-      console.warn(`[crawl ${cc}] lookup ${err.kind} for ${batch.length} ids: ${err.message}`);
-    }
-  }
-
-  return {
-    previews,
-    lookups: { requested: ids.length, resolved: previews.size },
-  };
-}
-
 const baseMarketCodes = new Set(BASE_COUNTRIES.map(({ code }) => code));
 
 export async function crawlCountry(deps: CrawlCountryDeps): Promise<CrawlCountryResult> {
@@ -208,10 +182,11 @@ export async function crawlCountry(deps: CrawlCountryDeps): Promise<CrawlCountry
 
   deps.signal?.throwIfAborted();
   const [{ previews, lookups }, spotifyUrls] = await Promise.all([
-    previewUrlsFor(
+    resolvePreviewUrls(
       rssTracks.map((rss) => rss.id),
       cc,
       lookupTracks,
+      'lookup',
       deps.signal,
     ),
     Promise.all(rssTracks.map((rss) => spotifyUrlFor(rss.name, rss.artist, cc, spotify))),

@@ -2,7 +2,7 @@ import { expect, test, vi } from 'vitest';
 
 import type { ApplePlaylist } from './apple-playlists';
 import { crawlCountryPlaylists, isContractBroken, type PlaylistAxisDeps } from './crawl-playlists';
-import type { LookupResult } from './itunes-lookup';
+import { ItunesLookupError, LOOKUP_BATCH_MAX, type LookupResult } from './itunes-lookup';
 import type { BatchLookup } from './lookup-retry';
 import { PlaylistPageError, type PlaylistTrack } from './playlist-page';
 
@@ -254,4 +254,47 @@ test('still resolves the survivors when one page failed', async () => {
 
   expect(result.failedIds).toEqual(['pl.a']);
   expect(lookupTracks.mock.calls[0][0]).toEqual(['t1']);
+});
+
+test('keeps previews from a successful batch after an earlier lookup fails', async () => {
+  const tracks = Array.from({ length: LOOKUP_BATCH_MAX + 1 }, (_, i) =>
+    scrapedTrack(`track-${i}`, i + 1),
+  );
+  const lookupTracks = vi.fn<BatchLookup>(async (ids, cc) => {
+    if (ids.length === LOOKUP_BATCH_MAX) {
+      throw new ItunesLookupError(ids, cc, 'http', '503');
+    }
+    return new Map(ids.map((id) => [id, { id, previewUrl: `https://preview/${id}.m4a` }]));
+  });
+  const deps = makeDeps({ lookupTracks, fetchPlaylistPage: async () => tracks });
+
+  const result = await crawlCountryPlaylists('kr', [applePlaylist('pl.a')], deps, now);
+
+  expect(lookupTracks.mock.calls.map(([ids]) => ids.length)).toEqual([LOOKUP_BATCH_MAX, 1]);
+  expect(result.lookups).toEqual({ requested: tracks.length, resolved: 1 });
+  expect(
+    result.files[0].tracks.slice(0, LOOKUP_BATCH_MAX).every((t) => t.previewUrl === null),
+  ).toBe(true);
+  expect(result.files[0].tracks.at(-1)?.previewUrl).toBe(
+    `https://preview/${tracks.at(-1)?.id}.m4a`,
+  );
+});
+
+test('does not start another lookup batch after aborting', async () => {
+  const controller = new AbortController();
+  const tracks = Array.from({ length: LOOKUP_BATCH_MAX + 1 }, (_, i) =>
+    scrapedTrack(`track-${i}`, i + 1),
+  );
+  const lookupTracks = vi.fn<BatchLookup>(async () => {
+    controller.abort();
+    return new Map();
+  });
+  const deps = makeDeps({
+    signal: controller.signal,
+    lookupTracks,
+    fetchPlaylistPage: async () => tracks,
+  });
+
+  await expect(crawlCountryPlaylists('kr', [applePlaylist('pl.a')], deps, now)).rejects.toThrow();
+  expect(lookupTracks).toHaveBeenCalledTimes(1);
 });
