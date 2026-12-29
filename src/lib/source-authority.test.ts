@@ -18,6 +18,16 @@ test('findSourceViolations passes two reputable sources', () => {
   expect(findSourceViolations(entry(sources))).toEqual([]);
 });
 
+test.each([
+  'https://www.dancehallmag.com/about/editorial-standards',
+  'https://www.jamaicaobserver.com/editorial-code-conduct/',
+])('regional reporting at %s needs a second source', (source) => {
+  expect(findSourceViolations(entry([source])).map(({ rule }) => rule)).toEqual([
+    'too-few-sources',
+  ]);
+  expect(findSourceViolations(entry([source, 'https://www.officialcharts.com/']))).toEqual([]);
+});
+
 test('findSourceViolations flags a denylisted lyrics domain', () => {
   const sources = ['https://www.billboard.com/music/a', 'https://www.azlyrics.com/lyrics/b'];
 
