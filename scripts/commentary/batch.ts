@@ -17,8 +17,17 @@ import { backupCommentary, readLiveCommentary, uploadCommentary } from './upload
 import { uploadDrops } from './upload-drops';
 import { computeWorklist, type WorklistItem } from './worklist';
 
+export class JudgeOutage extends Error {}
+export class PreviousChartUnavailable extends Error {}
+
+interface BatchOptions {
+  requireConfiguredPrevious?: boolean;
+  onWrite?: () => void;
+}
+
 export async function selectBatch(
   filter: { limit: number; grep?: string } | { keys: Set<string> },
+  options: BatchOptions = {},
 ) {
   const chartsUrl = process.env.CHARTS_BLOB_URL;
   if (!chartsUrl) {
@@ -30,7 +39,11 @@ export async function selectBatch(
     throw new Error(`Could not read published charts.`);
   }
 
-  const previous = await loadPreviousCharts(process.env.CHARTS_PREV_BLOB_URL);
+  const previousUrl = process.env.CHARTS_PREV_BLOB_URL;
+  const previous = await loadPreviousCharts(previousUrl);
+  if (options.requireConfiguredPrevious && previousUrl && !previous) {
+    throw new PreviousChartUnavailable();
+  }
 
   const existing = await readForUpdate(readLiveCommentary);
 
@@ -149,7 +162,7 @@ export async function publishBatch(
     noStatedCauseKeys,
     answeredBy,
   }: Awaited<ReturnType<typeof draftBatch>>,
-  onWrite?: () => void,
+  options: BatchOptions = {},
 ) {
   const keys = [
     ...Object.keys(published),
@@ -165,9 +178,12 @@ export async function publishBatch(
   }
 
   // Another publisher can change the worklist during research.
-  const { selected, existing, priorDrops, priorPublishes } = await selectBatch({
-    keys: new Set(original.map((item) => item.key)),
-  });
+  const { selected, existing, priorDrops, priorPublishes } = await selectBatch(
+    {
+      keys: new Set(original.map((item) => item.key)),
+    },
+    options,
+  );
   if (
     new Set(keys).size !== keys.length ||
     keys.some((key) => !selected.some((item) => item.key === key))
@@ -177,7 +193,7 @@ export async function publishBatch(
 
   async function write(operation: Promise<string>) {
     const url = await operation;
-    onWrite?.();
+    options.onWrite?.();
     return url;
   }
 
@@ -198,7 +214,7 @@ export async function publishBatch(
   const survivors = Object.keys(published).length;
   const noCause = noStatedCauseKeys.length;
   if (judgeFailures && judgeFailures === judgeCalls) {
-    throw new Error('All judge calls failed. Other completed outcomes were recorded.');
+    throw new JudgeOutage('All judge calls failed. Other completed outcomes were recorded.');
   }
   if (survivors === 0) {
     console.log(

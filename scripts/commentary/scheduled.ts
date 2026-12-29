@@ -1,7 +1,13 @@
 import type { DraftClient } from '../../src/lib/drafting';
 import type { GroundingClient } from '../../src/lib/grounding';
 import { assertObjectStoreEnv } from '../lib/object-store';
-import { draftBatch, publishBatch, selectBatch } from './batch';
+import {
+  draftBatch,
+  publishBatch,
+  selectBatch,
+  JudgeOutage,
+  PreviousChartUnavailable,
+} from './batch';
 import { lockPublisher } from './publisher-lock';
 
 export async function scheduledRun(args: string[], draft: DraftClient, judge: GroundingClient) {
@@ -23,7 +29,8 @@ export async function scheduledRun(args: string[], draft: DraftClient, judge: Gr
     report.status = 'lock';
     using _lock = lockPublisher();
     report.status = 'selection';
-    const { selected } = await selectBatch({ limit: 5 });
+    const options = { requireConfiguredPrevious: true, onWrite: () => report.writes++ };
+    const { selected } = await selectBatch({ limit: 5 }, options);
     report.selected = selected.length;
     report.status = 'research';
     const batch = await draftBatch(selected, draft, judge);
@@ -37,10 +44,12 @@ export async function scheduledRun(args: string[], draft: DraftClient, judge: Gr
       return report;
     }
     report.status = 'publication';
-    await publishBatch(selected, batch, () => report.writes++);
+    await publishBatch(selected, batch, options);
     report.published = Object.keys(batch.published).length;
     report.status = 'release';
-  } catch {
+  } catch (error) {
+    if (error instanceof PreviousChartUnavailable) report.status = 'previous';
+    if (error instanceof JudgeOutage) report.status = 'partial';
     return report;
   }
   report.status = report.draftFailures || report.judgeFailures ? 'partial' : 'ok';

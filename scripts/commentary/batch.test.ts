@@ -91,7 +91,7 @@ async function prepare(limit = 1) {
 
 async function run(limit = 1) {
   const { selected, batch } = await prepare(limit);
-  await publishBatch(selected, batch, onWrite);
+  await publishBatch(selected, batch, { onWrite });
   return batch;
 }
 
@@ -394,6 +394,34 @@ describe('scheduled publication', () => {
       writes: 0,
     });
     expect(putJson).not.toHaveBeenCalled();
+  });
+
+  test.each([1, 2])('fails closed when configured previous chart read %i fails', async (failAt) => {
+    vi.stubEnv('CHARTS_PREV_BLOB_URL', 'previous');
+    const current = await fetchPublishedCharts('fixture');
+    let reads = 0;
+    vi.mocked(fetchPublishedCharts).mockImplementation(async (url) =>
+      url === 'previous' && ++reads === failAt ? null : current,
+    );
+    expect(await scheduledRun([], drafter, judge)).toMatchObject({
+      status: 'previous',
+      published: 0,
+      writes: 0,
+    });
+    expect(putJson).not.toHaveBeenCalled();
+  });
+
+  test('a judge outage after a completed search reports partial results', async () => {
+    await raiseNewTrack();
+    drafter.mockResolvedValueOnce({ outcome: 'no-stated-cause', model: 'drafter' });
+    judge.mockRejectedValue(new Error('offline'));
+    expect(await scheduledRun([], drafter, judge)).toMatchObject({
+      status: 'partial',
+      noCause: 1,
+      judgeFailures: 1,
+      published: 0,
+      writes: 1,
+    });
   });
 
   test('reports an unavailable judge without consuming attempts or publishing', async () => {

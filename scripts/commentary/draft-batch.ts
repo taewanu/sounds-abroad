@@ -22,7 +22,7 @@ const selection = await selectBatch({ limit, grep });
 const batch = await draftBatch(selection.selected, draftWithCodex, judgeWithCodex);
 let writes = 0;
 try {
-  await publishBatch(selection.selected, batch, () => writes++);
+  await publishBatch(selection.selected, batch, { onWrite: () => writes++ });
 } finally {
   console.log(
     `Judge calls: ${batch.judgeCalls}. Judge failures: ${batch.judgeFailures}. Completed writes: ${writes}.`,
