@@ -367,6 +367,24 @@ test.each([1, 2, 3])(
   },
 );
 
+test.each([-1, 1])('a duplicate mouse move preserves momentum in direction %i', (direction) => {
+  const x = 40 * direction;
+  const drag = [down(1, 0, 0), move(1, x, 0, 10), move(1, x, 0, 12)];
+  const released = run(initGestureState(START), [...drag, up(1, x, 0, 13, 'right')]);
+  expect(released.state.mode).toBe('fling');
+  expect(landings(released.commands)).toEqual([]);
+  const next = run(released.state, frames(1)).state;
+  expect((released.state.az - next.az) * direction).toBeGreaterThan(0);
+});
+
+test('duplicate mouse moves cannot extend the release window after a pause', () => {
+  const end = 10 + RELEASE_STILL_MS + 1;
+  const drag = [down(1, 0, 0), move(1, 40, 0, 10), move(1, 40, 0, end - 1)];
+  const dragged = run(initGestureState(START), drag).state;
+  const released = run(dragged, [up(1, 40, 0, end, 'right')]);
+  expect(landings(released.commands)).toEqual([dragged.dragTarget?.code]);
+});
+
 test('a pause does not suppress the next fast mouse swipe', () => {
   const events = [
     down(1, 0, 0),

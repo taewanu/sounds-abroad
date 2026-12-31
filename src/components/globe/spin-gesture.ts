@@ -366,6 +366,8 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       }
       const dx = event.x - s.lastX;
       const dy = event.y - s.lastY;
+      // Only actual movement can change or refresh the mouse release velocity.
+      if (s.hover.owner?.pointerType === 'mouse' && dx === 0 && dy === 0) break;
       const dt = Math.max(1, event.t - s.lastT);
       let gain = DRAG_RAD_PER_PX * cfg.sensitivity;
       if (s.hover.owner?.pointerType === 'mouse') {
