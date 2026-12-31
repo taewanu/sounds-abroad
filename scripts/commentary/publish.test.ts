@@ -7,10 +7,15 @@ import { afterAll, afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { copyObject, getJsonSnapshot, putJson } from '../lib/object-store';
 import { groundEntry } from './ground';
 import { PUBLISHES_PATHNAME, PublishesStoreSchema } from './publishes';
+import { repairWithCodex } from './repair';
 import { COMMENTARY_PATHNAME } from './upload-commentary';
 
 vi.mock('../lib/object-store');
 vi.mock('./ground');
+vi.mock('./repair', async (original) => ({
+  ...(await original<typeof import('./repair')>()),
+  repairWithCodex: vi.fn(),
+}));
 vi.mock('./withdrawn.json', () => ({
   default: { 'en:artist|withdrawn': ['2026-12-21T00:00:00Z'] },
 }));
@@ -124,3 +129,44 @@ test('an explicit correction can still replace an active card', async () => {
   const [, [, store]] = vi.mocked(putJson).mock.calls;
   expect(JSON.parse(store)).toMatchObject({ 'en:artist|kept': card });
 });
+
+test('manual fills can publish a narrowed card only after a fresh grounded judgment', async () => {
+  const original = { ...card, detail: 'The film premiered worldwide.' };
+  writeFileSync(file, JSON.stringify({ 'en:artist|added': original }));
+  const rejudge = vi
+    .fn()
+    .mockResolvedValue({ grounded: true, reason: 'Supported.', model: 'second judge' });
+  vi.mocked(groundEntry).mockResolvedValueOnce({
+    grounded: false,
+    reason: 'The audience is not stated.',
+    substantiveRejection: true,
+    rejection: { sourceText: 'The film drew listeners to the single.', rejudge },
+  });
+  vi.mocked(repairWithCodex).mockResolvedValue({
+    revision: { lead: card.lead, tag: card.tag, detail: null },
+  });
+  await import('./publish');
+  expect(rejudge).toHaveBeenCalledExactlyOnceWith({ ...card, detail: undefined });
+  const [, [, store]] = vi.mocked(putJson).mock.calls;
+  expect(JSON.parse(store)).toMatchObject({ 'en:artist|added': card });
+  expect(JSON.parse(store)).not.toHaveProperty(['en:artist|added', 'detail']);
+});
+
+test.each([[], ['--replace']])(
+  'intentional corrections and replacements are never rewritten (%j)',
+  async (...args) => {
+    process.argv = ['node', 'publish', ...args.flat(), file];
+    writeFileSync(file, JSON.stringify({ 'en:artist|kept': card }));
+    const rejudge = vi.fn();
+    vi.mocked(groundEntry).mockResolvedValueOnce({
+      grounded: false,
+      reason: 'Unsupported.',
+      substantiveRejection: true,
+      rejection: { sourceText: 'Source.', rejudge },
+    });
+    await expect(import('./publish')).rejects.toThrow('No entries cleared');
+    expect(repairWithCodex).not.toHaveBeenCalled();
+    expect(rejudge).not.toHaveBeenCalled();
+    expect(putJson).not.toHaveBeenCalled();
+  },
+);

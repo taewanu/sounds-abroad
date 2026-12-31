@@ -14,6 +14,7 @@ import { DROPS_PATHNAME, DropsStoreSchema, type DropsStore } from './drops';
 import { fetchSourceText, SOURCE_LIMIT } from './ground';
 import { lockPublisher } from './publisher-lock';
 import { PUBLISHES_PATHNAME, PublishesStoreSchema, type PublishesStore } from './publishes';
+import { repairWithCodex } from './repair';
 import { scheduledRun } from './scheduled';
 import { COMMENTARY_PATHNAME } from './upload-commentary';
 
@@ -22,6 +23,10 @@ vi.mock('node:os', async (original) => ({
   homedir: vi.fn(),
 }));
 vi.mock('../lib/object-store');
+vi.mock('./repair', async (original) => ({
+  ...(await original<typeof import('./repair')>()),
+  repairWithCodex: vi.fn(),
+}));
 vi.mock('../crawl/published-charts');
 vi.mock('./ground', async (original) => ({
   ...(await original<typeof import('./ground')>()),
@@ -70,6 +75,7 @@ beforeEach(() => {
     return { value, etag: value === null ? null : 'current-version' };
   });
   drafter.mockResolvedValue(card);
+  vi.mocked(repairWithCodex).mockResolvedValue({ revision: null });
   vi.mocked(fetchSourceText).mockResolvedValue('The single came out with the film.');
   judge.mockResolvedValue({
     status: 'grounded',
@@ -226,6 +232,129 @@ test('a rejected judgment updates the drop ledger without touching the live card
   );
 });
 
+test('a grounded narrowing replaces the draft and keeps its metadata', async () => {
+  drafter.mockResolvedValue({ ...card, detail: 'It debuted before the premiere.' });
+  judge
+    .mockResolvedValueOnce({ status: 'ungrounded', reason: 'Debut timing is unstated.' })
+    .mockResolvedValueOnce({ status: 'grounded', reason: 'Supported.', model: 'final judge' });
+  vi.mocked(repairWithCodex).mockResolvedValue({
+    revision: { lead: card.lead!, tag: card.tag!, detail: null },
+  });
+
+  const { batch, selected } = await prepare();
+  const key = selected[0].key;
+  expect(batch.published[key]).toEqual({
+    lead: card.lead,
+    tag: card.tag,
+    sources: card.sources,
+    claim: 'why-charting',
+    detail: undefined,
+    generatedAt: batch.generatedAt,
+  });
+  expect(vi.mocked(repairWithCodex)).toHaveBeenCalledOnce();
+  expect(vi.mocked(repairWithCodex).mock.calls[0][0]).toContain('Debut timing is unstated.');
+  expect(fetchSourceText).toHaveBeenCalledTimes(2);
+  expect(judge).toHaveBeenCalledTimes(2);
+  expect(judge.mock.calls[1][0]).toContain('<original-claim>');
+  expect(judge.mock.calls[1][0]).toContain('Reject any changed recording, new fact');
+  expect(judge.mock.calls[0][0].split('<source-text>')[1]).toBe(
+    judge.mock.calls[1][0].split('<source-text>')[1],
+  );
+  expect(batch).toMatchObject({
+    judgeCalls: 2,
+    repairCalls: 1,
+    repairFailures: 0,
+    judgeFailures: 0,
+    dropped: [],
+  });
+  expect(batch.answeredBy[key]).toEqual({ drafter: 'drafter', judge: 'final judge' });
+  await publishBatch(selected, batch);
+  const body = vi.mocked(putJson).mock.calls.find(([path]) => path === COMMENTARY_PATHNAME)?.[1];
+  expect(JSON.parse(body!)).not.toHaveProperty([key, 'detail']);
+});
+
+test('another editorial rejection spends one gate attempt without a second repair', async () => {
+  judge.mockResolvedValue({ status: 'ungrounded', reason: 'The timing is unstated.' });
+  vi.mocked(repairWithCodex).mockResolvedValue({
+    revision: { lead: 'The single came out with the premiere.', tag: 'film release', detail: null },
+  });
+  const batch = await run();
+  expect(batch).toMatchObject({ judgeCalls: 2, repairCalls: 1, judgeFailures: 0, published: {} });
+  const ledger = DropsStoreSchema.parse(JSON.parse(vi.mocked(putJson).mock.calls[0][1]));
+  expect(ledger['en:artist|track']).toMatchObject({ attempts: 1 });
+});
+
+test('an unavailable rejudge defers the track without spending a gate attempt', async () => {
+  judge
+    .mockResolvedValueOnce({ status: 'ungrounded', reason: 'Unsupported qualifier.' })
+    .mockResolvedValueOnce({ status: 'error', reason: 'Offline.' });
+  vi.mocked(repairWithCodex).mockResolvedValue({
+    revision: { lead: 'The single came out with the film.', tag: 'film release', detail: null },
+  });
+
+  const { batch, selected } = await prepare();
+  expect(batch).toMatchObject({
+    judgeCalls: 2,
+    repairCalls: 1,
+    judgeFailures: 1,
+    dropped: [],
+    published: {},
+  });
+  await expect(publishBatch(selected, batch)).rejects.toThrow('Judge failed');
+  expect(putJson).not.toHaveBeenCalled();
+});
+
+test('a repair invocation failure retains one completed editorial rejection', async () => {
+  judge.mockResolvedValue({ status: 'ungrounded', reason: 'Unsupported qualifier.' });
+  vi.mocked(repairWithCodex).mockRejectedValue(new Error('Offline'));
+  const batch = await run();
+  expect(batch).toMatchObject({
+    judgeCalls: 1,
+    repairCalls: 1,
+    repairFailures: 1,
+    judgeFailures: 0,
+    published: {},
+  });
+  expect(batch.dropped).toEqual([
+    { key: 'en:artist|track', reasons: ['grounding: Unsupported qualifier.'] },
+  ]);
+});
+
+test.each([
+  { status: 'uncertain', reason: 'Ambiguous.' },
+  { status: 'ungrounded', reason: '' },
+  { status: 'error', reason: 'Offline.' },
+])('does not repair a non-substantive judgment (%j)', async (verdict) => {
+  judge.mockResolvedValue(verdict);
+  const { batch } = await prepare();
+  expect(batch.repairCalls).toBe(0);
+  expect(judge).toHaveBeenCalledOnce();
+  expect(repairWithCodex).not.toHaveBeenCalled();
+});
+
+test('does not repair when any original citation failed to load', async () => {
+  vi.mocked(fetchSourceText).mockResolvedValueOnce(null);
+  judge.mockResolvedValue({ status: 'ungrounded', reason: 'Insufficient evidence.' });
+  const { batch } = await prepare();
+  expect(batch.repairCalls).toBe(0);
+  expect(judge).toHaveBeenCalledOnce();
+  expect(repairWithCodex).not.toHaveBeenCalled();
+});
+
+test('a proposed revision containing lyric-shaped text fails the local gate before rejudging', async () => {
+  judge.mockResolvedValue({ status: 'ungrounded', reason: 'Unsupported qualifier.' });
+  vi.mocked(repairWithCodex).mockResolvedValue({
+    revision: {
+      lead: 'The hook repeats "na na na la la oh oh my my my".',
+      tag: 'film release',
+      detail: null,
+    },
+  });
+  const { batch } = await prepare();
+  expect(batch).toMatchObject({ judgeCalls: 1, repairCalls: 1, published: {} });
+  expect(batch.dropped).toHaveLength(1);
+});
+
 async function raiseNewTrack() {
   const charts = await fetchPublishedCharts('fixture');
   if (!charts) throw new Error('Missing fixture.');
@@ -344,6 +473,7 @@ test('a limited source lets the next single-track batch advance without charging
   judge.mockResolvedValueOnce({ status: 'ungrounded', reason: 'Insufficient evidence.' });
   const first = await run();
   expect(first.generatedAt).toBe(started.toISOString());
+  expect(repairWithCodex).not.toHaveBeenCalled();
   expect(ledger[deferred]).toEqual({ ...prior, sourceLimitedAt: recorded.toISOString() });
   expect(putJson).toHaveBeenCalledExactlyOnceWith(
     DROPS_PATHNAME,

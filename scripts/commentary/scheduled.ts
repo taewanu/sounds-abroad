@@ -56,6 +56,8 @@ export async function scheduledRun(args: string[], draft: DraftClient, judge: Gr
     selected: 0,
     draftFailures: 0,
     judgeCalls: 0,
+    repairCalls: 0,
+    repairFailures: 0,
     judgeFailures: 0,
     dropped: 0,
     deferred: 0,
@@ -80,6 +82,8 @@ export async function scheduledRun(args: string[], draft: DraftClient, judge: Gr
     report.status = 'research';
     const batch = await draftBatch(selected, draft, judge);
     report.judgeCalls = batch.judgeCalls;
+    report.repairCalls = batch.repairCalls;
+    report.repairFailures = batch.repairFailures;
     report.judgeFailures = batch.judgeFailures;
     report.dropped = batch.dropped.length;
     report.deferred = batch.sourceLimitedKeys.length;
@@ -102,6 +106,9 @@ export async function scheduledRun(args: string[], draft: DraftClient, judge: Gr
     }
     return report;
   }
-  report.status = report.draftFailures || report.judgeFailures || report.stale ? 'partial' : 'ok';
+  report.status =
+    report.draftFailures || report.judgeFailures || report.repairFailures || report.stale
+      ? 'partial'
+      : 'ok';
   return report;
 }

@@ -12,6 +12,7 @@ import { loadPreviousCharts } from './previous-charts';
 import { publishStore } from './publish-store';
 import { preparePublication, readPublishes, uploadPublishes } from './publishes';
 import { readForUpdate } from './read-for-update';
+import { repairWithCodex } from './repair';
 import { routeStore } from './route';
 import { backupCommentary, readLiveCommentary, uploadCommentary } from './upload-commentary';
 import { uploadDrops } from './upload-drops';
@@ -137,7 +138,13 @@ export async function draftBatch(
       trackKey,
     );
 
-  const { published, dropped, judgedBy } = await routeStore(candidates, { ground });
+  const { published, dropped, judgedBy, repairCalls, repairFailures } = await routeStore(
+    candidates,
+    {
+      ground,
+      repair: repairWithCodex,
+    },
+  );
   for (const [key, judge] of Object.entries(judgedBy)) {
     answeredBy[key] = { ...answeredBy[key], judge };
   }
@@ -152,6 +159,8 @@ export async function draftBatch(
     dropped: gateDrops,
     draftFailures,
     judgeCalls,
+    repairCalls,
+    repairFailures,
     judgeFailures: dropped.filter((drop) => drop.judgeFailed).length,
     sourceLimitedKeys: dropped.filter((drop) => drop.sourceLimited).map(({ key }) => key),
     noStatedCauseKeys,

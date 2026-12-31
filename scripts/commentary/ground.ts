@@ -93,11 +93,18 @@ export interface GroundEntryDeps {
   judge: GroundingClient;
 }
 
+export interface GroundEntryVerdict extends GroundingVerdict {
+  rejection?: {
+    sourceText: string;
+    rejudge: (revised: Commentary) => Promise<GroundingVerdict>;
+  };
+}
+
 export async function groundEntry(
   entry: Commentary,
   deps: GroundEntryDeps,
   trackKey: string,
-): Promise<GroundingVerdict> {
+): Promise<GroundEntryVerdict> {
   // One refused citation disqualifies the whole card even if other sources support it.
   for (const url of entry.sources) {
     try {
@@ -136,6 +143,30 @@ export async function groundEntry(
         ...verdict,
         sourceLimited: true,
         reason: 'Citation read limit reached. No attempt charged.',
+      };
+    }
+    if (
+      verdict.substantiveRejection &&
+      combined.ok &&
+      texts.every((text) => typeof text === 'string')
+    ) {
+      const sourceText = combined.sourceText;
+      return {
+        ...verdict,
+        rejection: {
+          sourceText,
+          async rejudge(revised) {
+            try {
+              return await gradeGrounding(revised, sourceText, deps.judge, movement, entry);
+            } catch {
+              return {
+                grounded: false,
+                judgeFailed: true,
+                reason: 'Grounding judge failed; dropping the card.',
+              };
+            }
+          },
+        },
       };
     }
     return verdict;

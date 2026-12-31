@@ -31,5 +31,7 @@ if (!track) {
   if (!passed && !batch.dropped.length && !batch.noStatedCauseKeys.length) {
     throw new Error(batch.judgeFailures ? 'Judge failed.' : 'Research failed.');
   }
-  console.log(`Judge calls: ${batch.judgeCalls}. Passed: ${passed}. Nothing published.`);
+  console.log(
+    `Judge calls: ${batch.judgeCalls}. Repair calls: ${batch.repairCalls}. Repair failures: ${batch.repairFailures}. Passed: ${passed}. Nothing published.`,
+  );
 }

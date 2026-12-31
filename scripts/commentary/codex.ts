@@ -58,7 +58,11 @@ function readAnswer<T>(stdout: string, schema: z.ZodType<T>, research: boolean) 
   }
 }
 
-export async function runCodex<T>(prompt: string, schema: z.ZodType<T>, role: 'draft' | 'judge') {
+export async function runCodex<T>(
+  prompt: string,
+  schema: z.ZodType<T>,
+  role: 'draft' | 'judge' | 'repair',
+) {
   const store = z
     .enum(['file', 'keyring', 'auto'])
     .parse(process.env.COMMENTARY_AUTH_STORE ?? 'file');
