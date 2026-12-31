@@ -2,7 +2,6 @@ import type { ChartFile } from '../../src/lib/chart-schema';
 import { DEFAULT_LANG, commentaryKey, isBakeable } from '../../src/lib/commentary-store';
 import type { DraftClient } from '../../src/lib/drafting';
 import type { GroundingClient } from '../../src/lib/grounding';
-import { assertObjectStoreEnv } from '../lib/object-store';
 import {
   draftBatch,
   publishBatch,
@@ -11,6 +10,7 @@ import {
   PreviousChartUnavailable,
   StaleBatch,
 } from './batch';
+import { assertPublisherConfiguration } from './publisher-config';
 import { lockPublisher } from './publisher-lock';
 import { parseRunLimit } from './schedule-config';
 
@@ -68,7 +68,7 @@ export async function scheduledRun(args: string[], draft: DraftClient, judge: Gr
     const limit = parseRunLimit(args);
     if (limit === null || !process.env.CHARTS_BLOB_URL) return report;
     report.limit = limit;
-    assertObjectStoreEnv('Configure the local publisher.');
+    assertPublisherConfiguration();
     report.status = 'lock';
     using _lock = lockPublisher();
     report.status = 'selection';

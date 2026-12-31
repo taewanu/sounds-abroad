@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir } from 'node:os';
+import { mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir, userInfo } from 'node:os';
 import { dirname, isAbsolute, join, sep } from 'node:path';
 
 import { parseScheduleArgs, scheduleCalendar } from './schedule-config';
+import { publisherReadiness, shellCommand } from './schedule-readiness';
 
 const config = parseScheduleArgs(process.argv.slice(2));
 if (!config)
@@ -45,11 +46,28 @@ const path = [
   '/usr/sbin',
   '/sbin',
 ].join(':');
+const user = userInfo().username;
+const environment = {
+  PATH: path,
+  HOME: home,
+  USER: user,
+  LOGNAME: user,
+  NODE_ENV: 'production' as const,
+};
+const preflight = { cwd: root, env: environment, stdio: 'ignore' as const };
+try {
+  execFileSync(pnpm, ['--version'], preflight);
+  execFileSync(codex, ['--version'], preflight);
+} catch {
+  throw new Error(
+    'pnpm and Codex must run with the scheduled PATH. Select persistent executable installations before scheduling.',
+  );
+}
 const agent = {
   Label: label,
   ProgramArguments: [pnpm, '--silent', 'commentary:run:local', '--limit', String(config.limit)],
   WorkingDirectory: root,
-  EnvironmentVariables: { PATH: path },
+  EnvironmentVariables: environment,
   StartCalendarInterval: calendar,
   StandardOutPath: join(logs, 'runs.jsonl'),
   StandardErrorPath: join(logs, 'errors.log'),
@@ -59,6 +77,27 @@ const xml = execFileSync('/usr/bin/plutil', ['-convert', 'xml1', '-o', '-', '-']
   input: JSON.stringify(agent),
 });
 execFileSync('/usr/bin/plutil', ['-lint', '-'], { input: xml });
+const checkCommand = shellCommand([
+  '/usr/bin/env',
+  '-i',
+  ...Object.entries(environment).map(([key, value]) => `${key}=${value}`),
+  'COMMENTARY_SCHEDULE_PREFLIGHT=1',
+  pnpm,
+  '--silent',
+  'commentary:run:local',
+  '--check-config',
+  path,
+]);
+const installCommand = shellCommand([
+  pnpm,
+  '--silent',
+  'commentary:schedule',
+  '--limit',
+  String(config.limit),
+  '--runs-per-day',
+  String(config.runsPerDay),
+  '--install',
+]);
 console.log(
   JSON.stringify({
     calendar,
@@ -71,9 +110,15 @@ console.log(
     plistValid: true,
   }),
 );
-if (!config.install) process.exit(0);
-if (!statSync(join(root, '.env.local'), { throwIfNoEntry: false })?.isFile()) {
-  throw new Error('Provide existing local publisher settings in this checkout before installing.');
+if (!config.install) {
+  console.log(`${checkCommand} | ${installCommand}`);
+  process.exit(0);
+}
+const marker = process.stdin.isTTY ? '' : readFileSync(0, 'utf8').trim();
+if (!/^[a-f0-9]{64}$/.test(marker) || marker !== publisherReadiness(root, path)) {
+  throw new Error(
+    'Run the activation command from the schedule dry run. The local publisher configuration must pass first.',
+  );
 }
 mkdirSync(agents, { recursive: true });
 mkdirSync(logs, { recursive: true, mode: 0o700 });
