@@ -193,6 +193,16 @@ test('a newly exhausted key cannot be published from an earlier selection', asyn
   expect(putJson).not.toHaveBeenCalled();
 });
 
+test.each(['en:artist|track', 'en:artist|unselected'])(
+  'rejects duplicate or unselected outcomes before writing',
+  async (key) => {
+    const { selected, batch } = await prepare();
+    batch.noStatedCauseKeys.push(key);
+    await expect(publishBatch(selected, batch)).rejects.toThrow('original selection');
+    expect(putJson).not.toHaveBeenCalled();
+  },
+);
+
 test('a failed final upload reports only completed writes and never claims publication', async () => {
   vi.mocked(putJson).mockImplementation(async (key) => {
     if (key === COMMENTARY_PATHNAME) throw new Error('offline');
@@ -455,6 +465,49 @@ describe('scheduled publication', () => {
       writes: 1,
     });
     expect(drafter).toHaveBeenCalledTimes(8);
+  });
+
+  test.each(['card', 'no-stated-cause'] as const)(
+    'records only eligible outcomes when a %s key leaves the worklist during research',
+    async (outcome) => {
+      await raiseNewTrack();
+      const charts = await fetchPublishedCharts('fixture');
+      if (!charts) throw new Error('Missing fixture.');
+      drafter.mockImplementationOnce(async () => {
+        charts.countries.aa.tracks = charts.countries.aa.tracks.filter(
+          ({ name }) => name !== 'Arrival',
+        );
+        return outcome === 'card' ? card : { outcome, model: 'drafter' };
+      });
+      expect(await scheduledRun(['--limit', '8'], drafter, judge)).toMatchObject({
+        status: 'partial',
+        selected: 2,
+        stale: 1,
+        published: 1,
+        writes: 3,
+      });
+      expect(putJson).toHaveBeenCalledWith(DROPS_PATHNAME, '{}', null);
+      const upload = vi.mocked(putJson).mock.calls.find(([path]) => path === COMMENTARY_PATHNAME);
+      expect(upload?.[1]).toContain('en:artist|track');
+      expect(upload?.[1]).not.toContain('en:artist|arrival');
+    },
+  );
+
+  test('reports an entirely stale batch without spending attempts', async () => {
+    drafter.mockImplementation(async () => {
+      vi.mocked(getJson).mockImplementation(async (key) =>
+        key === DROPS_PATHNAME ? { 'en:artist|track': { attempts: 2, reasons: [] } } : null,
+      );
+      return card;
+    });
+    expect(await scheduledRun([], drafter, judge)).toMatchObject({
+      status: 'partial',
+      selected: 1,
+      stale: 1,
+      published: 0,
+      writes: 0,
+    });
+    expect(putJson).not.toHaveBeenCalled();
   });
 
   test('an empty queue succeeds while failed research leaves the queue untouched', async () => {

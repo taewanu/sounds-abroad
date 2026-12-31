@@ -14,15 +14,18 @@ export function parseRunLimit(args: string[]): number | null {
 }
 
 export function parseScheduleArgs(args: string[]) {
-  const install = args.includes('--install');
-  const flags = args.filter((arg) => arg !== '--install');
+  let install = false;
   const limitArgs: string[] = [];
   let runsPerDay = 1;
   let runsSpecified = false;
-  if (args.length - flags.length > 1) return null;
-  for (let i = 0; i < flags.length; i += 2) {
-    const flag = flags[i];
-    const value = flags[i + 1];
+  for (let i = 0; i < args.length; i++) {
+    const flag = args[i];
+    if (flag === '--install') {
+      if (install) return null;
+      install = true;
+      continue;
+    }
+    const value = args[++i];
     if (!value) return null;
     if (flag === '--limit' && !limitArgs.length) limitArgs.push(flag, value);
     else if (flag === '--runs-per-day' && !runsSpecified) {

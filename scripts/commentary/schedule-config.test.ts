@@ -25,6 +25,8 @@ test('the installer requires an explicit install flag and caps scheduled work', 
     ['--limit', '51'],
     ['--install', '--install'],
     ['--limit', '3', '--limit', '9'],
+    ['--limit', '--install', '5'],
+    ['--runs-per-day', '--install', '2'],
   ]) {
     expect(parseScheduleArgs(args)).toBeNull();
   }

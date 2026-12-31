@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, sep } from 'node:path';
 
@@ -72,6 +72,9 @@ console.log(
   }),
 );
 if (!config.install) process.exit(0);
+if (!statSync(join(root, '.env.local'), { throwIfNoEntry: false })?.isFile()) {
+  throw new Error('Provide existing local publisher settings in this checkout before installing.');
+}
 mkdirSync(agents, { recursive: true });
 mkdirSync(logs, { recursive: true, mode: 0o700 });
 writeFileSync(plist, xml, { flag: 'wx', mode: 0o600 });

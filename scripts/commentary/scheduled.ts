@@ -1,15 +1,15 @@
 import type { ChartFile } from '../../src/lib/chart-schema';
-import { DEFAULT_LANG, commentaryKey } from '../../src/lib/commentary-store';
+import { DEFAULT_LANG, commentaryKey, isBakeable } from '../../src/lib/commentary-store';
 import type { DraftClient } from '../../src/lib/drafting';
 import type { GroundingClient } from '../../src/lib/grounding';
 import { assertObjectStoreEnv } from '../lib/object-store';
-import { isActiveCard } from './active-card';
 import {
   draftBatch,
   publishBatch,
   selectBatch,
   JudgeOutage,
   PreviousChartUnavailable,
+  StaleBatch,
 } from './batch';
 import { lockPublisher } from './publisher-lock';
 import { parseRunLimit } from './schedule-config';
@@ -27,7 +27,7 @@ function publishedCoverage(current: ChartFile) {
     for (const [index, row] of rows.entries()) {
       const key = commentaryKey(DEFAULT_LANG, row.artist, row.name);
       const card = row.commentary;
-      if (!card || !isActiveCard(key, card, snapshotAt)) continue;
+      if (!card || !isBakeable(card, snapshotAt)) continue;
       keys.add(key);
       texts.add(JSON.stringify([card.lead, card.detail ?? '', card.tag]));
       if (index < country.tracks.length && row.rank <= 10) {
@@ -61,6 +61,7 @@ export async function scheduledRun(args: string[], draft: DraftClient, judge: Gr
     deferred: 0,
     noCause: 0,
     published: 0,
+    stale: 0,
     writes: 0,
   };
   try {
@@ -88,14 +89,19 @@ export async function scheduledRun(args: string[], draft: DraftClient, judge: Gr
       return report;
     }
     report.status = 'publication';
-    await publishBatch(selected, batch, options);
-    report.published = Object.keys(batch.published).length;
+    const outcome = await publishBatch(selected, batch, options);
+    report.published = outcome.published;
+    report.stale = outcome.stale;
     report.status = 'release';
   } catch (error) {
     if (error instanceof PreviousChartUnavailable) report.status = 'previous';
     if (error instanceof JudgeOutage) report.status = 'partial';
+    if (error instanceof StaleBatch) {
+      report.status = 'partial';
+      report.stale = error.stale;
+    }
     return report;
   }
-  report.status = report.draftFailures || report.judgeFailures ? 'partial' : 'ok';
+  report.status = report.draftFailures || report.judgeFailures || report.stale ? 'partial' : 'ok';
   return report;
 }
