@@ -38,6 +38,14 @@ function failedDeterministic(entry: Commentary, checks: Omit<GateChecks, 'ground
   return failed;
 }
 
+function wordingChanged(original: Commentary, revised: Commentary): boolean {
+  const normalize = (text?: string) =>
+    (text ?? '').normalize('NFKC').trim().replace(/\s+/g, ' ').toLowerCase();
+  return (['lead', 'detail', 'tag'] as const).some(
+    (field) => normalize(original[field]) !== normalize(revised[field]),
+  );
+}
+
 export async function routeStore(store: CommentaryStore, deps: RouteDeps): Promise<RouteResult> {
   const published: CommentaryStore = {};
   const dropped: DropRecord[] = [];
@@ -77,8 +85,20 @@ export async function routeStore(store: CommentaryStore, deps: RouteDeps): Promi
             if (parsed.success) {
               const revised = parsed.data;
               const checks = deterministicChecks(revised);
-              if (failedDeterministic(revised, checks).length === 0) {
+              if (
+                wordingChanged(entry, revised) &&
+                failedDeterministic(revised, checks).length === 0
+              ) {
+                const originalReason = verdict.reason;
                 verdict = await rejection.rejudge(revised);
+                if (verdict.grounded) {
+                  console.log(
+                    `Narrowed "${key}" after grounding rejected the original: ${originalReason}`,
+                  );
+                  console.log(`  Accepted lead: ${revised.lead}`);
+                  if (revised.detail) console.log(`  Accepted detail: ${revised.detail}`);
+                  console.log(`  Accepted tag: ${revised.tag}`);
+                }
                 candidate = revised;
                 det = checks;
               }

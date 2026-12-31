@@ -2,7 +2,7 @@ import { mkdtempSync, rmdirSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 
 import { CommentarySchema } from '../../src/lib/chart-schema';
 import type { DraftReply, DraftClient } from '../../src/lib/drafting';
@@ -233,6 +233,8 @@ test('a rejected judgment updates the drop ledger without touching the live card
 });
 
 test('a grounded narrowing replaces the draft and keeps its metadata', async () => {
+  const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  onTestFinished(() => log.mockRestore());
   drafter.mockResolvedValue({ ...card, detail: 'It debuted before the premiere.' });
   judge
     .mockResolvedValueOnce({ status: 'ungrounded', reason: 'Debut timing is unstated.' })
@@ -268,9 +270,26 @@ test('a grounded narrowing replaces the draft and keeps its metadata', async () 
     dropped: [],
   });
   expect(batch.answeredBy[key]).toEqual({ drafter: 'drafter', judge: 'final judge' });
+  expect(log).toHaveBeenCalledWith(
+    expect.stringContaining('grounding rejected the original: Debut timing is unstated.'),
+  );
+  expect(log).toHaveBeenCalledWith(`  Accepted lead: ${card.lead!}`);
+  expect(log).toHaveBeenCalledWith(`  Accepted tag: ${card.tag!}`);
   await publishBatch(selected, batch);
   const body = vi.mocked(putJson).mock.calls.find(([path]) => path === COMMENTARY_PATHNAME)?.[1];
   expect(JSON.parse(body!)).not.toHaveProperty([key, 'detail']);
+});
+
+test.each([
+  { lead: card.lead!, tag: card.tag!, detail: null },
+  { lead: '  A SINGLE  released with the film.  ', tag: 'Film Release', detail: ' ' },
+])('never rejudges unchanged wording (%j)', async (revision) => {
+  judge.mockResolvedValue({ status: 'ungrounded', reason: 'Unsupported.' });
+  vi.mocked(repairWithCodex).mockResolvedValue({ revision });
+  const { batch } = await prepare();
+  expect(batch).toMatchObject({ judgeCalls: 1, repairCalls: 1, repairFailures: 0, published: {} });
+  expect(batch.dropped).toHaveLength(1);
+  expect(judge).toHaveBeenCalledOnce();
 });
 
 test('another editorial rejection spends one gate attempt without a second repair', async () => {
