@@ -1,10 +1,11 @@
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
-import { homedir, tmpdir, userInfo } from 'node:os';
-import { dirname, isAbsolute, join, sep } from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { homedir, userInfo } from 'node:os';
+import { join } from 'node:path';
 
 import { parseScheduleArgs, scheduleCalendar } from './schedule-config';
 import { publisherReadiness, readReadinessMarker, shellCommand } from './schedule-readiness';
+import { persistentTools, selectScheduleTools } from './schedule-tools';
 
 const config = parseScheduleArgs(process.argv.slice(2));
 if (!config)
@@ -20,49 +21,20 @@ const plist = join(agents, `${label}.plist`);
 const logs = join(home, 'Library', 'Logs', label);
 const calendar = scheduleCalendar(config.runsPerDay);
 const maxDailyAttempts = config.limit * config.runsPerDay;
-function stableExecutable(name: string) {
-  const paths = execFileSync('/usr/bin/which', ['-a', name], { encoding: 'utf8' })
-    .trim()
-    .split('\n');
-  const temporary = realpathSync(tmpdir()) + sep;
-  const stable = paths.find((path) => {
-    if (!isAbsolute(path) || path.split(sep).includes('tmp')) return false;
-    const resolved = realpathSync(path);
-    return !resolved.startsWith(temporary) && !resolved.split(sep).includes('tmp');
-  });
-  if (!stable) throw new Error(`Install ${name} at a persistent path before scheduling.`);
-  return stable;
-}
-const pnpm = stableExecutable('pnpm');
-const codex = stableExecutable('codex');
-const path = [
-  dirname(process.execPath),
-  dirname(pnpm),
-  dirname(codex),
-  '/opt/homebrew/bin',
-  '/usr/local/bin',
-  '/usr/bin',
-  '/bin',
-  '/usr/sbin',
-  '/sbin',
-].join(':');
 const user = userInfo().username;
-const environment = {
-  PATH: path,
-  HOME: home,
-  USER: user,
-  LOGNAME: user,
-  NODE_ENV: 'production' as const,
-};
-const preflight = { cwd: root, env: environment, stdio: 'ignore' as const };
-try {
-  execFileSync(pnpm, ['--version'], preflight);
-  execFileSync(codex, ['--version'], preflight);
-} catch {
-  throw new Error(
-    'pnpm and Codex must run with the scheduled PATH. Select persistent executable installations before scheduling.',
-  );
-}
+const account = { HOME: home, USER: user, LOGNAME: user, NODE_ENV: 'production' as const };
+const { pnpm, path } = selectScheduleTools(
+  persistentTools('pnpm'),
+  persistentTools('codex'),
+  (command, candidatePath) =>
+    spawnSync(command, ['--version'], {
+      cwd: root,
+      env: { ...account, PATH: candidatePath },
+      stdio: 'ignore',
+      timeout: 10_000,
+    }).status === 0,
+);
+const environment = { ...account, PATH: path };
 const agent = {
   Label: label,
   ProgramArguments: [pnpm, '--silent', 'commentary:run:local', '--limit', String(config.limit)],
