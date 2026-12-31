@@ -22,6 +22,7 @@ export function selectScheduleTools(
   managers: string[],
   clients: string[],
   runs: (command: string, path: string) => boolean,
+  resolveClient: (path: string) => string | undefined,
 ) {
   let foundManager = false;
   if (!clients.length) throw new Error('No persistent codex executable found on PATH.');
@@ -41,7 +42,7 @@ export function selectScheduleTools(
       ].join(':');
       if (!runs(pnpm, path)) continue;
       foundManager = true;
-      if (runs('codex', path)) return { pnpm, path };
+      if (resolveClient(path) === codex && runs('codex', path)) return { pnpm, path };
     }
   }
   const tool = foundManager ? 'codex' : 'pnpm';

@@ -33,6 +33,11 @@ const { pnpm, path } = selectScheduleTools(
       stdio: 'ignore',
       timeout: 10_000,
     }).status === 0,
+  (candidatePath) =>
+    spawnSync('/usr/bin/which', ['codex'], {
+      env: { ...account, PATH: candidatePath },
+      encoding: 'utf8',
+    }).stdout?.trimEnd(),
 );
 const environment = { ...account, PATH: path };
 const agent = {

@@ -8,6 +8,7 @@ test('a working client takes precedence over a broken shim beside the package ma
     ['/shims/codex', '/standalone/codex'],
     (command, path) =>
       command === '/shims/pnpm' || (command === 'codex' && path.includes('/standalone:/shims')),
+    (path) => path.split(':')[1] + '/codex',
   );
   expect(selected.path.split(':').slice(1, 3)).toEqual(['/standalone', '/shims']);
 });
@@ -17,13 +18,30 @@ test('a later package manager can launch when the first shim cannot', () => {
     ['/first/pnpm', '/second/pnpm'],
     ['/tools/codex'],
     (command) => command !== '/first/pnpm',
+    () => '/tools/codex',
   );
   expect(pnpm).toBe('/second/pnpm');
 });
 
 test('failure identifies the unusable tool', () => {
   const select = (works: string) =>
-    selectScheduleTools(['/bin/pnpm'], ['/bin/codex'], (command) => command === works);
+    selectScheduleTools(
+      ['/bin/pnpm'],
+      ['/bin/codex'],
+      (command) => command === works,
+      () => '/bin/codex',
+    );
   expect(() => select('codex')).toThrow('pnpm');
   expect(() => select('/bin/pnpm')).toThrow('codex');
+});
+
+test('a different executable earlier on the scheduled path cannot stand in for a vetted client', () => {
+  expect(() =>
+    selectScheduleTools(
+      ['/bin/pnpm'],
+      ['/tools/codex'],
+      () => true,
+      () => '/other/codex',
+    ),
+  ).toThrow('codex');
 });
