@@ -385,6 +385,19 @@ test('duplicate mouse moves cannot extend the release window after a pause', () 
   expect(landings(released.commands)).toEqual([dragged.dragTarget?.code]);
 });
 
+test.each([0, 40])('a stationary sample at %i px starts the next swipe interval', (x) => {
+  const events = [
+    down(1, 0, 0),
+    move(1, x, 0, 10),
+    move(1, x, 0, 500),
+    move(1, x + 40, 0, 510),
+    up(1, x + 40, 0, 511, 'right'),
+  ];
+  const { state } = run(initGestureState(START), events);
+  expect(state.mode).toBe('fling');
+  expect(state.vAz).toBeCloseTo(-flickToSpin(4));
+});
+
 test('a pause does not suppress the next fast mouse swipe', () => {
   const events = [
     down(1, 0, 0),

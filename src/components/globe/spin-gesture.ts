@@ -61,7 +61,8 @@ export interface GestureState {
   downY: number;
   lastX: number;
   lastY: number;
-  lastT: number;
+  lastSampleAt: number;
+  lastMovementAt: number;
   mouseMoves: readonly MouseMove[];
   vx: number;
   vy: number;
@@ -153,7 +154,8 @@ export function initGestureState(code: string): GestureState {
     downY: 0,
     lastX: 0,
     lastY: 0,
-    lastT: 0,
+    lastSampleAt: 0,
+    lastMovementAt: 0,
     mouseMoves: [],
     vx: 0,
     vy: 0,
@@ -341,7 +343,8 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       s.downY = event.y;
       s.lastX = event.x;
       s.lastY = event.y;
-      s.lastT = event.t;
+      s.lastSampleAt = event.t;
+      s.lastMovementAt = event.t;
       s.mouseMoves = [];
       s.vx = 0;
       s.vy = 0;
@@ -358,7 +361,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       if (cfg.readMode) {
         s.lastX = event.x;
         s.lastY = event.y;
-        s.lastT = event.t;
+        s.lastSampleAt = event.t;
         s.mouseMoves = [];
         s.vx = 0;
         s.vy = 0;
@@ -366,11 +369,15 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       }
       const dx = event.x - s.lastX;
       const dy = event.y - s.lastY;
-      // Only actual movement can change or refresh the mouse release velocity.
-      if (s.hover.owner?.pointerType === 'mouse' && dx === 0 && dy === 0) break;
-      const dt = Math.max(1, event.t - s.lastT);
+      const dt = Math.max(1, event.t - s.lastSampleAt);
+      s.lastSampleAt = event.t;
       let gain = DRAG_RAD_PER_PX * cfg.sensitivity;
       if (s.hover.owner?.pointerType === 'mouse') {
+        // A stationary sample starts the next interval without refreshing the last flick.
+        if (dx === 0 && dy === 0) {
+          s.mouseMoves = [];
+          break;
+        }
         const drag = mouseDrag({ dx, dy, dt }, s.mouseMoves);
         s.mouseMoves = dt > RELEASE_STILL_MS ? [] : drag.moves;
         s.vx = drag.vx;
@@ -386,7 +393,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
       }
       s.lastX = event.x;
       s.lastY = event.y;
-      s.lastT = event.t;
+      s.lastMovementAt = event.t;
       if (s.dragTarget !== null || !isTap({ x: s.downX, y: s.downY }, event)) {
         s.dragTarget = centredAt(s, cfg);
       }
@@ -412,7 +419,7 @@ export function reduce(state: GestureState, event: GestureEvent, cfg: GestureCon
         if (s.pointedCode === null) runStep(s, commands, cfg, event.side);
         else runPick(s, commands, cfg, s.pointedCode);
       } else {
-        const still = event.t - s.lastT > RELEASE_STILL_MS;
+        const still = event.t - s.lastMovementAt > RELEASE_STILL_MS;
         s.vAz = still ? 0 : -flickToSpin(s.vx) * cfg.sensitivity;
         s.vEl = still || cfg.horizontalLock ? 0 : flickToSpin(s.vy) * cfg.sensitivity;
         if (Math.hypot(s.vAz, s.vEl) > RELEASE_SPEED) {
