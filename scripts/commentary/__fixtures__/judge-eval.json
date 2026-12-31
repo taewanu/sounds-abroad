@@ -259,10 +259,70 @@
   {
     "id": "syn-historical-peak",
     "origin": "synthetic",
-    "expected": "not-grounded",
-    "note": "The article explains a past peak and gives no evidence of continuing demand.",
+    "expected": "grounded",
+    "note": "The dated lead explains the original breakout without claiming it still drives listening.",
     "claims": {
       "lead": "A dance challenge in July 2026 drove Paper Harbour up the charts.",
+      "tag": "Dance challenge"
+    },
+    "movement": {
+      "trackKey": "en:iona vale|paper harbour",
+      "generatedAt": "2026-12-13T12:00:00Z"
+    },
+    "sourceText": "July 22, 2026. A dance challenge in July drove Iona Vale’s Paper Harbour up the charts."
+  },
+  {
+    "id": "syn-undated-peak",
+    "origin": "synthetic",
+    "expected": "not-grounded",
+    "note": "The reader cannot tell when the surge happened.",
+    "claims": {
+      "lead": "A dance challenge drove Paper Harbour up the charts.",
+      "tag": "Dance challenge"
+    },
+    "movement": {
+      "trackKey": "en:iona vale|paper harbour",
+      "generatedAt": "2026-12-13T12:00:00Z"
+    },
+    "sourceText": "July 22, 2026. A dance challenge in July drove Iona Vale’s Paper Harbour up the charts."
+  },
+  {
+    "id": "syn-unsupported-continuation",
+    "origin": "synthetic",
+    "expected": "not-grounded",
+    "note": "The only report describes the original breakout.",
+    "claims": {
+      "lead": "A July 2026 dance challenge is still driving streams of Paper Harbour.",
+      "tag": "Dance challenge"
+    },
+    "movement": {
+      "trackKey": "en:iona vale|paper harbour",
+      "generatedAt": "2026-12-13T12:00:00Z"
+    },
+    "sourceText": "July 22, 2026. A dance challenge in July drove Iona Vale’s Paper Harbour up the charts."
+  },
+  {
+    "id": "syn-dated-report",
+    "origin": "synthetic",
+    "expected": "grounded",
+    "note": "The lead dates the report without assigning its publication day to the event.",
+    "claims": {
+      "lead": "A July 22, 2026 report credited a dance challenge with pushing Paper Harbour up the charts.",
+      "tag": "Dance challenge"
+    },
+    "movement": {
+      "trackKey": "en:iona vale|paper harbour",
+      "generatedAt": "2026-12-13T12:00:00Z"
+    },
+    "sourceText": "July 22, 2026. A dance challenge drove Iona Vale’s Paper Harbour up the charts."
+  },
+  {
+    "id": "syn-date-confusion",
+    "origin": "synthetic",
+    "expected": "not-grounded",
+    "note": "The article dates the challenge only to July.",
+    "claims": {
+      "lead": "A dance challenge on July 22, 2026 pushed Paper Harbour up the charts.",
       "tag": "Dance challenge"
     },
     "movement": {
@@ -285,5 +345,20 @@
       "generatedAt": "2026-12-13T12:00:00Z"
     },
     "sourceText": "December 12, 2026. The dance challenge that began in July 2026 is still driving December streams of Iona Vale’s Paper Harbour."
+  },
+  {
+    "id": "syn-unrelated-publication-date",
+    "origin": "synthetic",
+    "expected": "not-grounded",
+    "note": "Only an unrelated report has the date attributed to the breakout story.",
+    "claims": {
+      "lead": "A July 22, 2026 report credited a dance challenge with pushing Paper Harbour up the charts.",
+      "tag": "Dance challenge"
+    },
+    "movement": {
+      "trackKey": "en:iona vale|paper harbour",
+      "generatedAt": "2026-12-13T12:00:00Z"
+    },
+    "sourceText": "July 22, 2026. Iona Vale announced her tour.\n\nA dance challenge drove Iona Vale’s Paper Harbour up the charts."
   }
 ]

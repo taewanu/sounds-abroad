@@ -78,7 +78,9 @@ test('buildDraftPrompt holds the tag to what the sources state', () => {
 test('buildDraftPrompt asks for a dated cause, not a relative time', () => {
   const prompt = buildDraftPrompt(INPUT, TS);
 
-  expect(prompt).toContain('Date the cause with the date a source gives');
+  expect(prompt).toContain('explicitly attribute the account to a dated report');
+  expect(prompt).toContain('Avoid relative dates');
+  expect(prompt).not.toContain('Date the cause');
 });
 
 function rawDraft(overrides: Partial<RawDraft> = {}): RawDraft {
