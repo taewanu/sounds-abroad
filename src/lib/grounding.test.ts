@@ -55,7 +55,7 @@ test('gradeGrounding fails safe on an unrecognized status', async () => {
 
   const verdict = await gradeGrounding(CLAIMS, 'src', judge);
 
-  expect(verdict.grounded).toBe(false);
+  expect(verdict).toMatchObject({ grounded: false, judgeFailed: true });
 });
 
 test('gradeGrounding fails safe on a grounded judgment with no reason', async () => {
@@ -63,7 +63,7 @@ test('gradeGrounding fails safe on a grounded judgment with no reason', async ()
 
   const verdict = await gradeGrounding(CLAIMS, 'src', judge);
 
-  expect(verdict.grounded).toBe(false);
+  expect(verdict).toMatchObject({ grounded: false, judgeFailed: true });
   expect(verdict.reason.length).toBeGreaterThan(0);
 });
 

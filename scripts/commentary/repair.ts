@@ -8,9 +8,9 @@ import { runCodex } from './codex';
 export const RepairAnswerSchema = z.strictObject({
   revision: z
     .strictObject({
-      lead: z.string(),
-      detail: z.string().nullable(),
-      tag: z.string(),
+      lead: z.string().trim().min(1),
+      detail: z.string().trim().nullable(),
+      tag: z.string().trim().min(1),
     })
     .nullable(),
 });

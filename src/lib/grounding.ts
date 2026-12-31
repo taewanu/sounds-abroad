@@ -110,7 +110,9 @@ function interpretJudgment(raw: RawGroundingJudgment): GroundingVerdict {
   }
   return {
     grounded: false,
-    ...(status === 'error' ? { judgeFailed: true } : {}),
+    ...(!reason || !['grounded', 'ungrounded', 'uncertain'].includes(status)
+      ? { judgeFailed: true }
+      : {}),
     ...(status === 'ungrounded' && reason ? { substantiveRejection: true } : {}),
     reason: reason || `No usable judgment (status: ${status || 'missing'}).`,
     ...model,

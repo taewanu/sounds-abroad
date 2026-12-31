@@ -303,25 +303,33 @@ test('another editorial rejection spends one gate attempt without a second repai
   expect(ledger['en:artist|track']).toMatchObject({ attempts: 1 });
 });
 
-test('an unavailable rejudge defers the track without spending a gate attempt', async () => {
-  judge
-    .mockResolvedValueOnce({ status: 'ungrounded', reason: 'Unsupported qualifier.' })
-    .mockResolvedValueOnce({ status: 'error', reason: 'Offline.' });
-  vi.mocked(repairWithCodex).mockResolvedValue({
-    revision: { lead: 'The single came out with the film.', tag: 'film release', detail: null },
-  });
+test.each([
+  { status: 'error', reason: 'Offline.' },
+  { status: 'grounded', reason: ' ' },
+  { status: 'ungrounded', reason: '' },
+  { status: 'unknown', reason: 'Unsupported.' },
+])(
+  'an unusable rejudge defers the track without spending a gate attempt (%j)',
+  async (unusable) => {
+    judge
+      .mockResolvedValueOnce({ status: 'ungrounded', reason: 'Unsupported qualifier.' })
+      .mockResolvedValueOnce(unusable);
+    vi.mocked(repairWithCodex).mockResolvedValue({
+      revision: { lead: 'The single came out with the film.', tag: 'film release', detail: null },
+    });
 
-  const { batch, selected } = await prepare();
-  expect(batch).toMatchObject({
-    judgeCalls: 2,
-    repairCalls: 1,
-    judgeFailures: 1,
-    dropped: [],
-    published: {},
-  });
-  await expect(publishBatch(selected, batch)).rejects.toThrow('Judge failed');
-  expect(putJson).not.toHaveBeenCalled();
-});
+    const { batch, selected } = await prepare();
+    expect(batch).toMatchObject({
+      judgeCalls: 2,
+      repairCalls: 1,
+      judgeFailures: 1,
+      dropped: [],
+      published: {},
+    });
+    await expect(publishBatch(selected, batch)).rejects.toThrow('Judge failed');
+    expect(putJson).not.toHaveBeenCalled();
+  },
+);
 
 test('a repair invocation failure retains one completed editorial rejection', async () => {
   judge.mockResolvedValue({ status: 'ungrounded', reason: 'Unsupported qualifier.' });
@@ -358,6 +366,17 @@ test('does not repair when any original citation failed to load', async () => {
   expect(batch.repairCalls).toBe(0);
   expect(judge).toHaveBeenCalledOnce();
   expect(repairWithCodex).not.toHaveBeenCalled();
+});
+
+test.each([
+  { lead: ' ', tag: 'film release', detail: null },
+  { lead: 'The single came out with the film.', tag: ' ', detail: null },
+])('a revision with blank required text never reaches the judge (%j)', async (revision) => {
+  judge.mockResolvedValue({ status: 'ungrounded', reason: 'Unsupported qualifier.' });
+  vi.mocked(repairWithCodex).mockResolvedValue({ revision });
+  const { batch } = await prepare();
+  expect(batch).toMatchObject({ judgeCalls: 1, repairCalls: 1, repairFailures: 1, published: {} });
+  expect(batch.dropped).toHaveLength(1);
 });
 
 test('a proposed revision containing lyric-shaped text fails the local gate before rejudging', async () => {

@@ -80,7 +80,7 @@ export async function routeStore(store: CommentaryStore, deps: RouteDeps): Promi
             const parsed = CommentarySchema.safeParse({
               ...entry,
               ...reply.revision,
-              detail: reply.revision.detail ?? undefined,
+              detail: reply.revision.detail || undefined,
             });
             if (parsed.success) {
               const revised = parsed.data;
