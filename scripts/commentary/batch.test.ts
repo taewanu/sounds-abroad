@@ -259,6 +259,12 @@ test('a grounded narrowing replaces the draft and keeps its metadata', async () 
   expect(judge).toHaveBeenCalledTimes(2);
   expect(judge.mock.calls[1][0]).toContain('<original-claim>');
   expect(judge.mock.calls[1][0]).toContain('Reject any changed recording, new fact');
+  expect(judge.mock.calls[1][0]).toContain(
+    'If any specific detail is new, answer ungrounded even when the source explicitly supports it.',
+  );
+  expect(vi.mocked(repairWithCodex).mock.calls[0][0]).toContain(
+    'A campaign cannot be attributed to a specific platform unless the original claim named that platform.',
+  );
   expect(judge.mock.calls[0][0].split('<source-text>')[1]).toBe(
     judge.mock.calls[1][0].split('<source-text>')[1],
   );
@@ -290,6 +296,18 @@ test.each([
   expect(batch).toMatchObject({ judgeCalls: 1, repairCalls: 1, repairFailures: 0, published: {} });
   expect(batch.dropped).toHaveLength(1);
   expect(judge).toHaveBeenCalledOnce();
+});
+
+test.each([
+  { lead: 'A single released with the film in 2025.', tag: 'film release', detail: null },
+  { lead: 'A single released with the film on TikTok.', tag: 'film release', detail: null },
+  { lead: card.lead!, tag: 'Amazon release', detail: null },
+])('a revision cannot introduce previously absent specific terms (%j)', async (revision) => {
+  judge.mockResolvedValue({ status: 'ungrounded', reason: 'Unsupported.' });
+  vi.mocked(repairWithCodex).mockResolvedValue({ revision });
+  const { batch } = await prepare();
+  expect(batch).toMatchObject({ judgeCalls: 1, repairCalls: 1, published: {} });
+  expect(batch.dropped).toHaveLength(1);
 });
 
 test('another editorial rejection spends one gate attempt without a second repair', async () => {

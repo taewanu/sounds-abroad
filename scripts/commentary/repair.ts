@@ -29,6 +29,7 @@ export function buildRepairPrompt(
   return [
     'Narrow a rejected music commentary card using only the original cited source text.',
     'Delete unsupported specifics or rephrase them at the level of precision the sources explicitly state. Preserve the recording and the original supported explanation. Never add facts, change the explanation, infer a cause, or introduce a new source.',
+    'Use only facts already present in the original claim. Do not introduce a name, platform, title, place, audience, date, statistic, attribution, or other specific detail even if the source states it. A campaign cannot be attributed to a specific platform unless the original claim named that platform.',
     'Every remaining assertion in the lead, detail and tag must be explicitly supported. Never quote lyrics. Omit unnecessary detail.',
     ...(entry.claim === 'why-charting' ? [popularityRule(entry.generatedAt)] : []),
     'If the original supported meaning cannot be retained, return {"revision": null}. Otherwise return {"revision": {"lead": "one sentence", "detail": null or "one sentence", "tag": "2-4 words"}}.',

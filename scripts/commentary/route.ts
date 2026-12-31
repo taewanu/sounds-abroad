@@ -46,6 +46,18 @@ function wordingChanged(original: Commentary, revised: Commentary): boolean {
   );
 }
 
+function preservesSpecificTerms(original: Commentary, revised: Commentary): boolean {
+  const tokens = ({ lead, detail, tag }: Commentary) =>
+    [lead, detail, tag]
+      .join(' ')
+      .normalize('NFKC')
+      .match(/[\p{L}\p{M}]+|\p{N}+(?:[.,:/-]\p{N}+)*/gu) ?? [];
+  const originalTerms = new Set(tokens(original).map((token) => token.toLowerCase()));
+  return tokens(revised).every(
+    (token) => !/[\p{Lu}\p{N}]/u.test(token) || originalTerms.has(token.toLowerCase()),
+  );
+}
+
 export async function routeStore(store: CommentaryStore, deps: RouteDeps): Promise<RouteResult> {
   const published: CommentaryStore = {};
   const dropped: DropRecord[] = [];
@@ -87,6 +99,7 @@ export async function routeStore(store: CommentaryStore, deps: RouteDeps): Promi
               const checks = deterministicChecks(revised);
               if (
                 wordingChanged(entry, revised) &&
+                preservesSpecificTerms(entry, revised) &&
                 failedDeterministic(revised, checks).length === 0
               ) {
                 const originalReason = verdict.reason;
