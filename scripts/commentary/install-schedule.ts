@@ -1,10 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, realpathSync, unlinkSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir, userInfo } from 'node:os';
 import { dirname, isAbsolute, join, sep } from 'node:path';
 
 import { parseScheduleArgs, scheduleCalendar } from './schedule-config';
-import { publisherReadiness, shellCommand } from './schedule-readiness';
+import { publisherReadiness, readReadinessMarker, shellCommand } from './schedule-readiness';
 
 const config = parseScheduleArgs(process.argv.slice(2));
 if (!config)
@@ -114,8 +114,8 @@ if (!config.install) {
   console.log(`${checkCommand} | ${installCommand}`);
   process.exit(0);
 }
-const marker = process.stdin.isTTY ? '' : readFileSync(0, 'utf8').trim();
-if (!/^[a-f0-9]{64}$/.test(marker) || marker !== publisherReadiness(root, path)) {
+const marker = await readReadinessMarker(process.stdin);
+if (!marker || marker !== publisherReadiness(root, path)) {
   throw new Error(
     'Run the activation command from the schedule dry run. The local publisher configuration must pass first.',
   );

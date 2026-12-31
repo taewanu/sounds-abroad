@@ -41,7 +41,7 @@ const onWrite = vi.fn();
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.stubEnv('CHARTS_BLOB_URL', 'configured');
+  vi.stubEnv('CHARTS_BLOB_URL', 'https://example.invalid/current.json');
   vi.stubEnv('CHARTS_PREV_BLOB_URL', '');
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Network disabled')));
   vi.mocked(fetchPublishedCharts).mockResolvedValue({
@@ -529,11 +529,11 @@ describe('scheduled publication', () => {
   });
 
   test.each([1, 2])('fails closed when configured previous chart read %i fails', async (failAt) => {
-    vi.stubEnv('CHARTS_PREV_BLOB_URL', 'previous');
+    vi.stubEnv('CHARTS_PREV_BLOB_URL', 'https://example.invalid/previous.json');
     const current = await fetchPublishedCharts('fixture');
     let reads = 0;
     vi.mocked(fetchPublishedCharts).mockImplementation(async (url) =>
-      url === 'previous' && ++reads === failAt ? null : current,
+      url === 'https://example.invalid/previous.json' && ++reads === failAt ? null : current,
     );
     expect(await scheduledRun([], drafter, judge)).toMatchObject({
       status: 'previous',

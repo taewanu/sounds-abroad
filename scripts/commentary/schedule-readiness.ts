@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { statSync, type Stats } from 'node:fs';
 import { join } from 'node:path';
+import type { Readable } from 'node:stream';
 
 type SettingsStamp = Pick<Stats, 'dev' | 'ino' | 'size' | 'mtimeMs'>;
 
@@ -32,4 +33,17 @@ export function isScheduledPreflight(
 
 export function shellCommand(args: string[]) {
   return args.map((arg) => "'" + arg.replaceAll("'", "'\"'\"'") + "'").join(' ');
+}
+
+export async function readReadinessMarker(input: Readable & { isTTY?: boolean }) {
+  if (input.isTTY) return null;
+  let marker = '';
+  input.setEncoding('utf8');
+  for await (const chunk of input) {
+    if (typeof chunk !== 'string' || Buffer.byteLength(marker) + Buffer.byteLength(chunk) > 65) {
+      return null;
+    }
+    marker += chunk;
+  }
+  return /^[a-f0-9]{64}\n?$/.test(marker) ? marker.trimEnd() : null;
 }
