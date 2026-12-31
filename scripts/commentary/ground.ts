@@ -6,7 +6,8 @@ import {
   type GroundingVerdict,
 } from '../../src/lib/grounding';
 import { assertAllowedTarget, guardedFetch, RefusedTargetError } from '../lib/outbound-fetch';
-import { MODEL, runCodex } from './codex';
+import { runCommentary } from './backend';
+import { MODEL } from './codex';
 
 export const SOURCE_TEXT_CEILING = 40_000;
 export const SOURCE_LIMIT = Symbol('source limit');
@@ -53,7 +54,7 @@ export async function fetchSourceText(
 
 export const judgeWithCodex: GroundingClient = async (prompt) => {
   try {
-    const answer = await runCodex(prompt, JudgeAnswerSchema, 'judge');
+    const answer = await runCommentary(prompt, JudgeAnswerSchema, 'judge');
     return { ...answer, model: `requested:${MODEL}` };
   } catch {
     return { status: 'error', reason: 'Judge invocation failed.' };

@@ -208,3 +208,9 @@ On 2026-12-21, `pnpm commentary:judge-eval` recorded `requested:gpt-6.2-sol` and
 Prioritize the countries with the fewest active cards in their top N. Choose the recording that reaches the most of those countries, then count that pick in every top N where it appears before choosing again. This spreads a small batch across charts even when several hits share the same audience. Each run starts from active cards so an unsuccessful draft earns no lasting credit.
 
 This replaces breadth as the first ordering rule in Queue. Breadth and Local Gem status still break ties, followed by best rank and track key. Eligible movers and Local Gems outside every top N follow the upper charts. The evidence and retry rules stay the same.
+
+## Amendment (2026-12-31) on unattended publication
+
+Use successful Cloudflare-triggered chart crawls on main to start an independent GitHub Actions publisher. This removes reliance on a personal computer and reuses the existing schedule. Serialize publications and leave them disabled until the owner selects a batch size. The next crawl reads accepted cards.
+
+Cloud execution uses a dedicated, separately billed OpenAI API key. Only research can search the web. Judging and repair use the supplied evidence. Keep the same eligibility, evidence, expiry and conditional write checks. Local commands retain their existing sign-in by default. The [playbook](../commentary-playbook.md) covers activation and rollback.

@@ -19,6 +19,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  vi.stubEnv('COMMENTARY_BACKEND', undefined);
   vi.stubEnv('COMMENTARY_AUTH_STORE', undefined);
   invoke.mockReset().mockResolvedValueOnce({ stderr: 'Logged in using ChatGPT\n' });
 });
