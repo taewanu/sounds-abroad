@@ -68,10 +68,11 @@ export async function runOpenAI<T>(
     }
     if (!answer || (research && !searches)) throw new Error();
     const result = schema.parse(JSON.parse(answer));
-    if (research) console.log(`    Completed searches: ${searches}`);
     return result;
   } catch {
     const reason = signal.aborted ? `timed out after ${timeout / 1000}s` : 'failed';
     throw new Error(`OpenAI ${role} ${reason}. Searches observed: ${searches}.`);
+  } finally {
+    if (research) console.info(`Observed searches: ${searches}`);
   }
 }

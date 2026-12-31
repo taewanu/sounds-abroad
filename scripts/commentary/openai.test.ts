@@ -28,16 +28,19 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
 test('draft uses only live web search and strict structured output', async () => {
+  const counts = vi.spyOn(console, 'info').mockImplementation(() => {});
   respond([search, noCause]);
   expect(await draftWithCodex('song')).toEqual({
     outcome: 'no-stated-cause',
     model: `requested:${MODEL}`,
   });
+  expect(counts).toHaveBeenCalledExactlyOnceWith('Observed searches: 1');
   expect(request).toHaveBeenCalledOnce();
   const [url, init] = request.mock.calls[0];
   expect(url).toBe('https://api.openai.com/v1/responses');

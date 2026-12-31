@@ -39,9 +39,9 @@ Cloudflare already starts Cron Crawl four times daily. A successful run on main 
 
 1. Stop any local publisher before enabling cloud writes. Keep `COMMENTARY_BATCH_SIZE` unset during setup.
 2. Add a dedicated project key as the Actions secret `COMMENTARY_OPENAI_API_KEY`. The Responses API and web searches incur separate charges from a ChatGPT subscription. Review project usage limits first. Never upload a personal login or local settings file.
-3. Run **Most Played commentary** manually on main. This researches one public track with no storage credentials. Inspect the counts in the step log. A no-cause result confirms research only. Check a draft that reaches the judge before increasing the batch size.
+3. Run **Most Played commentary** manually on main. This researches one public track with no storage credentials. Inspect the counts in the step log. Observed searches count completed search actions in parsed responses. Use the project usage dashboard for billing, including any requests that timed out. A no-cause result confirms research only. Check a draft that reaches the judge before increasing the batch size.
 4. Verify the existing crawl secrets for R2 and the current chart. The optional `CHARTS_PREV_BLOB_URL` secret enables movement triggers. Set `COMMENTARY_BATCH_SIZE` to `1` for the first publication. Inspect the JSON report and the next chart snapshot. Supported sizes are 1, 5, 10 and 15 per successful crawl. Increase only after measuring cost, duration and yield.
-5. Remove the variable to pause future publications. Wait for any queued and running jobs to finish before switching publishers. Check the ledger before retrying a partial run. The 90-minute job limit can interrupt slow batches.
+5. Remove the variable to pause future publications. Wait for any queued and running jobs to finish before switching publishers. Check the ledger before retrying a partial run. The 120-minute job limit can interrupt slow batches.
 
 ### Optional local publication schedule
 
