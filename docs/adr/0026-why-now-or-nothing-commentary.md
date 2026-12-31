@@ -2,6 +2,12 @@
 
 **Status:** Accepted (2026-11-26), partly built. Why-now or nothing, Expiry and Queue are built: the drafter, grounding, the drop ledger and its no-cause wait, the bake's expiry (`isBakeable` in `src/lib/commentary-store.ts`), and the worklist's top N with the confidence filter retired. Publishing runs locally. The 2026-12-19 amendment supersedes the GitHub Actions plan and the earlier model selection. Amends [ADR-0007](0007-out-of-band-human-curated-commentary.md), whose cards persist and are never regenerated, whose significance trigger queues only movers, and whose drafting runs only by hand, and [ADR-0009](0009-fully-automated-commentary-gate.md), whose drafting lets a stable fact stand in when no source states a cause and whose grounding leaves the tag unread, and [ADR-0014](0014-gem-selection-triggers-commentary.md), whose gem is exempt from a confidence filter this record retires. The gate keeps ADR-0009's shape: binary checks on the whole card, and no human in the path. The owner set the top N and the expiry length on 2026-11-26 as estimates, not measurements, and the cadence waits on one measured run.
 
+## Amendment, 2026-12-30
+
+A dated account of how this recording found listeners also qualifies as `why-charting`. This replaces the current-demand requirement below for past claims. Coverage often ends after a breakout, so requiring another article on every renewal discards useful explanations.
+
+Describe a past breakout in the past tense and date it in the lead, at least to the year. A dated attribution can identify when an outlet reported the story. It cannot establish the day the event happened. Sources can document different parts of the story, but a chart position alone never explains why people listened. Claims of continuing demand still require direct evidence. The expiry and queue rules remain unchanged.
+
 ## Context
 
 Almost no song carries a commentary card, and the few cards that exist say what a song is rather than why it is charting now. Counted on the live payload from the crawl of 2026-11-27 01:45 UTC, across the eager rows of all 65 countries:
