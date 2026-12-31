@@ -8,7 +8,7 @@ A short, grounded note about a charting track: what the song is about and why it
 
 - `lead` (required): a one-line conclusion, the first thing a reader sees.
 - `detail` (optional): a sentence or two of support, shown when the card expands.
-- `tag` (required): a few words naming how the song gained listeners, as the sources state it. Grounding checks it like the lead and detail, so a tag the sources do not state drops the card. A tag like "viral" belongs only on a `why-charting` blurb.
+- `tag` (required): a few words naming how the song gained or kept listeners, as the sources state it. Grounding checks it like the lead and detail, so a tag the sources do not state drops the card. A tag like "viral" belongs only on a `why-charting` blurb.
 - `claim` (required): which kind of claim the blurb makes, `what-it-is` or `why-charting`. See "Classifying the claim" below.
 - `sources` (required): the URLs the claims rest on.
 - `generatedAt` (required): ISO timestamp of when the blurb was written.
@@ -17,7 +17,7 @@ It is never the song's lyrics. Commentary describes a song; it does not reproduc
 
 ## Draft batch
 
-`pnpm commentary:draft` drafts blurbs for the worklist, routes each through the gate, and merges the survivors into the live store. A survivor replaces only an expired or `what-it-is` card under its key, since the worklist skips every key with a bakeable card, and the run backs up the store first. It takes `--limit <n>` (default 5) and an optional `--grep <text>` to target tracks. The drafter writes only `why-charting` cards. When no source states how a track gained listeners, it returns no card, and the run reports the track as "no stated cause", apart from a gate drop (ADR-0026). Drops and no-stated-cause results go to a ledger: a key that runs out of gate attempts leaves the worklist, and a no-stated-cause result records its time without spending an attempt, so the worklist holds the key for 14 days and then tries it again if the track still holds a top-10 rank.
+`pnpm commentary:draft` drafts blurbs for the worklist, routes each through the gate, and merges the survivors into the live store. A survivor replaces only an expired or `what-it-is` card under its key, since the worklist skips every key with a bakeable card, and the run backs up the store first. It takes `--limit <n>` (default 5) and an optional `--grep <text>` to target tracks. The drafter writes only `why-charting` cards. When no source states how a track gained or kept listeners, it returns no card, and the run reports the track as "no stated cause", apart from a gate drop (ADR-0026). Drops and no-stated-cause results go to a ledger: a key that runs out of gate attempts leaves the worklist, and a no-stated-cause result records its time without spending an attempt, so the worklist holds the key for 14 days and then tries it again if the track still holds a top-10 rank.
 
 ### Preview one track on a Mac
 
@@ -61,7 +61,7 @@ The local commands `commentary:run`, `commentary:draft`, `commentary:fill`, `com
 Set `claim` to the blurb's risk tier, judged by its `lead`. The two tiers differ in how fast they go stale:
 
 - `what-it-is`: a stable note about the song itself. What it is about, its genre or mood, the artist, how it was made. These claims hold whether the track is at rank 1 or rank 50, so they age slowly. Example lead: "A long-running chart favorite."
-- `why-charting` explains how the recording gained listeners. For a past breakout, use past tense and give at least the year in the lead. For example, “In July 2026, fans used the song in a dance challenge that spread across short videos.”
+- `why-charting` explains how the recording gained or kept listeners. For a past breakout, use past tense and give at least the year in the lead. For example, “In July 2026, fans used the song in a dance challenge that spread across short videos.”
 
 Classify by what the lead asserts, not by the worklist reason. The lead, detail and tag must all fit: causal or momentum wording anywhere in a `what-it-is` blurb, such as the tag "viral", drops it. If a blurb makes both kinds of claim, take the higher-risk tier: a lead that explains why a song is moving is `why-charting` even when it also says what the song is about. For claims about ongoing demand, require a source that links the cause to this recording’s current popularity. For a historical account, date the event or attribute the account to a dated article. Never treat the publication date as proof of the event date. A ranking, chronology alone or a revival of another recording cannot establish a cause. The gate still accepts `what-it-is`, but the drafter no longer writes it and the crawl does not bake it. The crawl also stops baking a `why-charting` card 14 days after its `generatedAt`, so date a cause ("the game's release on 2026-11-19") instead of writing "this week".
 

@@ -128,7 +128,7 @@ test('research and grounding distinguish dated popularity from ongoing demand', 
   const grounding = judge.mock.calls[0][0];
   for (const prompt of [research, grounding]) {
     expect(prompt).toContain(batch.generatedAt.slice(0, 10));
-    expect(prompt).toContain('current chart movement');
+    expect(prompt).toContain('or what keeps people listening to it');
     expect(prompt).toContain('chronology alone');
     expect(prompt).toContain('another recording');
     expect(prompt).toContain(

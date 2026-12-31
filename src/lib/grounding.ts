@@ -31,7 +31,7 @@ interface MovementContext {
 
 export function popularityRule(generatedAt: string): string {
   return [
-    'The lead must explain how this recording gained listeners. A documented way it spread, such as fans using it in dance videos, qualifies without proof of a chart boost.',
+    'The lead must explain how this recording gained listeners or what keeps people listening to it. A documented way it spread, such as fans using it in dance videos, qualifies without proof of a chart boost.',
     'Accept past popularity in the past tense with a sourced date in the lead (at least the year). Date the event or explicitly attribute the account to a dated report. Never substitute a publication date for an event date.',
     `Only claims of current chart movement or continuing demand require an explicit link to the cause as of ${generatedAt.slice(0, 10)} UTC. A dated past explanation needs no such update.`,
     'Sources may support different facts. Reject chronology alone, a boost for another recording, or a ranking without an explanation.',
