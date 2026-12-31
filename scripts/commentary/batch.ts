@@ -19,6 +19,14 @@ import { computeWorklist, type WorklistItem } from './worklist';
 
 export class JudgeOutage extends Error {}
 export class PreviousChartUnavailable extends Error {}
+export class StaleBatch extends Error {
+  readonly stale: number;
+
+  constructor(stale: number) {
+    super('The batch no longer matches the worklist.');
+    this.stale = stale;
+  }
+}
 
 interface BatchOptions {
   requireConfiguredPrevious?: boolean;
@@ -79,7 +87,7 @@ export async function selectBatch(
       : worklist.slice(0, filter.limit);
 
   console.log(`Selected ${selected.length} of ${worklist.length} worklist item(s).`);
-  return { selected, existing, priorDrops, priorPublishes };
+  return { selected, eligible: worklist.length, current, existing, priorDrops, priorPublishes };
 }
 
 export async function draftBatch(
@@ -175,22 +183,28 @@ export async function publishBatch(
     if (judgeFailures) throw new Error('Judge failed. The live store is unchanged.');
     if (original.length > 0) throw new Error('Every draft failed. The live store is unchanged.');
     console.log('Nothing to draft (worklist empty or no --grep match).');
-    return;
+    return { published: 0, stale: 0 };
   }
 
-  // Another publisher can change the worklist during research.
+  const originalKeys = new Set(original.map((item) => item.key));
+  if (new Set(keys).size !== keys.length || keys.some((key) => !originalKeys.has(key))) {
+    throw new Error('The outcomes do not match the original selection.');
+  }
+  // A crawl or another publisher can make individual keys ineligible during research.
   const { selected, existing, priorDrops, priorPublishes } = await selectBatch(
-    {
-      keys: new Set(original.map((item) => item.key)),
-    },
+    { keys: originalKeys },
     options,
   );
-  if (
-    new Set(keys).size !== keys.length ||
-    keys.some((key) => !selected.some((item) => item.key === key))
-  ) {
-    throw new Error('The batch no longer matches the worklist.');
-  }
+  const eligible = new Set(selected.map(({ key }) => key));
+  const stale = keys.filter((key) => !eligible.has(key)).length;
+  if (stale === keys.length) throw new StaleBatch(stale);
+  const eligiblePublished = Object.fromEntries(
+    Object.entries(published).filter(([key]) => eligible.has(key)),
+  );
+  const eligibleDropped = dropped.filter(({ key }) => eligible.has(key));
+  const eligibleNoCause = noStatedCauseKeys.filter((key) => eligible.has(key));
+  const eligibleDeferred = sourceLimitedKeys.filter((key) => eligible.has(key));
+  if (stale) console.log(`Skipped ${stale} outcomes that no longer match the worklist.`);
 
   async function write(operation: Promise<string>) {
     const url = await operation;
@@ -201,10 +215,10 @@ export async function publishBatch(
   const nextDrops = recordOutcomes(
     priorDrops.value,
     {
-      dropped,
-      publishedKeys: Object.keys(published),
-      noStatedCauseKeys,
-      sourceDeferral: { keys: sourceLimitedKeys, at: new Date().toISOString() },
+      dropped: eligibleDropped,
+      publishedKeys: Object.keys(eligiblePublished),
+      noStatedCauseKeys: eligibleNoCause,
+      sourceDeferral: { keys: eligibleDeferred, at: new Date().toISOString() },
       answeredBy,
     },
     generatedAt,
@@ -212,21 +226,21 @@ export async function publishBatch(
   const dropsLedgerUrl = await write(uploadDrops(nextDrops, priorDrops.etag));
   console.log(`Drop ledger now ${Object.keys(nextDrops).length} key(s) -> ${dropsLedgerUrl}`);
 
-  const survivors = Object.keys(published).length;
-  const noCause = noStatedCauseKeys.length;
+  const survivors = Object.keys(eligiblePublished).length;
+  const noCause = eligibleNoCause.length;
   if (judgeFailures && judgeFailures === judgeCalls) {
     throw new JudgeOutage('All judge calls failed. Other completed outcomes were recorded.');
   }
   if (survivors === 0) {
     console.log(
-      `No cards published (${dropped.length} dropped by the gate, ${sourceLimitedKeys.length} deferred, ${noCause} with no stated cause). The live store is unchanged.`,
+      `No cards published (${eligibleDropped.length} dropped by the gate, ${eligibleDeferred.length} deferred, ${noCause} with no stated cause). The live store is unchanged.`,
     );
-    return;
+    return { published: 0, stale };
   }
 
   const { cards, ledger } = preparePublication(
     priorPublishes.value,
-    published,
+    eligiblePublished,
     answeredBy,
     generatedAt,
   );
@@ -243,6 +257,7 @@ export async function publishBatch(
   if (backupUrl) console.log(`Backed up current store -> ${backupUrl}`);
   console.log(`Publish ledger updated -> ${publishesUrl}`);
   console.log(
-    `Published ${survivors} new blurb(s), dropped ${dropped.length}, ${sourceLimitedKeys.length} deferred, ${noCause} with no stated cause; store now ${total} -> ${url}`,
+    `Published ${survivors} new blurb(s), dropped ${eligibleDropped.length}, ${eligibleDeferred.length} deferred, ${noCause} with no stated cause; store now ${total} -> ${url}`,
   );
+  return { published: survivors, stale };
 }

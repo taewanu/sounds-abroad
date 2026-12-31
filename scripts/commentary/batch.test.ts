@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { CommentarySchema } from '../../src/lib/chart-schema';
 import type { DraftReply, DraftClient } from '../../src/lib/drafting';
 import type { GroundingClient } from '../../src/lib/grounding';
 import { fetchPublishedCharts } from '../crawl/published-charts';
@@ -40,7 +41,7 @@ const onWrite = vi.fn();
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.stubEnv('CHARTS_BLOB_URL', 'configured');
+  vi.stubEnv('CHARTS_BLOB_URL', 'https://example.invalid/current.json');
   vi.stubEnv('CHARTS_PREV_BLOB_URL', '');
   vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('Network disabled')));
   vi.mocked(fetchPublishedCharts).mockResolvedValue({
@@ -191,6 +192,16 @@ test('a newly exhausted key cannot be published from an earlier selection', asyn
   await expect(publishBatch(selected, batch)).rejects.toThrow('worklist');
   expect(putJson).not.toHaveBeenCalled();
 });
+
+test.each(['en:artist|track', 'en:artist|unselected'])(
+  'rejects duplicate or unselected outcomes before writing',
+  async (key) => {
+    const { selected, batch } = await prepare();
+    batch.noStatedCauseKeys.push(key);
+    await expect(publishBatch(selected, batch)).rejects.toThrow('original selection');
+    expect(putJson).not.toHaveBeenCalled();
+  },
+);
 
 test('a failed final upload reports only completed writes and never claims publication', async () => {
   vi.mocked(putJson).mockImplementation(async (key) => {
@@ -384,8 +395,8 @@ describe('scheduled publication', () => {
     });
   });
 
-  test('rejects overrides and caps the batch even when more tracks qualify', async () => {
-    expect(await scheduledRun(['--limit', '10'], drafter, judge)).toMatchObject({
+  test('rejects invalid overrides and caps the default batch even when more tracks qualify', async () => {
+    expect(await scheduledRun(['--limit', '51'], drafter, judge)).toMatchObject({
       status: 'configuration',
     });
     expect(fetchPublishedCharts).not.toHaveBeenCalled();
@@ -409,6 +420,96 @@ describe('scheduled publication', () => {
     expect(judge).not.toHaveBeenCalled();
   });
 
+  test('a bounded scheduled limit increases research and reports pre-publication coverage', async () => {
+    const charts = await fetchPublishedCharts('fixture');
+    if (!charts) throw new Error('Missing fixture.');
+    const [first] = charts.countries.aa.tracks;
+    const visible = CommentarySchema.parse({
+      ...card,
+      claim: 'why-charting',
+      generatedAt: charts.lastUpdated,
+    });
+    const covered = { ...first, name: 'Covered', commentary: visible };
+    charts.countries.aa.tracks = [
+      covered,
+      ...Array.from({ length: 9 }, (_, i) => ({
+        ...first,
+        name: String(i),
+        rank: i + 2,
+      })),
+    ];
+    charts.countries.bb = { ...charts.countries.aa, tracks: [{ ...covered, name: 'Alias' }] };
+    vi.mocked(getJson).mockImplementation(async (key) =>
+      key === COMMENTARY_PATHNAME
+        ? {
+            'en:artist|covered': visible,
+            'en:artist|alias': visible,
+          }
+        : null,
+    );
+    drafter.mockResolvedValue({ outcome: 'no-stated-cause', model: 'drafter' });
+    expect(await scheduledRun(['--limit', '8'], drafter, judge)).toMatchObject({
+      status: 'ok',
+      limit: 8,
+      selected: 8,
+      eligible: 9,
+      coverage: {
+        snapshotAt: charts.lastUpdated,
+        keys: 2,
+        distinctTexts: 1,
+        topTenMarkets: 2,
+        topTenRows: 2,
+      },
+      noCause: 8,
+      published: 0,
+      writes: 1,
+    });
+    expect(drafter).toHaveBeenCalledTimes(8);
+  });
+
+  test.each(['card', 'no-stated-cause'] as const)(
+    'records only eligible outcomes when a %s key leaves the worklist during research',
+    async (outcome) => {
+      await raiseNewTrack();
+      const charts = await fetchPublishedCharts('fixture');
+      if (!charts) throw new Error('Missing fixture.');
+      drafter.mockImplementationOnce(async () => {
+        charts.countries.aa.tracks = charts.countries.aa.tracks.filter(
+          ({ name }) => name !== 'Arrival',
+        );
+        return outcome === 'card' ? card : { outcome, model: 'drafter' };
+      });
+      expect(await scheduledRun(['--limit', '8'], drafter, judge)).toMatchObject({
+        status: 'partial',
+        selected: 2,
+        stale: 1,
+        published: 1,
+        writes: 3,
+      });
+      expect(putJson).toHaveBeenCalledWith(DROPS_PATHNAME, '{}', null);
+      const upload = vi.mocked(putJson).mock.calls.find(([path]) => path === COMMENTARY_PATHNAME);
+      expect(upload?.[1]).toContain('en:artist|track');
+      expect(upload?.[1]).not.toContain('en:artist|arrival');
+    },
+  );
+
+  test('reports an entirely stale batch without spending attempts', async () => {
+    drafter.mockImplementation(async () => {
+      vi.mocked(getJson).mockImplementation(async (key) =>
+        key === DROPS_PATHNAME ? { 'en:artist|track': { attempts: 2, reasons: [] } } : null,
+      );
+      return card;
+    });
+    expect(await scheduledRun([], drafter, judge)).toMatchObject({
+      status: 'partial',
+      selected: 1,
+      stale: 1,
+      published: 0,
+      writes: 0,
+    });
+    expect(putJson).not.toHaveBeenCalled();
+  });
+
   test('an empty queue succeeds while failed research leaves the queue untouched', async () => {
     drafter.mockRejectedValue(new Error('offline'));
     expect(await scheduledRun([], drafter, judge)).toMatchObject({
@@ -428,11 +529,11 @@ describe('scheduled publication', () => {
   });
 
   test.each([1, 2])('fails closed when configured previous chart read %i fails', async (failAt) => {
-    vi.stubEnv('CHARTS_PREV_BLOB_URL', 'previous');
+    vi.stubEnv('CHARTS_PREV_BLOB_URL', 'https://example.invalid/previous.json');
     const current = await fetchPublishedCharts('fixture');
     let reads = 0;
     vi.mocked(fetchPublishedCharts).mockImplementation(async (url) =>
-      url === 'previous' && ++reads === failAt ? null : current,
+      url === 'https://example.invalid/previous.json' && ++reads === failAt ? null : current,
     );
     expect(await scheduledRun([], drafter, judge)).toMatchObject({
       status: 'previous',

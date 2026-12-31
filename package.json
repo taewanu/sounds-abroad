@@ -24,6 +24,8 @@
     "commentary:preview": "tsx scripts/commentary/preview.ts",
     "commentary:todo": "tsx --env-file=.env.local scripts/commentary/todo.ts",
     "commentary:run": "tsx scripts/commentary/run.ts",
+    "commentary:run:local": "tsx --env-file=.env.local scripts/commentary/run.ts",
+    "commentary:schedule": "tsx scripts/commentary/install-schedule.ts",
     "commentary:draft": "tsx --env-file=.env.local scripts/commentary/draft-batch.ts",
     "commentary:fill": "tsx scripts/commentary/publish.ts --fill",
     "commentary:fill:local": "tsx --env-file=.env.local scripts/commentary/publish.ts --fill",
