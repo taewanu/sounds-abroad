@@ -7,7 +7,8 @@ test('a working client takes precedence over a broken shim beside the package ma
     ['/shims/pnpm'],
     ['/shims/codex', '/standalone/codex'],
     (command, path) =>
-      command === '/shims/pnpm' || (command === 'codex' && path.includes('/standalone:/shims')),
+      command === '/shims/pnpm' ||
+      (command === '/standalone/codex' && path.includes('/standalone:/shims')),
     (path) => path.split(':')[1] + '/codex',
   );
   expect(selected.path.split(':').slice(1, 3)).toEqual(['/standalone', '/shims']);
@@ -44,4 +45,14 @@ test('a different executable earlier on the scheduled path cannot stand in for a
       () => '/other/codex',
     ),
   ).toThrow('codex');
+});
+
+test('a missing interpreter cannot let a later binary pass the selected client probe', () => {
+  const { path } = selectScheduleTools(
+    ['/second/pnpm'],
+    ['/first/codex', '/second/codex'],
+    (command) => command !== '/first/codex',
+    (search) => search.split(':')[1] + '/codex',
+  );
+  expect(path.split(':')[1]).toBe('/second');
 });

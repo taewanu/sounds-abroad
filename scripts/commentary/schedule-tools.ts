@@ -42,7 +42,7 @@ export function selectScheduleTools(
       ].join(':');
       if (!runs(pnpm, path)) continue;
       foundManager = true;
-      if (resolveClient(path) === codex && runs('codex', path)) return { pnpm, path };
+      if (resolveClient(path) === codex && runs(codex, path)) return { pnpm, path };
     }
   }
   const tool = foundManager ? 'codex' : 'pnpm';
