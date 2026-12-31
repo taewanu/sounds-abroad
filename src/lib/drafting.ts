@@ -50,6 +50,7 @@ export function buildDraftPrompt(input: DraftInput, generatedAt: string): string
     '',
     'When a source states a cause, return outcome "card" and write:',
     '- lead: one sentence stating the cause. For a historical account, include the year and use the most precise date supported by the source.',
+    '- Include only particulars explicitly stated in the cited articles. Omit inferred causal links or chronology, platform and audience descriptions, translations of titles, and qualifiers such as debut unless the source explicitly states them.',
     '- detail: an optional second sentence of context the sources state. Use null if unnecessary.',
     '- tag: 2-4 words naming the cause (e.g. "film soundtrack placement"). It is checked against the sources like the lead and detail, so it says only what they state; a tag they do not state drops the whole card.',
     '- sources: two or more URLs to specific articles or reviews you opened that together EXPLICITLY STATE every claim in your lead, detail, and tag. Never cite an artist hub, a tag or category page, a search page, or a homepage; they state nothing. A claim a source only implies does not count; a later check drops any card whose sources do not state it.',

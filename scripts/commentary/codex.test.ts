@@ -6,6 +6,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { MODEL } from './codex';
 import { draftWithCodex } from './draft';
 import { judgeWithCodex, SOURCE_TEXT_CEILING } from './ground';
+import { repairWithCodex } from './repair';
 
 const invoke = vi.hoisted(() => vi.fn());
 vi.mock('node:child_process', async () => {
@@ -200,4 +201,25 @@ test('unrecognized keychain settings stop before accessing a login', async () =>
   invoke.mockReset().mockResolvedValueOnce({ stdout: 'unrecognized' });
   await expect(draftWithCodex('song')).rejects.toThrow('keychain backend');
   expect(invoke).toHaveBeenCalledOnce();
+});
+
+test('repair accepts a text-only revision with web access disabled', async () => {
+  const revision = { lead: 'Lead', detail: null, tag: 'Cause' };
+  respond(message({ revision }), completed);
+  expect(await repairWithCodex('evidence')).toEqual({ revision });
+  expect(invoke.mock.lastCall?.[1]).toContain('web_search="disabled"');
+});
+
+test.each([
+  [search, message({ revision: null }), completed],
+  [item('command_execution'), message({ revision: null }), completed],
+  [
+    message({
+      revision: { lead: 'Lead', detail: null, tag: 'Cause', sources: ['https://example.com'] },
+    }),
+    completed,
+  ],
+])('repair rejects tool activity or extra fields (%#)', async (...events) => {
+  respond(...events);
+  await expect(repairWithCodex('evidence')).rejects.toThrow('Invalid');
 });

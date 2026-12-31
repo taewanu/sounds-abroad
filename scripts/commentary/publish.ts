@@ -10,6 +10,7 @@ import { publishStore } from './publish-store';
 import { lockPublisher } from './publisher-lock';
 import { preparePublication, readPublishes, uploadPublishes } from './publishes';
 import { readForUpdate } from './read-for-update';
+import { repairWithCodex } from './repair';
 import { routeStore } from './route';
 import { backupCommentary, readLiveCommentary, uploadCommentary } from './upload-commentary';
 
@@ -57,10 +58,32 @@ async function publish(store: CommentaryStore) {
 
   const priorPublishes = await readForUpdate(readPublishes);
 
+  let judgeCalls = 0;
   const ground = (entry: Commentary, trackKey: string) =>
-    groundEntry(entry, { fetchSourceText, judge: judgeWithCodex }, trackKey);
+    groundEntry(
+      entry,
+      {
+        fetchSourceText,
+        judge(prompt) {
+          judgeCalls++;
+          return judgeWithCodex(prompt);
+        },
+      },
+      trackKey,
+    );
 
-  const { published: accepted, dropped, judgedBy } = await routeStore(candidates, { ground });
+  const {
+    published: accepted,
+    dropped,
+    judgedBy,
+    repairCalls,
+    repairFailures,
+  } = await routeStore(candidates, { ground, repair: fill ? repairWithCodex : undefined });
+  const judgeFailures = dropped.filter((drop) => drop.judgeFailed).length;
+  if (fill)
+    console.log(
+      `Judge calls: ${judgeCalls}. Judge failures: ${judgeFailures}. Repair calls: ${repairCalls}. Repair failures: ${repairFailures}.`,
+    );
   for (const { key, reasons } of dropped) {
     console.warn(`Dropped "${key}": ${reasons.join('; ')}`);
   }

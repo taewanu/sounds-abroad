@@ -25,6 +25,6 @@ try {
   await publishBatch(selection.selected, batch, { onWrite: () => writes++ });
 } finally {
   console.log(
-    `Judge calls: ${batch.judgeCalls}. Judge failures: ${batch.judgeFailures}. Completed writes: ${writes}.`,
+    `Judge calls: ${batch.judgeCalls}. Judge failures: ${batch.judgeFailures}. Repair calls: ${batch.repairCalls}. Repair failures: ${batch.repairFailures}. Completed writes: ${writes}.`,
   );
 }
