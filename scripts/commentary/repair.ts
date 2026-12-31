@@ -3,7 +3,7 @@ import { z } from 'zod';
 import type { Commentary } from '../../src/lib/chart-schema';
 import { popularityRule } from '../../src/lib/grounding';
 import { fenceUntrusted } from '../../src/lib/prompt-fence';
-import { runCodex } from './codex';
+import { runCommentary } from './backend';
 
 export const RepairAnswerSchema = z.strictObject({
   revision: z
@@ -18,7 +18,7 @@ export const RepairAnswerSchema = z.strictObject({
 export type RepairClient = (prompt: string) => Promise<z.infer<typeof RepairAnswerSchema>>;
 
 export const repairWithCodex: RepairClient = (prompt) =>
-  runCodex(prompt, RepairAnswerSchema, 'repair');
+  runCommentary(prompt, RepairAnswerSchema, 'repair');
 
 export function buildRepairPrompt(
   entry: Commentary,

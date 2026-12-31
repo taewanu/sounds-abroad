@@ -33,7 +33,17 @@ Run `pnpm commentary:judge-eval` after a judge change and inspect any disagreeme
 
 Check the search counts, judge calls, repair calls, failures and completed writes. A completed judgment that explicitly rejects the card can trigger one text-only repair and one fresh judgment against the same fetched evidence. This adds at most two Codex calls per rejected card, one for repair and one for judging. Each has a 60-second execution timeout plus a 10-second login check and, for non-file authentication, a 10-second feature check. Together they add up to 160 seconds of subprocess timeout allowances, excluding setup and cleanup. The repair may remove unsupported particulars or reduce specificity without adding facts, changing the recording or replacing the explanation. Any numeric token or capitalized word absent from the original also blocks the repair before rejudging, a conservative check against newly invented particulars that can also reject valid rewordings. The repair prompt asks the model to reuse words from the original at sentence starts and in tags. Its result runs through the unchanged schema, local checks and independently invoked grounding check. Uncertain answers, unavailable citations, source-authority failures and judge invocation errors do not trigger repair. A failed repair keeps the original rejection; a failed second judge defers the key without spending a gate attempt. A conditional write can fail after earlier writes succeeded. Refresh the worklist before retrying. Research failures and judge outages do not consume gate attempts. Only a completed search can start the no-cause wait.
 
-### Schedule local publication
+### Publish from GitHub Actions
+
+Cloudflare already starts Cron Crawl four times daily. A successful run on main starts a separate Most Played commentary job when the repository variable `COMMENTARY_BATCH_SIZE` is set. Manual crawls and successful reruns also count. A later crawl picks up approved cards. Commentary failures leave the completed crawl intact.
+
+1. Stop any local publisher before enabling cloud writes. Keep `COMMENTARY_BATCH_SIZE` unset during setup.
+2. Add a dedicated project key as the Actions secret `COMMENTARY_OPENAI_API_KEY`. The Responses API and web searches incur separate charges from a ChatGPT subscription. Review project usage limits first. Never upload a personal login or local settings file.
+3. Run **Most Played commentary** manually on main. This researches one public track with no storage credentials. Inspect the counts in the step log. A no-cause result confirms research only. Check a draft that reaches the judge before increasing the batch size.
+4. Verify the existing crawl secrets for R2 and the current chart. The optional `CHARTS_PREV_BLOB_URL` secret enables movement triggers. Set `COMMENTARY_BATCH_SIZE` to `1` for the first publication. Inspect the JSON report and the next chart snapshot. Supported sizes are 1, 5, 10 and 15 per successful crawl. Increase only after measuring cost, duration and yield.
+5. Remove the variable to pause future publications. Wait for any queued and running jobs to finish before switching publishers. Check the ledger before retrying a partial run. The 90-minute job limit can interrupt slow batches.
+
+### Optional local publication schedule
 
 Run `pnpm --silent commentary:run` from a trusted checkout to publish a batch with exported settings. The command defaults to five tracks, accepts `--limit` from 1 through 50, and uses the same queue, checks, backups and conditional writes as `commentary:draft`. Use `pnpm --silent commentary:run:local` to opt into existing `.env.local` settings. Both commands write live data. Exported settings take precedence over the file.
 
