@@ -1,10 +1,11 @@
-import { fireEvent, render } from '@testing-library/react';
+import { createEvent, fireEvent, render } from '@testing-library/react';
 import { expect, test, vi } from 'vitest';
 
 import { COUNTRIES } from '@/lib/countries';
 
 import { index } from './country-index.fixture';
 import { NO_HOVER_POINTER } from './hover-pointer';
+import { RELEASE_STILL_MS } from './spin-gesture';
 import { SpinSnapControls } from './spin-snap-controls';
 
 const canvas = document.createElement('canvas');
@@ -98,13 +99,15 @@ test.each(['pointerUp', 'pointerCancel'] as const)(
       clientY: mouse.clientY + (64 - origin.lat) / degreesPerPixel,
     };
     fireEvent.pointerDown(canvas, mouse);
-    fireEvent.pointerMove(canvas, held);
-    fireEvent.pointerMove(canvas, held);
+    const move = createEvent.pointerMove(canvas, held);
+    fireEvent(canvas, move);
     expect(props.onEmphasisChange).toHaveBeenLastCalledWith({ kind: 'promise', code: origin.code });
 
     rerender(<SpinSnapControls {...props} countryIndex={index} />);
     expect(props.onEmphasisChange).toHaveBeenLastCalledWith({ kind: 'promise', code: 'us' });
-    fireEvent[end](canvas, { ...held, buttons: 0 });
+    const release = createEvent[end](canvas, { ...held, buttons: 0 });
+    Object.defineProperty(release, 'timeStamp', { value: move.timeStamp + RELEASE_STILL_MS + 1 });
+    fireEvent(canvas, release);
     expect(props.onSettle).toHaveBeenCalledExactlyOnceWith(
       'us',
       true,

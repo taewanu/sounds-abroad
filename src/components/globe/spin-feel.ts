@@ -13,7 +13,6 @@ export interface MouseMove {
 
 export function mouseDrag(current: MouseMove, previous: readonly MouseMove[]) {
   let { dx, dy, dt } = current;
-  if (dx === 0 && dy === 0) return { moves: [], vx: 0, vy: 0, scale: PRECISION_SCALE };
 
   const moves = [current];
   for (const move of previous) {
