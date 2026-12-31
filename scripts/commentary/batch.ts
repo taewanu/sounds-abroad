@@ -79,7 +79,7 @@ export async function selectBatch(
       : worklist.slice(0, filter.limit);
 
   console.log(`Selected ${selected.length} of ${worklist.length} worklist item(s).`);
-  return { selected, existing, priorDrops, priorPublishes };
+  return { selected, eligible: worklist.length, current, existing, priorDrops, priorPublishes };
 }
 
 export async function draftBatch(

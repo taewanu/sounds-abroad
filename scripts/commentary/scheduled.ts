@@ -1,6 +1,9 @@
+import type { ChartFile } from '../../src/lib/chart-schema';
+import { DEFAULT_LANG, commentaryKey } from '../../src/lib/commentary-store';
 import type { DraftClient } from '../../src/lib/drafting';
 import type { GroundingClient } from '../../src/lib/grounding';
 import { assertObjectStoreEnv } from '../lib/object-store';
+import { isActiveCard } from './active-card';
 import {
   draftBatch,
   publishBatch,
@@ -9,10 +12,47 @@ import {
   PreviousChartUnavailable,
 } from './batch';
 import { lockPublisher } from './publisher-lock';
+import { parseRunLimit } from './schedule-config';
+
+function publishedCoverage(current: ChartFile) {
+  const keys = new Set<string>();
+  const texts = new Set<string>();
+  let topTenMarkets = 0;
+  let topTenRows = 0;
+  const snapshotAt = new Date(current.lastUpdated);
+  for (const country of Object.values(current.countries)) {
+    if (!country.valid) continue;
+    const rows = country.localGem ? [...country.tracks, country.localGem] : country.tracks;
+    let hasTopTen = false;
+    for (const [index, row] of rows.entries()) {
+      const key = commentaryKey(DEFAULT_LANG, row.artist, row.name);
+      const card = row.commentary;
+      if (!card || !isActiveCard(key, card, snapshotAt)) continue;
+      keys.add(key);
+      texts.add(JSON.stringify([card.lead, card.detail ?? '', card.tag]));
+      if (index < country.tracks.length && row.rank <= 10) {
+        topTenRows++;
+        hasTopTen = true;
+      }
+    }
+    if (hasTopTen) topTenMarkets++;
+  }
+  return {
+    snapshotAt: current.lastUpdated,
+    keys: keys.size,
+    distinctTexts: texts.size,
+    topTenMarkets,
+    topTenRows,
+  };
+}
 
 export async function scheduledRun(args: string[], draft: DraftClient, judge: GroundingClient) {
   const report = {
     status: 'configuration',
+    startedAt: new Date().toISOString(),
+    limit: 0,
+    eligible: 0,
+    coverage: null as ReturnType<typeof publishedCoverage> | null,
     selected: 0,
     draftFailures: 0,
     judgeCalls: 0,
@@ -24,13 +64,17 @@ export async function scheduledRun(args: string[], draft: DraftClient, judge: Gr
     writes: 0,
   };
   try {
-    if (args.length || !process.env.CHARTS_BLOB_URL) return report;
+    const limit = parseRunLimit(args);
+    if (limit === null || !process.env.CHARTS_BLOB_URL) return report;
+    report.limit = limit;
     assertObjectStoreEnv('Configure the local publisher.');
     report.status = 'lock';
     using _lock = lockPublisher();
     report.status = 'selection';
     const options = { requireConfiguredPrevious: true, onWrite: () => report.writes++ };
-    const { selected } = await selectBatch({ limit: 5 }, options);
+    const { selected, eligible, current } = await selectBatch({ limit }, options);
+    report.eligible = eligible;
+    report.coverage = publishedCoverage(current);
     report.selected = selected.length;
     report.status = 'research';
     const batch = await draftBatch(selected, draft, judge);

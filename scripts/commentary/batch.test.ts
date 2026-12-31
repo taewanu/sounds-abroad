@@ -4,6 +4,7 @@ import { join } from 'node:path';
 
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 
+import { CommentarySchema } from '../../src/lib/chart-schema';
 import type { DraftReply, DraftClient } from '../../src/lib/drafting';
 import type { GroundingClient } from '../../src/lib/grounding';
 import { fetchPublishedCharts } from '../crawl/published-charts';
@@ -384,8 +385,8 @@ describe('scheduled publication', () => {
     });
   });
 
-  test('rejects overrides and caps the batch even when more tracks qualify', async () => {
-    expect(await scheduledRun(['--limit', '10'], drafter, judge)).toMatchObject({
+  test('rejects invalid overrides and caps the default batch even when more tracks qualify', async () => {
+    expect(await scheduledRun(['--limit', '51'], drafter, judge)).toMatchObject({
       status: 'configuration',
     });
     expect(fetchPublishedCharts).not.toHaveBeenCalled();
@@ -407,6 +408,53 @@ describe('scheduled publication', () => {
     });
     expect(drafter).toHaveBeenCalledTimes(5);
     expect(judge).not.toHaveBeenCalled();
+  });
+
+  test('a bounded scheduled limit increases research and reports pre-publication coverage', async () => {
+    const charts = await fetchPublishedCharts('fixture');
+    if (!charts) throw new Error('Missing fixture.');
+    const [first] = charts.countries.aa.tracks;
+    const visible = CommentarySchema.parse({
+      ...card,
+      claim: 'why-charting',
+      generatedAt: charts.lastUpdated,
+    });
+    const covered = { ...first, name: 'Covered', commentary: visible };
+    charts.countries.aa.tracks = [
+      covered,
+      ...Array.from({ length: 9 }, (_, i) => ({
+        ...first,
+        name: String(i),
+        rank: i + 2,
+      })),
+    ];
+    charts.countries.bb = { ...charts.countries.aa, tracks: [{ ...covered, name: 'Alias' }] };
+    vi.mocked(getJson).mockImplementation(async (key) =>
+      key === COMMENTARY_PATHNAME
+        ? {
+            'en:artist|covered': visible,
+            'en:artist|alias': visible,
+          }
+        : null,
+    );
+    drafter.mockResolvedValue({ outcome: 'no-stated-cause', model: 'drafter' });
+    expect(await scheduledRun(['--limit', '8'], drafter, judge)).toMatchObject({
+      status: 'ok',
+      limit: 8,
+      selected: 8,
+      eligible: 9,
+      coverage: {
+        snapshotAt: charts.lastUpdated,
+        keys: 2,
+        distinctTexts: 1,
+        topTenMarkets: 2,
+        topTenRows: 2,
+      },
+      noCause: 8,
+      published: 0,
+      writes: 1,
+    });
+    expect(drafter).toHaveBeenCalledTimes(8);
   });
 
   test('an empty queue succeeds while failed research leaves the queue untouched', async () => {
