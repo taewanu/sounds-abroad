@@ -209,8 +209,8 @@ Prioritize the countries with the fewest active cards in their top N. Choose the
 
 This replaces breadth as the first ordering rule in Queue. Breadth and Local Gem status still break ties, followed by best rank and track key. Eligible movers and Local Gems outside every top N follow the upper charts. The evidence and retry rules stay the same.
 
-## Amendment (2026-12-31) on unattended publication
+## Amendment (2026-12-31) on subscription-based publication
 
-Use successful Cloudflare-triggered chart crawls on main to start an independent GitHub Actions publisher. This removes reliance on a personal computer and reuses the existing schedule. Serialize publications and leave them disabled until the owner selects a batch size. The next crawl reads accepted cards.
+Run research, judging and repair through the local Codex CLI signed in with ChatGPT. A separately billed API publisher was implemented but never activated. Retiring it keeps the workflow within the existing subscription and removes a second path to production writes.
 
-Cloud execution uses a dedicated, separately billed OpenAI API key. Only research can search the web. Judging and repair use the supplied evidence. Keep the same eligibility, evidence, expiry and conditional write checks. Local commands retain their existing sign-in by default. The [playbook](../commentary-playbook.md) covers activation and rollback.
+A local ChatGPT task can miss runs when the Mac is unavailable or idle. Without authorized store settings, it can prepare drafts for later review and publication. Only the publisher writes accepted cards, and the independent chart crawl makes them visible. The [playbook](../commentary-playbook.md) covers the operating procedure.

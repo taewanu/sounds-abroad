@@ -5,9 +5,6 @@ import { draftWithCodex } from './draft';
 import { judgeWithCodex } from './ground';
 import { computeWorklist } from './worklist';
 
-const report = console.log;
-if (process.env.COMMENTARY_BACKEND === 'openai') console.log = console.warn = () => {};
-
 const current = await fetchPublishedCharts('https://soundsabroad.app/api/charts', fetch);
 if (!current) throw new Error('Could not read public charts.');
 const commentary: CommentaryStore = {};
@@ -25,7 +22,7 @@ const [track] = computeWorklist({
   include: ({ key }) => !commentary[key],
 });
 if (!track) {
-  report('No public chart candidates.');
+  console.log('No public chart candidates.');
 } else {
   console.log(`Preview only. Chart snapshot ${current.lastUpdated}`);
   const batch = await draftBatch([track], draftWithCodex, judgeWithCodex);
@@ -34,7 +31,7 @@ if (!track) {
   if (!passed && !batch.dropped.length && !batch.noStatedCauseKeys.length) {
     throw new Error(batch.judgeFailures ? 'Judge failed.' : 'Research failed.');
   }
-  report(
+  console.log(
     `No stated cause: ${batch.noStatedCauseKeys.length}. Dropped: ${batch.dropped.length}. Judge calls: ${batch.judgeCalls}. Repair calls: ${batch.repairCalls}. Repair failures: ${batch.repairFailures}. Passed: ${passed}. Nothing published.`,
   );
 }

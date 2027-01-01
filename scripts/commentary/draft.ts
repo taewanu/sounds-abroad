@@ -5,12 +5,11 @@ import {
   type DraftInput,
   type DraftResult,
 } from '../../src/lib/drafting';
-import { runCommentary } from './backend';
-import { MODEL } from './codex';
+import { MODEL, runCodex } from './codex';
 import type { WorklistItem, WorklistReason } from './worklist';
 
 export const draftWithCodex: DraftClient = async (prompt) => {
-  const { draft } = await runCommentary(prompt, RawDraftSchema, 'draft');
+  const { draft } = await runCodex(prompt, RawDraftSchema, 'draft');
   const model = `requested:${MODEL}`;
   if (draft.outcome === 'no-stated-cause') return { ...draft, model };
   return { ...draft, detail: draft.detail ?? undefined, model };
